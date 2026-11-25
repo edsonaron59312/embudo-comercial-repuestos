@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TRACTOCAMIONES | BI Analytics-By Edson Velasquez</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/static/css/app.css?v=52" />
+  <style id="tc-auth-guard-css">html.tc-auth-locked body > *:not(#tc-login-overlay){visibility:hidden!important;pointer-events:none!important;}</style>
+  <script>(function(){try{if(!localStorage.getItem('tc_auth_token')){document.documentElement.classList.add('tc-auth-locked');}}catch(e){}})();</script>
+</head>
+<body class="bg-slate-100 text-slate-900 font-sans antialiased">
+  <div class="min-h-screen flex w-full">
+    <div id="sidebar-overlay" onclick="toggleMobileSidebar(false)" class="hidden fixed inset-0 bg-slate-950/60 z-40 lg:hidden"></div>
+
+    <!-- SIDEBAR -->
+    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-50 h-screen w-60 bg-brand-dark text-slate-200 flex flex-col shrink-0 border-r border-slate-800 transform -translate-x-full lg:translate-x-0 transition-all duration-200">
+      <div class="h-14 px-3.5 flex items-center justify-between border-b border-slate-800">
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <div class="w-8 h-8 rounded-lg bg-brand-teal text-white font-bold text-xs flex items-center justify-center shrink-0 tracking-tight"><svg viewBox="0 0 40 40" class="w-6 h-6" xmlns="http://www.w3.org/2000/svg"><path d="M7 8 H33 V15.5 H28.5 V13 H23.8 V28.5 H27 V33 H13 V28.5 H16.2 V13 H11.5 V15.5 H7 Z" fill="#D9531E" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="miter"/></svg></div>
+          <div class="sb-label min-w-0">
+            <p class="text-xs font-bold text-white truncate">Embudo Repuestos</p>
+            <p class="text-[10px] text-slate-400 truncate">BI Analytics-By Edson Velasquez</p>
+          </div>
+        </div>
+        <button onclick="toggleMobileSidebar(false)" class="lg:hidden text-slate-400 hover:text-white p-1" title="Cerrar menu">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <nav class="flex-1 p-2.5 space-y-1 overflow-y-auto thin-scroll">
+        <p class="sb-label px-2.5 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">Analisis Comercial</p>
+
+        <button id="nav-general" onclick="cambiarVista('general')" title="Tablero General" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition bg-brand-teal text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6"/></svg>
+          <span class="sb-label truncate">Tablero General</span>
+        </button>
+
+        <button id="nav-velocimetros" onclick="cambiarVista('velocimetros')" title="Velocimetros por Zona" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span class="sb-label truncate">Velocimetros Zonas</span>
+        </button>
+
+        <button id="nav-rentabilidad" onclick="cambiarVista('rentabilidad')" title="Rentabilidad y Margen" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span class="sb-label truncate">Rentabilidad y Margen</span>
+        
+        </button>
+        <button id="nav-clientes" onclick="cambiarVista('clientes')" title="Clientes y Pareto ABC" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <span class="sb-label truncate">Clientes y Pareto</span>
+        </button>
+
+        <button id="nav-estado15d" onclick="cambiarVista('estado15d')" title="Control 15d y Balas" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+          <span class="sb-label truncate">Control 15d y Balas</span>
+        </button>
+
+        <button id="nav-historico" onclick="cambiarVista('historico')" title="Evolucion Historica" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+          <span class="sb-label truncate">Evolucion Historica</span>
+        </button>
+
+        <button id="nav-calendario" onclick="cambiarVista('calendario')" title="Calendario y Horas" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          <span class="sb-label truncate">Calendario y Horas</span>
+        </button>
+
+        <button id="nav-cotizaciones" onclick="cambiarVista('cotizaciones')" title="Cotizaciones (Documentos)" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          <span class="sb-label truncate">Cotizaciones (Doc)</span>
+        </button>
+
+        <p class="sb-label px-2.5 pt-4 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">Gestion y Reglas</p>
+
+        <button id="nav-promociones" onclick="cambiarVista('promociones')" title="Promociones y Regalos" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
+          <span class="sb-label truncate">Promociones / Regalos</span>
+        </button>
+
+        <button id="nav-admin" onclick="cambiarVista('admin')" title="Administrador de Reglas" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <span class="sb-label truncate">Administrador</span>
+        </button>
+      </nav>
+
+      <div class="p-2.5 border-t border-slate-800 space-y-2">
+        <div class="sb-label px-2.5 py-2 rounded-lg bg-slate-900/80 border border-slate-800 text-[10px] text-slate-400 space-y-0.5">
+          <p class="font-semibold text-slate-300">FastAPI + SQLite</p>
+          <p>33 Asesores Repuestos</p>
+          <p id="sb-sync-time" class="text-emerald-400 truncate">Sync: cargando...</p>
+        </div>
+        <button onclick="toggleDesktopSidebar()" title="Contraer o expandir menu" class="hidden lg:flex sb-item w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">
+          <svg id="icon-collapse" class="w-4 h-4 shrink-0 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
+          <span class="sb-label">Contraer menu</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <div class="flex-1 min-w-0 flex flex-col overflow-x-hidden">
+      <header id="topbar" class="bg-white border-b border-slate-200 shadow-sm sticky top-0 z-30">
+        <div class="w-full px-4 lg:px-6 py-2.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <button onclick="toggleMobileSidebar(true)" class="lg:hidden p-1.5 rounded-lg bg-brand-dark text-white" title="Abrir menu">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+              </button>
+              <div class="min-w-0">
+                <h1 id="page-title" class="text-sm sm:text-base font-bold text-slate-900 truncate">Tablero General - Embudo Comercial</h1>
+                <p id="sync-info" class="text-[11px] text-slate-500 truncate">Cargando...</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <span id="badge-filtro-activo" style="display:none !important;" class="hidden text-[11px] text-sky-900 bg-sky-50 border border-sky-200 px-2.5 py-1 rounded font-semibold"></span>
+              <button id="btn-toggle-reglas" onclick="toggleReglasNegocio()" title="Alterna entre vista gerencial (con exclusiones) y vista contable bruta ERP" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100">
+                Reglas Negocio: ON
+              </button>
+              <button onclick="limpiarFiltros()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-semibold px-3 py-1.5 rounded-lg transition">Limpiar</button>
+              <button id="btn-sync" onclick="ejecutarSync()" class="bg-brand-teal text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg shadow-sm transition">Sincronizar Spring</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+            <select id="f-periodo" title="Periodo / Historico" class="bg-brand-dark text-white border border-slate-900 text-xs font-semibold rounded-md px-2.5 py-1.5"></select>
+            <select id="f-dia" title="Dia o Mes" class="bg-white border border-slate-300 text-xs rounded-md px-2.5 py-1.5 text-slate-800 font-medium"><option value="">Todo el periodo</option></select>
+            <select id="f-ubi" title="Ubicacion" class="bg-white border border-slate-300 text-xs rounded-md px-2 py-1.5 text-slate-800"><option value="">Todas las Ubi</option></select>
+            <select id="f-zona" title="Zona" class="bg-white border border-slate-300 text-xs rounded-md px-2 py-1.5 text-slate-800"><option value="">Todas las Zonas</option></select>
+            <select id="f-estado-ase" title="Estado" class="bg-white border border-slate-300 text-xs rounded-md px-2 py-1.5 text-slate-800">
+              <option value="">Activos e Inactivos</option>
+              <option value="ACTIVO">Solo Activos</option>
+              <option value="INACTIVO">Solo Inactivos</option>
+            </select>
+            <select id="f-asesor" title="Asesor" class="bg-white border border-slate-300 text-xs rounded-md px-2 py-1.5 text-slate-800 max-w-[190px]"><option value="">Todos los Asesores</option></select>
+            <select id="f-usuario" title="Cotizador" class="bg-white border border-brand-teal text-xs rounded-md px-2 py-1.5 text-slate-800 max-w-[200px]"><option value="">Todos los Cotizadores</option></select>
+            <select id="f-linea" title="Linea" class="bg-white border border-slate-300 text-xs rounded-md px-2 py-1.5 text-slate-800 max-w-[175px]"><option value="">Todas las Lineas</option></select>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-1 w-full px-4 lg:px-6 py-4 space-y-5 min-w-0">
+        <div id="alert-box" class="hidden rounded-lg p-3 text-sm font-medium no-print"></div>
+
+        <!-- VISTA 1: TABLERO GENERAL -->
+        <div id="vista-general" class="space-y-5">
+          <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Cotizaciones Unicas</p>
+              <p id="kpi-cot-u" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="kpi-cot-vig" class="text-xs text-brand-teal mt-1">-</p>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Monto Cotizado</p>
+              <p id="kpi-m-cot" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="kpi-conv-cot" class="text-xs text-slate-600 mt-1">-</p>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Pedidos Totales</p>
+              <p id="kpi-ped-u" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="kpi-ped-pend" class="text-xs text-amber-700 mt-1">-</p>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Facturado Neto Post-NC</p>
+              <p id="kpi-m-neto" class="text-2xl font-bold text-emerald-700 mt-1">-</p>
+              <p id="kpi-conv-ped" class="text-xs text-slate-600 mt-1">-</p>
+              <p id="kpi-fac-real" class="text-[11px] text-brand-teal font-medium mt-0.5 hidden"></p>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 col-span-2 sm:col-span-1">
+              <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Notas de Credito</p>
+              <p id="kpi-nc-usd" class="text-2xl font-bold text-rose-700 mt-1">-</p>
+              <p id="kpi-nc-docs" class="text-xs text-slate-600 mt-1">-</p>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <h2 id="titulo-embudo-dia" class="text-sm font-bold text-slate-900">Venta Real por Dia: Cotizado vs Pedidos Totales vs Facturado Neto</h2>
+                <p class="text-xs text-slate-500">Haz clic sobre cualquier barra para filtrar ese dia (o mes en vista anual/historica).</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btn-emb-operativo" onclick="cambiarModoEmbudoDia('operativo')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Venta Real (Pedidos + Arrastre)</button>
+                <button id="btn-emb-flujo" onclick="cambiarModoEmbudoDia('flujo')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Avance de Venta (Cotiz. / Pedido / Fact.)</button>
+                <button id="btn-emb-estado" onclick="cambiarModoEmbudoDia('estado')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Estado 15d</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              <div class="border border-slate-200 rounded-lg p-3 min-w-0 overflow-hidden">
+                <h3 id="sub-emb-cant" class="text-xs font-bold uppercase text-slate-700 mb-2">Venta Real - Cantidad (Documentos)</h3>
+                <div class="h-72"><canvas id="chartEmbudoDiaCant"></canvas></div>
+              </div>
+              <div class="border border-slate-200 rounded-lg p-3 min-w-0 overflow-hidden">
+                <h3 id="sub-emb-usd" class="text-xs font-bold uppercase text-slate-700 mb-2">Venta Real - Valorizado (USD)</h3>
+                <div class="h-72"><canvas id="chartEmbudoDiaUsd"></canvas></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-dim-asesor" onclick="cambiarDimResumen('asesor')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Por Asesor Comercial (Repuestos)</button>
+                <button id="btn-dim-usuario" onclick="cambiarDimResumen('usuario')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Por Cotizador (PreparadoPor)</button>
+              </div>
+              <span class="text-[11px] text-slate-500">Clic en una fila para filtrar todo el tablero</span>
+            </div>
+            <div class="overflow-x-auto max-h-[360px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead id="thead-resumen-persona" class="bg-brand-dark text-white sticky top-0 z-10"></thead>
+                <tbody id="tbl-resumen-persona" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="tab-ped" onclick="cambiarTab('pedidos')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Pedidos (<span id="cnt-tab-ped">0</span>)</button>
+                <button id="tab-cot" onclick="cambiarTab('cotizaciones')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Cotizaciones (<span id="cnt-tab-cot">0</span>)</button>
+                <button id="tab-fac" onclick="cambiarTab('facturas')" class="hidden px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Facturas (<span id="cnt-tab-fac">0</span>)</button>
+                <span id="aviso-limite-docs" class="text-[11px] text-slate-500"></span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="f-estatus-doc" onchange="renderTablaDocs()" class="border border-slate-300 text-xs rounded-md px-2.5 py-1.5 bg-white"><option value="">Todos los Estatus</option></select>
+                <input id="f-buscar-doc" oninput="renderTablaDocs()" type="text" placeholder="Buscar Nro, cotizador, cliente o codigo..." class="border border-slate-300 text-xs rounded-md px-3 py-1.5 w-64" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              </div>
+            </div>
+            <div class="overflow-x-auto max-h-[460px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead id="thead-docs" class="bg-brand-dark text-white sticky top-0 z-10"></thead>
+                <tbody id="tbody-docs" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 min-w-0 overflow-hidden">
+              <h2 class="text-sm font-bold text-slate-800 mb-3">Top 10 Lineas: Cotizado vs Facturado (USD)</h2>
+              <div class="h-72"><canvas id="chartLineas"></canvas></div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 min-w-0 overflow-hidden">
+              <h2 class="text-sm font-bold text-slate-800 mb-3">Ritmo Operativo por Hora (Cotizaciones vs Pedidos)</h2>
+              <div class="h-72"><canvas id="chartHoras"></canvas></div>
+            </div>
+          </section>
+        </div>
+
+
+
+        <!-- VISTA RENTABILIDAD Y MARGEN -->
+        <div id="vista-rentabilidad" class="hidden space-y-5">
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="btn-rent-TODAS" onclick="cambiarRentUbi('TODAS')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white shadow-sm">Todas las Zonas</button>
+              <button id="btn-rent-CENTRO" onclick="cambiarRentUbi('CENTRO')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Zona Centro</button>
+              <button id="btn-rent-NORTE" onclick="cambiarRentUbi('NORTE')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Zona Norte</button>
+              <button id="btn-rent-SUR" onclick="cambiarRentUbi('SUR')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Zona Sur</button>
+            </div>
+            <div class="text-xs font-semibold text-slate-600">
+              Sistema de Flujo de Ventas para TRACTOCAMIONES&reg;
+            </div>
+          </section>
+
+          <section id="rent-resumen-bar" class="grid grid-cols-2 xl:grid-cols-4 gap-3"></section>
+          <div id="rent-contenedor" class="space-y-6"></div>
+        </div>
+
+        <!-- VISTA CLIENTES Y PARETO ABC -->
+        <div id="vista-clientes" class="hidden space-y-5"></div>
+
+        <!-- VISTA VELOCIMETROS POR ZONA -->
+        <div id="vista-velocimetros" class="hidden space-y-5">
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="btn-vel-CENTRO" onclick="cambiarVelUbi('CENTRO')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white shadow-sm">Zona Centro</button>
+              <button id="btn-vel-NORTE" onclick="cambiarVelUbi('NORTE')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Zona Norte</button>
+              <button id="btn-vel-SUR" onclick="cambiarVelUbi('SUR')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Zona Sur</button>
+              <button id="btn-vel-TODAS" onclick="cambiarVelUbi('TODAS')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Todas</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[11px] font-semibold text-slate-500">Escala del arco:</span>
+              <button id="btn-vel-esc-meta" onclick="cambiarVelEscala('meta')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-teal text-white">Meta Mes / Dia</button>
+              <button id="btn-vel-esc-cot" onclick="cambiarVelEscala('cotizado')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Facturado vs Cotizado</button>
+              <button id="btn-vel-esc-lid" onclick="cambiarVelEscala('lider')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Relativo al Lider</button>
+            </div>
+          </section>
+
+          <section id="vel-resumen-bar" class="grid grid-cols-2 xl:grid-cols-4 gap-3"></section>
+          <div id="vel-contenedor" class="space-y-6"></div>
+
+          <div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-center gap-5 text-xs text-slate-600">
+            <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded-sm bg-emerald-700 inline-block"></span> Avance de Ventas (Meta diaria alcanzada)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3.5 h-1 bg-green-500 inline-block"></span> Marca de Avance Esperado al corte</span>
+            <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded-sm bg-red-600 inline-block"></span> Avance de Ventas (Meta diaria no alcanzada)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded-sm bg-slate-300 inline-block"></span> Activo sin cotizaciones / sin meta</span>
+          </div>
+        </div>
+
+        <!-- VISTA 2: CONTROL 15 DIAS Y BALAS -->
+        <div id="vista-estado15d" class="hidden space-y-5">
+          <section class="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            <div class="bg-white rounded-xl shadow-sm border-l-4 border-l-rose-600 border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-rose-700 uppercase">Criticas por Vencer (0 - 2 dias)</p>
+              <p id="sem-crit-docs" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="sem-crit-usd" class="text-xs font-semibold text-rose-700 mt-1">-</p>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border-l-4 border-l-amber-500 border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-amber-700 uppercase">Seguimiento Prioritario (3 - 7 dias)</p>
+              <p id="sem-prio-docs" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="sem-prio-usd" class="text-xs font-semibold text-amber-700 mt-1">-</p>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border-l-4 border-l-sky-600 border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-sky-700 uppercase">Vigentes Normales (8 - 15 dias)</p>
+              <p id="sem-norm-docs" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="sem-norm-usd" class="text-xs font-semibold text-sky-700 mt-1">-</p>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border-l-4 border-l-slate-700 border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-slate-600 uppercase">Vencidas / Canceladas (&gt; 15 dias)</p>
+              <p id="sem-venc-docs" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="sem-venc-usd" class="text-xs font-semibold text-slate-600 mt-1">-</p>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">1. Estado de Cotizaciones por Creacion (Avance 100% Cuadrado - Regla 15 Dias)</h2>
+                <p class="text-xs text-slate-500">Creadas = Aprob. Mismo Dia + Aprob. Dias Post. + Vigentes (&lt;=15d) + Vencidas (&gt;15d). Clic en una fila para filtrar.</p>
+              </div>
+              <span id="badge-corte-15d" class="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded"></span>
+            </div>
+            <div class="overflow-x-auto max-h-[360px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                  <tr>
+                    <th id="th-coh-tiempo" class="px-2.5 py-2 whitespace-nowrap">Dia Creacion</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Creadas</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Aprob. Mismo Dia</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Aprob. Dias Post.</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Facturadas (Univ.)</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Vigentes (&lt;=15d)</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Vencidas (&gt;15d)</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Monto Cotizado</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Fact. de esas Cotiz.</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">% Cierre D0</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">% Pedido</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">% Factura</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-cohorte" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">2. Pedidos Aprobados: Cierre Mismo Dia vs Arrastre de Dias Pasados (Venta Real del Dia)</h2>
+              <p class="text-xs text-slate-500">Agrupado por Fecha de Pedido. Suma todos los pedidos del dia: cotizaciones del mismo dia + arrastre + directos.</p>
+            </div>
+            <div class="overflow-x-auto max-h-[360px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                  <tr>
+                    <th id="th-ges-tiempo" class="px-2.5 py-2 whitespace-nowrap">Dia Aprobacion</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Total Pedidos</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">De Cotiz. Mismo Dia</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">De Cotiz. Arrastre</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Pedidos Directos</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Ped. Facturados</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">USD Mismo Dia</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">USD Arrastre</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">USD Directos</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Total Pedido USD</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Neto Post-NC USD</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-gestion" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">3. Cartera Abierta en Riesgo de Cancelacion (Ordenada por Dias Restantes)</h2>
+                <p class="text-xs text-slate-500">Cotizaciones sin pedido dentro de la ventana de 15 dias.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="f-sem-cartera" onchange="renderTablaPorVencer()" class="border border-slate-300 text-xs rounded-md px-2.5 py-1.5 bg-white">
+                  <option value="">Todos los Semaforos</option>
+                  <option value="CRITICO_0_2D">Solo Criticas (0 - 2 dias)</option>
+                  <option value="PRIORITARIO_3_7D">Solo Prioritarias (3 - 7 dias)</option>
+                  <option value="NORMAL_8_15D">Solo Normales (8 - 15 dias)</option>
+                </select>
+                <input id="f-buscar-cartera" oninput="renderTablaPorVencer()" type="text" placeholder="Buscar Nro, asesor, cotizador o cliente..." class="border border-slate-300 text-xs rounded-md px-3 py-1.5 w-64" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              </div>
+            </div>
+            <div class="overflow-x-auto max-h-[340px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                  <tr>
+                    <th class="px-2.5 py-2 whitespace-nowrap">Nro Cotizacion</th>
+                    <th class="px-2.5 py-2 whitespace-nowrap">Fecha Creacion</th>
+                    <th class="px-2.5 py-2 text-center whitespace-nowrap">Antiguedad</th>
+                    <th class="px-2.5 py-2 text-center whitespace-nowrap">Dias Rest.</th>
+                    <th class="px-2.5 py-2 text-center whitespace-nowrap">Semaforo</th>
+                    <th class="px-2.5 py-2 whitespace-nowrap">Asesor</th>
+                    <th class="px-2.5 py-2 whitespace-nowrap">Cotizador</th>
+                    <th class="px-2.5 py-2">Cliente</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Monto USD</th>
+                    <th class="px-2.5 py-2 text-center whitespace-nowrap sticky-col-r bg-brand-dark">Doc</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-por-vencer" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">4. Graficos de Balas: Cotizaciones vs Pedido vs Facturado</h2>
+                <p id="subtitulo-balas" class="text-xs text-slate-500">Modo Venta Real</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btn-balas-modo-op" onclick="cambiarModoBalas('operativo')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-700 text-white">Venta Real (Mismo Dia + Arrastre)</button>
+                <button id="btn-balas-modo-coh" onclick="cambiarModoBalas('cohorte')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Avance de Cotizaciones</button>
+                <span class="text-slate-300 px-1">|</span>
+                <button id="btn-balas-asesor" onclick="cambiarDimBalas('asesor')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Por Asesor</button>
+                <button id="btn-balas-usuario" onclick="cambiarDimBalas('usuario')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Por Cotizador</button>
+                <button id="btn-balas-tiempo" onclick="cambiarDimBalas('tiempo')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Por Dia / Mes</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs"><span class="font-bold text-slate-800 uppercase">Bala Global - Cantidad (Documentos)</span><span id="bala-glob-cant-pct" class="font-bold text-emerald-700">-</span></div>
+                <div class="relative h-7 bg-slate-300 rounded overflow-hidden">
+                  <div id="bala-glob-cant-ped" class="absolute inset-y-1 left-0 bg-blue-400 rounded-r transition-all" style="width:0%"></div>
+                  <div id="bala-glob-cant-fac" class="absolute inset-y-2 left-0 bg-emerald-600 rounded-r transition-all" style="width:0%"></div>
+                </div>
+                <div id="bala-glob-cant-det" class="flex flex-wrap justify-between text-[11px] text-slate-600"></div>
+              </div>
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs"><span class="font-bold text-slate-800 uppercase">Bala Global - Valorizado (USD)</span><span id="bala-glob-usd-pct" class="font-bold text-emerald-700">-</span></div>
+                <div class="relative h-7 bg-slate-300 rounded overflow-hidden">
+                  <div id="bala-glob-usd-ped" class="absolute inset-y-1 left-0 bg-blue-400 rounded-r transition-all" style="width:0%"></div>
+                  <div id="bala-glob-usd-fac" class="absolute inset-y-2 left-0 bg-emerald-600 rounded-r transition-all" style="width:0%"></div>
+                </div>
+                <div id="bala-glob-usd-det" class="flex flex-wrap justify-between text-[11px] text-slate-600"></div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-5 pt-1">
+              <div class="border border-slate-200 rounded-lg p-3.5 min-w-0 overflow-hidden">
+                <h3 id="titulo-bala-cant" class="text-sm font-bold text-slate-800 mb-2">Grafico de Balas - Cantidad</h3>
+                <div id="wrap-chart-balas-cant" class="relative w-full" style="height:420px;"><canvas id="chartBalasCant"></canvas></div>
+              </div>
+              <div class="border border-slate-200 rounded-lg p-3.5 min-w-0 overflow-hidden">
+                <h3 id="titulo-bala-usd" class="text-sm font-bold text-slate-800 mb-2">Grafico de Balas - Valorizado USD</h3>
+                <div id="wrap-chart-balas-usd" class="relative w-full" style="height:420px;"><canvas id="chartBalasUsd"></canvas></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- VISTA 3: EVOLUCION HISTORICA -->
+        <div id="vista-historico" class="hidden space-y-5">
+          <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Cotizado Historico</p><p id="hkpi-tot-cot" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="hkpi-prom-cot" class="text-xs text-slate-600 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Facturado Neto Historico</p><p id="hkpi-tot-neto" class="text-2xl font-bold text-emerald-700 mt-1">-</p><p id="hkpi-prom-neto" class="text-xs text-slate-600 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Volumen Documentos</p><p id="hkpi-docs" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="hkpi-meses" class="text-xs text-brand-teal mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Mejor Mes Facturado</p><p id="hkpi-mejor-mes" class="text-2xl font-bold text-brand-teal mt-1">-</p><p id="hkpi-mejor-usd" class="text-xs text-emerald-700 font-semibold mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 col-span-2 sm:col-span-1"><p class="text-[11px] font-bold text-slate-500 uppercase">Variacion Ultimo Mes</p><p id="hkpi-var-mom" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="hkpi-ultimo-mes" class="text-xs text-slate-600 mt-1">-</p></div>
+          </section>
+
+          <section class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 min-w-0 overflow-hidden">
+              <h2 class="text-sm font-bold text-slate-800 mb-3">Evolucion Mensual: Cotizado vs Pedido vs Facturado Neto (USD)</h2>
+              <div class="h-72"><canvas id="chartHistMontos"></canvas></div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 min-w-0 overflow-hidden">
+              <h2 class="text-sm font-bold text-slate-800 mb-3">Evolucion Mensual: Cotizaciones vs Pedidos y % Conversion</h2>
+              <div class="h-72"><canvas id="chartHistDocs"></canvas></div>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+            <div class="mb-3">
+              <h2 class="text-sm font-bold text-slate-800">Comparativo Mensual Historico</h2>
+              <p class="text-xs text-slate-500">Haz clic en cualquier fila para abrir el Tablero General de ese mes.</p>
+            </div>
+            <div class="overflow-x-auto max-h-[460px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                  <tr>
+                    <th class="px-2.5 py-2 whitespace-nowrap">Mes</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Cotizaciones</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Monto Cotizado</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Ticket Prom.</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Conv. Cot USD</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Pedidos</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Monto Pedido</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Facturado Bruto</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Notas Credito</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Neto Post-NC</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Var. MoM</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-historico" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- VISTA 4: CALENDARIO Y HORAS -->
+        <div id="vista-calendario" class="hidden space-y-5">
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 id="cal-titulo" class="text-base font-bold text-slate-900">Calendario de Cotizaciones</h2><p class="text-xs text-slate-500">Haz clic en cualquier dia para filtrar las horas y documentos de esa fecha.</p></div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="cal-mes-picker" onchange="renderCalendario()" class="hidden border border-slate-300 text-xs rounded-md px-2.5 py-1.5 bg-white font-semibold"></select>
+                <span id="cal-dia-badge" class="text-xs font-semibold text-sky-900 bg-sky-50 border border-sky-200 px-2.5 py-1 rounded">Periodo completo</span>
+                <button onclick="seleccionarDiaCalendario('')" class="bg-brand-dark text-white text-xs font-semibold px-3 py-1.5 rounded-lg">Ver todo el periodo</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold uppercase text-slate-500">
+              <div class="py-1 bg-slate-100 rounded">Lun</div><div class="py-1 bg-slate-100 rounded">Mar</div><div class="py-1 bg-slate-100 rounded">Mie</div><div class="py-1 bg-slate-100 rounded">Jue</div><div class="py-1 bg-slate-100 rounded">Vie</div><div class="py-1 bg-slate-100 rounded">Sab</div><div class="py-1 bg-slate-100 rounded text-rose-600">Dom</div>
+            </div>
+            <div id="cal-grid" class="grid grid-cols-7 gap-1.5"></div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="cal-dim-asesor" onclick="cambiarCalDim('asesor')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Comparar Asesores</button>
+                <button id="cal-dim-usuario" onclick="cambiarCalDim('usuario')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Comparar Cotizadores</button>
+                <span class="text-slate-300">|</span>
+                <button id="cal-met-cots" onclick="cambiarCalMetrica('cots')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-teal text-white">Cant. Cotizaciones</button>
+                <button id="cal-met-usd" onclick="cambiarCalMetrica('usd')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Monto USD</button>
+              </div>
+              <input id="cal-buscar-persona" oninput="renderMatricesCalendario()" type="text" placeholder="Filtrar nombre..." class="border border-slate-300 text-xs rounded-md px-3 py-1.5 w-64 bg-white" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+            </div>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between"><h3 id="titulo-matriz-horas" class="text-sm font-bold text-slate-800">Cotizaciones por Hora</h3><span class="text-[11px] text-slate-500">Clic en cualquier fila para filtrar</span></div>
+              <div class="overflow-x-auto max-h-[400px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg"><table class="w-full text-[11px] text-left border-collapse"><thead id="thead-matriz-horas" class="bg-brand-dark text-white sticky top-0 z-10"></thead><tbody id="tbody-matriz-horas" class="divide-y divide-slate-200"></tbody></table></div>
+            </div>
+            <div class="space-y-2 pt-2">
+              <div class="flex items-center justify-between"><h3 id="titulo-matriz-dias" class="text-sm font-bold text-slate-800">Cotizaciones por Dia / Mes</h3><span class="text-[11px] text-slate-500">Clic en un dia o mes para filtrar</span></div>
+              <div class="overflow-x-auto max-h-[420px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg"><table class="w-full text-[11px] text-left border-collapse"><thead id="thead-matriz-dias" class="bg-brand-dark text-white sticky top-0 z-10"></thead><tbody id="tbody-matriz-dias" class="divide-y divide-slate-200"></tbody></table></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- VISTA 5: COTIZACIONES (DOC) -->
+        <div id="vista-cotizaciones" class="hidden space-y-4">
+          <section id="cot-kpis-bar" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Cotizaciones Generadas</p><p id="vc-kpi-total" class="text-xl font-bold text-slate-900 mt-0.5">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Monto Total Cotizado</p><p id="vc-kpi-monto" class="text-xl font-bold text-brand-teal mt-0.5">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Ticket Promedio</p><p id="vc-kpi-ticket" class="text-xl font-bold text-slate-800 mt-0.5">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Con Pedido / Facturadas</p><p id="vc-kpi-cerradas" class="text-xl font-bold text-emerald-700 mt-0.5">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3 col-span-2 sm:col-span-1"><p class="text-[11px] font-bold text-slate-500 uppercase">Conversion USD</p><p id="vc-kpi-conv" class="text-xl font-bold text-slate-900 mt-0.5">-</p></div>
+          </section>
+          <section class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+            <div id="cot-panel-lista" class="xl:col-span-4 bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col max-h-[78vh]">
+              <div class="p-3 border-b border-slate-200 space-y-2 bg-slate-50 rounded-t-xl">
+                <div class="flex items-center justify-between"><h2 class="text-xs font-bold uppercase text-slate-700">Listado (<span id="vc-count-list">0</span>)</h2><select id="vc-orden" onchange="renderListaCotizacionesDoc()" class="border border-slate-300 text-xs rounded px-2 py-1 bg-white"><option value="fecha_desc">Mas recientes</option><option value="monto_desc">Mayor monto USD</option><option value="monto_asc">Menor monto USD</option></select></div>
+                <div class="flex gap-2"><input id="vc-buscar" oninput="renderListaCotizacionesDoc()" type="text" placeholder="Buscar Nro, cotizador, cliente..." class="border border-slate-300 text-xs rounded px-2.5 py-1.5 flex-1 bg-white" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')"><select id="vc-estatus" onchange="renderListaCotizacionesDoc()" class="border border-slate-300 text-xs rounded px-2 py-1.5 bg-white"><option value="">Todos</option></select></div>
+              </div>
+              <div id="vc-lista-cards" class="divide-y divide-slate-200 overflow-y-auto thin-scroll flex-1"></div>
+            </div>
+            <div id="cot-panel-doc" class="xl:col-span-8 bg-white rounded-xl shadow-sm border border-slate-200 min-h-[78vh]">
+              <div id="doc-placeholder" class="p-12 text-center text-slate-400"><p class="text-sm font-semibold text-slate-600">Selecciona una cotizacion del panel izquierdo</p></div>
+              <div id="doc-render" class="hidden"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- VISTA 6: PROMOCIONES Y REGALOS (PANETONES, ETC.) -->
+        <div id="vista-promociones" class="hidden space-y-5">
+          <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Unidades Cotizadas</p><p id="pr-und-cot" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="pr-usd-cot" class="text-xs text-slate-500 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Unidades Pedidas</p><p id="pr-und-ped" class="text-2xl font-bold text-brand-teal mt-1">-</p><p id="pr-usd-ped" class="text-xs text-slate-500 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Unidades Entregadas / Fact.</p><p id="pr-und-fac" class="text-2xl font-bold text-emerald-700 mt-1">-</p><p id="pr-usd-fac" class="text-xs text-slate-500 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Clientes Beneficiados</p><p id="pr-clientes" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="pr-pedidos-tot" class="text-xs text-slate-500 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 col-span-2 sm:col-span-1"><p class="text-[11px] font-bold text-slate-500 uppercase">Control vs Compra Aceite</p><p id="pr-con-aceite" class="text-2xl font-bold text-emerald-700 mt-1">-</p><p id="pr-sin-aceite" class="text-xs text-rose-700 font-semibold mt-1">-</p></div>
+          </section>
+
+          <section class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 min-w-0 overflow-hidden">
+              <h2 class="text-sm font-bold text-slate-900 mb-3">Unidades Entregadas por Dia (Productos en Campaña)</h2>
+              <div class="h-64"><canvas id="chartPromosDia"></canvas></div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+              <h2 class="text-sm font-bold text-slate-900 mb-3">Entregas por Asesor Comercial</h2>
+              <div class="overflow-x-auto max-h-64 overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+                <table class="w-full text-xs text-left border-collapse">
+                  <thead class="bg-brand-dark text-white sticky top-0">
+                    <tr><th class="px-2.5 py-2">Asesor</th><th class="px-2.5 py-2">Zona</th><th class="px-2.5 py-2 text-right">Pedidos</th><th class="px-2.5 py-2 text-right">Clientes</th><th class="px-2.5 py-2 text-right">Und. Ped.</th><th class="px-2.5 py-2 text-right">Und. Fact.</th><th class="px-2.5 py-2 text-right">Valor Contable</th></tr>
+                  </thead>
+                  <tbody id="tbody-promo-asesor" class="divide-y divide-slate-200"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Detalle de Pedidos con Articulos de Regalo / Promocion</h2>
+                <p class="text-xs text-slate-500">Se alimenta de los articulos con "Rastrear en Promos" activo en la vista Administrador (ej. PANETON).</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="f-promo-aceite" onchange="renderDetallePromos()" class="border border-slate-300 text-xs rounded-md px-2.5 py-1.5 bg-white">
+                  <option value="">Todos los Pedidos</option>
+                  <option value="SI">Solo Con Aceite / Lubricante</option>
+                  <option value="NO">Solo Sin Aceite (Auditoria)</option>
+                </select>
+                <input id="f-promo-buscar" oninput="renderDetallePromos()" type="text" placeholder="Buscar pedido, cliente, producto..." class="border border-slate-300 text-xs rounded-md px-3 py-1.5 w-64" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              </div>
+            </div>
+            <div class="overflow-x-auto max-h-[420px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                  <tr>
+                    <th class="px-2.5 py-2">Nro Pedido</th><th class="px-2.5 py-2">Fecha</th><th class="px-2.5 py-2">Campaña</th>
+                    <th class="px-2.5 py-2">Asesor</th><th class="px-2.5 py-2">Cliente</th><th class="px-2.5 py-2">Producto</th>
+                    <th class="px-2.5 py-2 text-right">Und. Ped.</th><th class="px-2.5 py-2 text-right">Und. Fact.</th>
+                    <th class="px-2.5 py-2 text-right">Valor USD</th><th class="px-2.5 py-2 text-center">Con Aceite</th>
+                    <th class="px-2.5 py-2 text-center sticky-col-r bg-brand-dark">Detalle</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-promo-docs" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- VISTA 7: ADMINISTRADOR DE REGLAS -->
+        <div id="vista-admin" class="hidden space-y-5">
+          <div id="admin-pin-bar" class="hidden bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <p class="text-xs font-semibold text-amber-900">Esta instancia requiere PIN de Administrador para crear, activar o eliminar reglas.</p>
+            <input id="admin-pin-input" type="password" placeholder="Ingresa ADMIN_PIN" class="border border-amber-400 rounded-md px-3 py-1.5 text-xs bg-white w-48" />
+          </div>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+            <div class="border-b border-slate-200 pb-3">
+              <h2 class="text-sm font-bold text-slate-900">1. Reglas de Exclusion de Clientes (Ventas Internas / Especiales)</h2>
+              <p class="text-xs text-slate-500">Se guardan en <code>config_negocio.db</code> y nunca se pierden al sincronizar Spring ERP. Puedes acotar por asesor (ej. Oficina Lima) y rango de meses (ej. 2026-10).</p>
+            </div>
+
+            <form id="form-regla-cliente" onsubmit="crearReglaCliente(event)" class="grid grid-cols-1 md:grid-cols-6 gap-2.5 bg-slate-50 p-3 rounded-lg border border-slate-200">
+              <input id="rc-patron" required placeholder="Cliente o RUC (ej. TRACTO)" class="border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white md:col-span-2" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              <select id="rc-tipo" class="border border-slate-300 rounded-md px-2 py-1.5 text-xs bg-white">
+                <option value="CONTIENE">Contiene texto</option>
+                <option value="EXACTO">Coincidencia exacta</option>
+              </select>
+              <select id="rc-asesor" class="border border-slate-300 rounded-md px-2 py-1.5 text-xs bg-white"><option value="">Todos los asesores</option></select>
+              <input id="rc-desde" placeholder="Desde (YYYY-MM)" class="border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              <input id="rc-hasta" placeholder="Hasta (YYYY-MM)" class="border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              <input id="rc-motivo" placeholder="Motivo / observacion (ej. Facturacion interna)" class="border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white md:col-span-5" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              <button type="submit" class="bg-brand-teal text-white text-xs font-bold px-3 py-1.5 rounded-md">Agregar Regla</button>
+            </form>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white">
+                  <tr>
+                    <th class="px-2.5 py-2">Patron Cliente / RUC</th><th class="px-2.5 py-2">Tipo</th>
+                    <th class="px-2.5 py-2">Asesor Scope</th><th class="px-2.5 py-2">Periodo</th>
+                    <th class="px-2.5 py-2">Motivo</th><th class="px-2.5 py-2 text-center">Estado</th>
+                    <th class="px-2.5 py-2 text-center">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-admin-clientes" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+            <div class="border-b border-slate-200 pb-3">
+              <h2 class="text-sm font-bold text-slate-900">2. Reglas de Productos Especiales / Regalos (Panetones, Obsequios, Bonificaciones)</h2>
+              <p class="text-xs text-slate-500">Activa <strong>Excluir del Embudo</strong> para sacarlos de los montos de venta y <strong>Rastrear en Promos</strong> para ver sus unidades entregadas en la pestaña Promociones / Regalos.</p>
+            </div>
+
+            <form id="form-regla-producto" onsubmit="crearReglaProducto(event)" class="grid grid-cols-1 md:grid-cols-6 gap-2.5 bg-slate-50 p-3 rounded-lg border border-slate-200">
+              <input id="rp-patron" required placeholder="Codigo o palabra (ej. PANETON)" class="border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white md:col-span-2" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              <select id="rp-tipo" class="border border-slate-300 rounded-md px-2 py-1.5 text-xs bg-white">
+                <option value="DESCRIPCION">Descripcion contiene</option>
+                <option value="CODIGO">Codigo exacto</option>
+                <option value="CODIGO_CONTIENE">Codigo contiene</option>
+              </select>
+              <input id="rp-campana" placeholder="Campaña (ej. PANETONES_2026)" class="border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              <label class="flex items-center gap-1.5 text-xs text-slate-700 font-medium px-2"><input id="rp-excluir" type="checkbox" checked class="rounded" /> Excluir Embudo</label>
+              <label class="flex items-center gap-1.5 text-xs text-slate-700 font-medium px-2"><input id="rp-rastrear" type="checkbox" checked class="rounded" /> Rastrear Promos</label>
+              <input id="rp-motivo" placeholder="Motivo (ej. Regalo por compra de aceite)" class="border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white md:col-span-5" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              <button type="submit" class="bg-brand-teal text-white text-xs font-bold px-3 py-1.5 rounded-md">Agregar Producto</button>
+            </form>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white">
+                  <tr>
+                    <th class="px-2.5 py-2">Patron Producto</th><th class="px-2.5 py-2">Tipo Match</th>
+                    <th class="px-2.5 py-2">Campaña</th><th class="px-2.5 py-2">Motivo</th>
+                    <th class="px-2.5 py-2 text-center">Excluir Embudo</th><th class="px-2.5 py-2 text-center">Ver en Promos</th>
+                    <th class="px-2.5 py-2 text-center">Estado</th><th class="px-2.5 py-2 text-center">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-admin-productos" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL DETALLE -->
+  <div id="modal-detalle" class="hidden fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-3 sm:p-5 no-print">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-7xl max-h-[90vh] flex flex-col">
+      <div class="px-5 py-3.5 bg-brand-dark text-white rounded-t-xl flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="modal-titulo" class="text-base font-bold truncate">Detalle del Documento</h3>
+          <p id="modal-subtitulo" class="text-xs text-slate-300 mt-0.5 truncate"></p>
+        </div>
+        <button onclick="cerrarModal()" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0">Cerrar</button>
+      </div>
+      <div class="p-4 overflow-auto thin-scroll flex-1">
+        <div id="modal-totales" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4"></div>
+        <div id="modal-aviso-stock" class="hidden mb-3 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+          Stock Actual aparecera automaticamente en cuanto sincronicemos la tabla de stock de Spring ERP en SQLite.
+        </div>
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead id="modal-thead" class="bg-brand-dark text-white sticky top-0"></thead>
+            <tbody id="modal-tbody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/js/core.js?v=52"></script>
+  <script src="/static/js/general.js?v=52"></script>
+  <script src="/static/js/velocimetros.js?v=52"></script>
+  <script src="/static/js/rentabilidad.js?v=52"></script>
+  <script src="/static/js/clientes.js?v=52"></script>
+  <script src="/static/js/ui_enterprise.js?v=52"></script>
+  <script src="/static/js/auth_rbac.js?v=52"></script>
+  <script src="/static/js/ui_polish.js?v=52"></script>
+  <script src="/static/js/control15d.js?v=52"></script>
+  <script src="/static/js/historico.js?v=52"></script>
+  <script src="/static/js/calendario.js?v=52"></script>
+  <script src="/static/js/cotizaciones.js?v=52"></script>
+  <script src="/static/js/promociones.js?v=52"></script>
+  <script src="/static/js/admin.js?v=52"></script>
+  <script src="/static/js/admin_metas.js?v=52"></script>
+  <script>
+    cargarDashboard();
+    setInterval(cargarDashboard, 120000);
+  </script>
+    <script src="/static/js/alertas_facturacion.js?v=2"></script>
+</body>
+</html>

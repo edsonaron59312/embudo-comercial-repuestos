@@ -1,0 +1,674 @@
+[
+    {
+        "Hora": 8,
+        "Cod_Vendedor": "042",
+        "Cantidad": 10.0,
+        "Monto_Soles": 2307.72,
+        "Monto_Dolares": 670.46,
+        "Nombre_Vendedor": "Raúl Luperdi"
+    },
+    {
+        "Hora": 8,
+        "Cod_Vendedor": "152",
+        "Cantidad": 17.0,
+        "Monto_Soles": 851.02,
+        "Monto_Dolares": 247.25,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 8,
+        "Cod_Vendedor": "361",
+        "Cantidad": 1.0,
+        "Monto_Soles": 729.09,
+        "Monto_Dolares": 211.82,
+        "Nombre_Vendedor": "Gladys Sanchez"
+    },
+    {
+        "Hora": 8,
+        "Cod_Vendedor": "576",
+        "Cantidad": 2.0,
+        "Monto_Soles": 1847.11,
+        "Monto_Dolares": 536.64,
+        "Nombre_Vendedor": "Deybi Lopez"
+    },
+    {
+        "Hora": 9,
+        "Cod_Vendedor": "042",
+        "Cantidad": 4.0,
+        "Monto_Soles": 36.23,
+        "Monto_Dolares": 10.53,
+        "Nombre_Vendedor": "Raúl Luperdi"
+    },
+    {
+        "Hora": 9,
+        "Cod_Vendedor": "069",
+        "Cantidad": 1.0,
+        "Monto_Soles": 118.44,
+        "Monto_Dolares": 34.41,
+        "Nombre_Vendedor": "Felipe Valladares"
+    },
+    {
+        "Hora": 9,
+        "Cod_Vendedor": "088",
+        "Cantidad": 18.0,
+        "Monto_Soles": 1840.83,
+        "Monto_Dolares": 534.81,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 9,
+        "Cod_Vendedor": "361",
+        "Cantidad": 20.0,
+        "Monto_Soles": 3124.14,
+        "Monto_Dolares": 907.65,
+        "Nombre_Vendedor": "Gladys Sanchez"
+    },
+    {
+        "Hora": 9,
+        "Cod_Vendedor": "449",
+        "Cantidad": 13.0,
+        "Monto_Soles": 3668.57,
+        "Monto_Dolares": 1065.84,
+        "Nombre_Vendedor": "Sergio Trillo"
+    },
+    {
+        "Hora": 9,
+        "Cod_Vendedor": "461",
+        "Cantidad": 4.0,
+        "Monto_Soles": 2978.63,
+        "Monto_Dolares": 865.38,
+        "Nombre_Vendedor": "Eduardo Javier Valdiviezo Nima"
+    },
+    {
+        "Hora": 9,
+        "Cod_Vendedor": "575",
+        "Cantidad": 8.0,
+        "Monto_Soles": 574.35,
+        "Monto_Dolares": 166.86,
+        "Nombre_Vendedor": "Luis Quispe"
+    },
+    {
+        "Hora": 10,
+        "Cod_Vendedor": "010",
+        "Cantidad": 9.0,
+        "Monto_Soles": 3597.79,
+        "Monto_Dolares": 1045.27,
+        "Nombre_Vendedor": "Carlos Malpartida"
+    },
+    {
+        "Hora": 10,
+        "Cod_Vendedor": "017",
+        "Cantidad": 39.0,
+        "Monto_Soles": 6434.81,
+        "Monto_Dolares": 1869.49,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 10,
+        "Cod_Vendedor": "021",
+        "Cantidad": 9.0,
+        "Monto_Soles": 2508.42,
+        "Monto_Dolares": 728.76,
+        "Nombre_Vendedor": "Javier Solis"
+    },
+    {
+        "Hora": 10,
+        "Cod_Vendedor": "089",
+        "Cantidad": -9.0,
+        "Monto_Soles": -56.35,
+        "Monto_Dolares": -22.34,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 10,
+        "Cod_Vendedor": "461",
+        "Cantidad": 1.0,
+        "Monto_Soles": 185.41,
+        "Monto_Dolares": 53.87,
+        "Nombre_Vendedor": "Eduardo Javier Valdiviezo Nima"
+    },
+    {
+        "Hora": 10,
+        "Cod_Vendedor": "575",
+        "Cantidad": 22.0,
+        "Monto_Soles": 1526.78,
+        "Monto_Dolares": 443.57,
+        "Nombre_Vendedor": "Luis Quispe"
+    },
+    {
+        "Hora": 10,
+        "Cod_Vendedor": "576",
+        "Cantidad": 1.0,
+        "Monto_Soles": 475.2,
+        "Monto_Dolares": 138.06,
+        "Nombre_Vendedor": "Deybi Lopez"
+    },
+    {
+        "Hora": 10,
+        "Cod_Vendedor": "895",
+        "Cantidad": 84.0,
+        "Monto_Soles": 14765.71,
+        "Monto_Dolares": 4289.86,
+        "Nombre_Vendedor": "Carlos Saguanay Cruz"
+    },
+    {
+        "Hora": 10,
+        "Cod_Vendedor": "896",
+        "Cantidad": 6.0,
+        "Monto_Soles": 1766.22,
+        "Monto_Dolares": 513.13,
+        "Nombre_Vendedor": "Sergio Cervantes Nuñez"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "001",
+        "Cantidad": 5.0,
+        "Monto_Soles": 2765.55,
+        "Monto_Dolares": 803.47,
+        "Nombre_Vendedor": "OFICINA LIMA"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "010",
+        "Cantidad": 7.0,
+        "Monto_Soles": 2031.17,
+        "Monto_Dolares": 590.12,
+        "Nombre_Vendedor": "Carlos Malpartida"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "021",
+        "Cantidad": 1.0,
+        "Monto_Soles": 162.18,
+        "Monto_Dolares": 47.12,
+        "Nombre_Vendedor": "Javier Solis"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "361",
+        "Cantidad": 8.0,
+        "Monto_Soles": 1913.23,
+        "Monto_Dolares": 555.85,
+        "Nombre_Vendedor": "Gladys Sanchez"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "449",
+        "Cantidad": 19.0,
+        "Monto_Soles": 2966.94,
+        "Monto_Dolares": 861.98,
+        "Nombre_Vendedor": "Sergio Trillo"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "569",
+        "Cantidad": 18.0,
+        "Monto_Soles": 1644.6,
+        "Monto_Dolares": 477.81,
+        "Nombre_Vendedor": "Manuel Zamora"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "575",
+        "Cantidad": 1.0,
+        "Monto_Soles": 182.77,
+        "Monto_Dolares": 53.1,
+        "Nombre_Vendedor": "Luis Quispe"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "576",
+        "Cantidad": 42.0,
+        "Monto_Soles": 11850.65,
+        "Monto_Dolares": 3442.95,
+        "Nombre_Vendedor": "Deybi Lopez"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "895",
+        "Cantidad": 4.0,
+        "Monto_Soles": 4942.06,
+        "Monto_Dolares": 1435.81,
+        "Nombre_Vendedor": "Carlos Saguanay Cruz"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "896",
+        "Cantidad": 6.0,
+        "Monto_Soles": 1091.73,
+        "Monto_Dolares": 316.77,
+        "Nombre_Vendedor": "Sergio Cervantes Nuñez"
+    },
+    {
+        "Hora": 11,
+        "Cod_Vendedor": "942",
+        "Cantidad": -4.0,
+        "Monto_Soles": -722.82,
+        "Monto_Dolares": -209.76,
+        "Nombre_Vendedor": "Rene Ticona Coila"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "017",
+        "Cantidad": 37.0,
+        "Monto_Soles": 4800.58,
+        "Monto_Dolares": 1394.69,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "021",
+        "Cantidad": 8.0,
+        "Monto_Soles": 1741.0,
+        "Monto_Dolares": 505.81,
+        "Nombre_Vendedor": "Javier Solis"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "042",
+        "Cantidad": 49.0,
+        "Monto_Soles": 25781.73,
+        "Monto_Dolares": 7490.33,
+        "Nombre_Vendedor": "Raúl Luperdi"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "069",
+        "Cantidad": 14.0,
+        "Monto_Soles": 2754.18,
+        "Monto_Dolares": 800.16,
+        "Nombre_Vendedor": "Felipe Valladares"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "089",
+        "Cantidad": 11.0,
+        "Monto_Soles": 1495.74,
+        "Monto_Dolares": 434.56,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "361",
+        "Cantidad": 2.0,
+        "Monto_Soles": 299.09,
+        "Monto_Dolares": 86.64,
+        "Nombre_Vendedor": "Gladys Sanchez"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "449",
+        "Cantidad": 4.0,
+        "Monto_Soles": 348.69,
+        "Monto_Dolares": 101.3,
+        "Nombre_Vendedor": "Sergio Trillo"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "461",
+        "Cantidad": 9.0,
+        "Monto_Soles": 1472.57,
+        "Monto_Dolares": 427.82,
+        "Nombre_Vendedor": "Eduardo Javier Valdiviezo Nima"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "569",
+        "Cantidad": 51.0,
+        "Monto_Soles": 5790.97,
+        "Monto_Dolares": 1682.43,
+        "Nombre_Vendedor": "Manuel Zamora"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "575",
+        "Cantidad": 27.0,
+        "Monto_Soles": 7161.83,
+        "Monto_Dolares": 2080.72,
+        "Nombre_Vendedor": "Luis Quispe"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "576",
+        "Cantidad": 9.0,
+        "Monto_Soles": 1098.94,
+        "Monto_Dolares": 319.27,
+        "Nombre_Vendedor": "Deybi Lopez"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "895",
+        "Cantidad": 21.0,
+        "Monto_Soles": 7358.04,
+        "Monto_Dolares": 2137.72,
+        "Nombre_Vendedor": "Carlos Saguanay Cruz"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "896",
+        "Cantidad": 7.0,
+        "Monto_Soles": 1043.23,
+        "Monto_Dolares": 304.02,
+        "Nombre_Vendedor": "Sergio Cervantes Nuñez"
+    },
+    {
+        "Hora": 12,
+        "Cod_Vendedor": "941",
+        "Cantidad": -2.0,
+        "Monto_Soles": -86.11,
+        "Monto_Dolares": -24.84,
+        "Nombre_Vendedor": "Freddy Alarcon Baldeon"
+    },
+    {
+        "Hora": 13,
+        "Cod_Vendedor": "010",
+        "Cantidad": 3.0,
+        "Monto_Soles": 215.39,
+        "Monto_Dolares": 62.58,
+        "Nombre_Vendedor": "Carlos Malpartida"
+    },
+    {
+        "Hora": 13,
+        "Cod_Vendedor": "017",
+        "Cantidad": 112.0,
+        "Monto_Soles": 1067.02,
+        "Monto_Dolares": 310.0,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 13,
+        "Cod_Vendedor": "896",
+        "Cantidad": 4.0,
+        "Monto_Soles": 570.6,
+        "Monto_Dolares": 165.78,
+        "Nombre_Vendedor": "Sergio Cervantes Nuñez"
+    },
+    {
+        "Hora": 13,
+        "Cod_Vendedor": "942",
+        "Cantidad": 8.0,
+        "Monto_Soles": 2673.4,
+        "Monto_Dolares": 776.7,
+        "Nombre_Vendedor": "Rene Ticona Coila"
+    },
+    {
+        "Hora": 14,
+        "Cod_Vendedor": "017",
+        "Cantidad": 161.0,
+        "Monto_Soles": 7742.38,
+        "Monto_Dolares": 2249.37,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 14,
+        "Cod_Vendedor": "021",
+        "Cantidad": 9.0,
+        "Monto_Soles": -42.39,
+        "Monto_Dolares": -11.42,
+        "Nombre_Vendedor": "Javier Solis"
+    },
+    {
+        "Hora": 14,
+        "Cod_Vendedor": "042",
+        "Cantidad": 2.0,
+        "Monto_Soles": 764.31,
+        "Monto_Dolares": 222.05,
+        "Nombre_Vendedor": "Raúl Luperdi"
+    },
+    {
+        "Hora": 14,
+        "Cod_Vendedor": "461",
+        "Cantidad": 1.0,
+        "Monto_Soles": 57.96,
+        "Monto_Dolares": 16.84,
+        "Nombre_Vendedor": "Eduardo Javier Valdiviezo Nima"
+    },
+    {
+        "Hora": 14,
+        "Cod_Vendedor": "569",
+        "Cantidad": 45.0,
+        "Monto_Soles": 12906.95,
+        "Monto_Dolares": 3749.84,
+        "Nombre_Vendedor": "Manuel Zamora"
+    },
+    {
+        "Hora": 14,
+        "Cod_Vendedor": "575",
+        "Cantidad": 1.0,
+        "Monto_Soles": 1015.39,
+        "Monto_Dolares": 295.0,
+        "Nombre_Vendedor": "Luis Quispe"
+    },
+    {
+        "Hora": 14,
+        "Cod_Vendedor": "576",
+        "Cantidad": -3.0,
+        "Monto_Soles": 2032.56,
+        "Monto_Dolares": 590.52,
+        "Nombre_Vendedor": "Deybi Lopez"
+    },
+    {
+        "Hora": 14,
+        "Cod_Vendedor": "895",
+        "Cantidad": 1.0,
+        "Monto_Soles": 14256.08,
+        "Monto_Dolares": 4141.8,
+        "Nombre_Vendedor": "Carlos Saguanay Cruz"
+    },
+    {
+        "Hora": 14,
+        "Cod_Vendedor": "896",
+        "Cantidad": 3.0,
+        "Monto_Soles": 727.03,
+        "Monto_Dolares": 211.22,
+        "Nombre_Vendedor": "Sergio Cervantes Nuñez"
+    },
+    {
+        "Hora": 14,
+        "Cod_Vendedor": "941",
+        "Cantidad": 1.0,
+        "Monto_Soles": 770.23,
+        "Monto_Dolares": 223.78,
+        "Nombre_Vendedor": "Freddy Alarcon Baldeon"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "010",
+        "Cantidad": 26.0,
+        "Monto_Soles": 15240.03,
+        "Monto_Dolares": 4427.66,
+        "Nombre_Vendedor": "Carlos Malpartida"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "017",
+        "Cantidad": -146.0,
+        "Monto_Soles": -35278.91,
+        "Monto_Dolares": -10178.53,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "021",
+        "Cantidad": 0.0,
+        "Monto_Soles": -43.17,
+        "Monto_Dolares": -12.54,
+        "Nombre_Vendedor": "Javier Solis"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "042",
+        "Cantidad": -3.0,
+        "Monto_Soles": -232.37,
+        "Monto_Dolares": -68.06,
+        "Nombre_Vendedor": "Raúl Luperdi"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "069",
+        "Cantidad": 3.0,
+        "Monto_Soles": 937.49,
+        "Monto_Dolares": 272.37,
+        "Nombre_Vendedor": "Felipe Valladares"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "088",
+        "Cantidad": 43.0,
+        "Monto_Soles": 4523.69,
+        "Monto_Dolares": 1314.27,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "361",
+        "Cantidad": 6.0,
+        "Monto_Soles": 726.11,
+        "Monto_Dolares": 210.96,
+        "Nombre_Vendedor": "Gladys Sanchez"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "449",
+        "Cantidad": 1.0,
+        "Monto_Soles": 1562.89,
+        "Monto_Dolares": 454.06,
+        "Nombre_Vendedor": "Sergio Trillo"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "461",
+        "Cantidad": 2.0,
+        "Monto_Soles": 3135.6,
+        "Monto_Dolares": 910.98,
+        "Nombre_Vendedor": "Eduardo Javier Valdiviezo Nima"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "575",
+        "Cantidad": 11.0,
+        "Monto_Soles": 2525.86,
+        "Monto_Dolares": 733.84,
+        "Nombre_Vendedor": "Luis Quispe"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "576",
+        "Cantidad": 1.0,
+        "Monto_Soles": 598.39,
+        "Monto_Dolares": 173.85,
+        "Nombre_Vendedor": "Deybi Lopez"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "895",
+        "Cantidad": 6.0,
+        "Monto_Soles": 8214.58,
+        "Monto_Dolares": 2386.57,
+        "Nombre_Vendedor": "Carlos Saguanay Cruz"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "896",
+        "Cantidad": 3.0,
+        "Monto_Soles": 555.07,
+        "Monto_Dolares": 161.26,
+        "Nombre_Vendedor": "Sergio Cervantes Nuñez"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "941",
+        "Cantidad": -1.0,
+        "Monto_Soles": -817.98,
+        "Monto_Dolares": -236.0,
+        "Nombre_Vendedor": "Freddy Alarcon Baldeon"
+    },
+    {
+        "Hora": 15,
+        "Cod_Vendedor": "942",
+        "Cantidad": 1.0,
+        "Monto_Soles": 363.59,
+        "Monto_Dolares": 105.63,
+        "Nombre_Vendedor": "Rene Ticona Coila"
+    },
+    {
+        "Hora": 16,
+        "Cod_Vendedor": "017",
+        "Cantidad": 16.0,
+        "Monto_Soles": 2119.8,
+        "Monto_Dolares": 615.86,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 16,
+        "Cod_Vendedor": "021",
+        "Cantidad": -1.0,
+        "Monto_Soles": -6125.97,
+        "Monto_Dolares": -1770.0,
+        "Nombre_Vendedor": "Javier Solis"
+    },
+    {
+        "Hora": 16,
+        "Cod_Vendedor": "088",
+        "Cantidad": 12.0,
+        "Monto_Soles": 1235.79,
+        "Monto_Dolares": 359.04,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 16,
+        "Cod_Vendedor": "092",
+        "Cantidad": 1.0,
+        "Monto_Soles": 1448.16,
+        "Monto_Dolares": 420.73,
+        "Nombre_Vendedor": "Otros"
+    },
+    {
+        "Hora": 16,
+        "Cod_Vendedor": "361",
+        "Cantidad": 1.0,
+        "Monto_Soles": 900.25,
+        "Monto_Dolares": 261.55,
+        "Nombre_Vendedor": "Gladys Sanchez"
+    },
+    {
+        "Hora": 16,
+        "Cod_Vendedor": "449",
+        "Cantidad": 1.0,
+        "Monto_Soles": 339.38,
+        "Monto_Dolares": 98.6,
+        "Nombre_Vendedor": "Sergio Trillo"
+    },
+    {
+        "Hora": 16,
+        "Cod_Vendedor": "569",
+        "Cantidad": 2.0,
+        "Monto_Soles": 999.64,
+        "Monto_Dolares": 290.42,
+        "Nombre_Vendedor": "Manuel Zamora"
+    },
+    {
+        "Hora": 16,
+        "Cod_Vendedor": "575",
+        "Cantidad": -1.0,
+        "Monto_Soles": -200.61,
+        "Monto_Dolares": -57.88,
+        "Nombre_Vendedor": "Luis Quispe"
+    },
+    {
+        "Hora": 16,
+        "Cod_Vendedor": "576",
+        "Cantidad": 2.0,
+        "Monto_Soles": 337.93,
+        "Monto_Dolares": 98.18,
+        "Nombre_Vendedor": "Deybi Lopez"
+    },
+    {
+        "Hora": 16,
+        "Cod_Vendedor": "946",
+        "Cantidad": 7.0,
+        "Monto_Soles": 1463.45,
+        "Monto_Dolares": 425.18,
+        "Nombre_Vendedor": "Astrid Garrido Arizola"
+    }
+]

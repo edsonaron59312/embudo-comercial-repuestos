@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Ventas USD - Repuestos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <style>
+        .dataTables_wrapper .dataTables_filter input { border: 1px solid #cbd5e1; padding: 4px; border-radius: 4px; }
+        table.dataTable thead th { cursor: pointer; }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 font-sans p-4 md:p-8">
+    <div class="max-w-7xl mx-auto space-y-6">
+        
+        <!-- Header -->
+        <header class="flex justify-between items-center bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-900 tracking-tight">Ventas de Repuestos por Hora (USD)</h1>
+                <p class="text-sm text-gray-500 mt-1">Actualizado el: 20/11/2026 16:41:54</p>
+            </div>
+            <div class="text-right">
+                <p class="text-xs font-bold text-gray-400 uppercase tracking-widest">Total Ventas Hoy</p>
+                <p class="text-3xl font-black text-emerald-600" id="total-venta">$ 0.00</p>
+            </div>
+        </header>
+
+        <!-- KPIs -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-blue-500">
+                <p class="text-xs text-gray-500 uppercase font-semibold">Total Unidades</p>
+                <p class="text-2xl font-bold" id="total-unidades">0</p>
+            </div>
+            <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-emerald-500">
+                <p class="text-xs text-gray-500 uppercase font-semibold">Venta Total (USD)</p>
+                <p class="text-2xl font-bold" id="total-venta-card">$ 0.00</p>
+            </div>
+            <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-red-400">
+                <p class="text-xs text-gray-500 uppercase font-semibold">Costo Total (USD)</p>
+                <p class="text-2xl font-bold" id="total-costo-card">$ 0.00</p>
+            </div>
+            <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-indigo-500">
+                <p class="text-xs text-gray-500 uppercase font-semibold">Margen Bruto (USD)</p>
+                <p class="text-2xl font-bold text-indigo-700" id="total-margen-card">$ 0.00</p>
+            </div>
+        </div>
+
+        <!-- Charts -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+                <h2 class="text-sm font-bold text-gray-700 mb-4 uppercase">Ritmo de Ventas (USD)</h2>
+                <div class="h-64"><canvas id="chartVentas"></canvas></div>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+                <h2 class="text-sm font-bold text-gray-700 mb-4 uppercase">Unidades Vendidas</h2>
+                <div class="h-64"><canvas id="chartCant"></canvas></div>
+            </div>
+        </div>
+
+        <!-- Tabla -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+            <h2 class="text-lg font-bold text-gray-800 mb-4">Detalle por Asesor y Hora</h2>
+            <table id="tabla-ventas" class="display w-full text-sm">
+                <thead class="bg-gray-50 text-gray-600 font-semibold">
+                    <tr>
+                        <th class="text-left py-2">Hora</th>
+                        <th class="text-left py-2">Asesor</th>
+                        <th class="text-left py-2">Zona / Ubi</th>
+                        <th class="text-right py-2">Unidades</th>
+                        <th class="text-right py-2">Venta (USD)</th>
+                        <th class="text-right py-2">Costo (USD)</th>
+                        <th class="text-right py-2">Margen (USD)</th>
+                        <th class="text-right py-2">Margen %</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-ventas"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        const datosRaw = [{"Hora":8,"Cod_Vendedor":"042","Cantidad":10.0,"Venta_USD":670.46,"Costo_USD":249.335824,"Nvendedor":"Raúl Luperdi","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":421.124176,"Margen_Pct":62.8112304985},{"Hora":8,"Cod_Vendedor":"361","Cantidad":1.0,"Venta_USD":211.82,"Costo_USD":143.14,"Nvendedor":"Gladys Sanchez","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":68.68,"Margen_Pct":32.4237560193},{"Hora":8,"Cod_Vendedor":"576","Cantidad":2.0,"Venta_USD":536.64,"Costo_USD":289.6855,"Nvendedor":"Deybi Lopez","Zona":"Ate","Ubi":"CENTRO","Margen_USD":246.9545,"Margen_Pct":46.0186531008},{"Hora":9,"Cod_Vendedor":"042","Cantidad":4.0,"Venta_USD":10.53,"Costo_USD":2.715036,"Nvendedor":"Raúl Luperdi","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":7.814964,"Margen_Pct":74.2161823362},{"Hora":9,"Cod_Vendedor":"069","Cantidad":1.0,"Venta_USD":34.41,"Costo_USD":12.007857,"Nvendedor":"Felipe Valladares","Zona":"Ate","Ubi":"CENTRO","Margen_USD":22.402143,"Margen_Pct":65.1035832607},{"Hora":9,"Cod_Vendedor":"361","Cantidad":20.0,"Venta_USD":907.65,"Costo_USD":482.034097,"Nvendedor":"Gladys Sanchez","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":425.615903,"Margen_Pct":46.8920732661},{"Hora":9,"Cod_Vendedor":"449","Cantidad":13.0,"Venta_USD":1065.84,"Costo_USD":523.054903,"Nvendedor":"Sergio Trillo","Zona":"Ate","Ubi":"CENTRO","Margen_USD":542.785097,"Margen_Pct":50.9255701606},{"Hora":9,"Cod_Vendedor":"461","Cantidad":4.0,"Venta_USD":865.38,"Costo_USD":387.328953,"Nvendedor":"Eduardo Javier Valdiviezo Nima","Zona":"Arequipa","Ubi":"SUR","Margen_USD":478.051047,"Margen_Pct":55.2417489427},{"Hora":9,"Cod_Vendedor":"575","Cantidad":8.0,"Venta_USD":166.86,"Costo_USD":118.05768,"Nvendedor":"Luis Quispe","Zona":"Ate","Ubi":"CENTRO","Margen_USD":48.80232,"Margen_Pct":29.2474649407},{"Hora":10,"Cod_Vendedor":"010","Cantidad":9.0,"Venta_USD":1045.27,"Costo_USD":363.571257,"Nvendedor":"Carlos Malpartida","Zona":"Ate","Ubi":"CENTRO","Margen_USD":681.698743,"Margen_Pct":65.2174790246},{"Hora":10,"Cod_Vendedor":"021","Cantidad":9.0,"Venta_USD":728.76,"Costo_USD":155.227744,"Nvendedor":"Javier Solis","Zona":"Ate","Ubi":"CENTRO","Margen_USD":573.532256,"Margen_Pct":78.6997442231},{"Hora":10,"Cod_Vendedor":"461","Cantidad":1.0,"Venta_USD":53.87,"Costo_USD":13.98,"Nvendedor":"Eduardo Javier Valdiviezo Nima","Zona":"Arequipa","Ubi":"SUR","Margen_USD":39.89,"Margen_Pct":74.0486356042},{"Hora":10,"Cod_Vendedor":"575","Cantidad":22.0,"Venta_USD":443.57,"Costo_USD":324.65862,"Nvendedor":"Luis Quispe","Zona":"Ate","Ubi":"CENTRO","Margen_USD":118.91138,"Margen_Pct":26.8078048561},{"Hora":10,"Cod_Vendedor":"576","Cantidad":1.0,"Venta_USD":138.06,"Costo_USD":87.55375,"Nvendedor":"Deybi Lopez","Zona":"Ate","Ubi":"CENTRO","Margen_USD":50.50625,"Margen_Pct":36.5828263074},{"Hora":10,"Cod_Vendedor":"895","Cantidad":84.0,"Venta_USD":4289.86,"Costo_USD":1912.737041,"Nvendedor":"Carlos Saguanay Cruz","Zona":"Ate","Ubi":"CENTRO","Margen_USD":2377.122959,"Margen_Pct":55.4125999217},{"Hora":10,"Cod_Vendedor":"896","Cantidad":6.0,"Venta_USD":513.13,"Costo_USD":256.703236,"Nvendedor":"Sergio Cervantes Nuñez","Zona":"Arequipa","Ubi":"SUR","Margen_USD":256.426764,"Margen_Pct":49.9730602381},{"Hora":11,"Cod_Vendedor":"001","Cantidad":5.0,"Venta_USD":803.47,"Costo_USD":250.212035,"Nvendedor":"OFICINA LIMA","Zona":"Ate","Ubi":"CENTRO","Margen_USD":553.257965,"Margen_Pct":68.8585715708},{"Hora":11,"Cod_Vendedor":"010","Cantidad":7.0,"Venta_USD":590.12,"Costo_USD":293.472949,"Nvendedor":"Carlos Malpartida","Zona":"Ate","Ubi":"CENTRO","Margen_USD":296.647051,"Margen_Pct":50.2689369959},{"Hora":11,"Cod_Vendedor":"021","Cantidad":1.0,"Venta_USD":47.12,"Costo_USD":15.528,"Nvendedor":"Javier Solis","Zona":"Ate","Ubi":"CENTRO","Margen_USD":31.592,"Margen_Pct":67.0458404075},{"Hora":11,"Cod_Vendedor":"361","Cantidad":8.0,"Venta_USD":555.85,"Costo_USD":310.1782,"Nvendedor":"Gladys Sanchez","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":245.6718,"Margen_Pct":44.1974993254},{"Hora":11,"Cod_Vendedor":"449","Cantidad":19.0,"Venta_USD":861.98,"Costo_USD":334.895106,"Nvendedor":"Sergio Trillo","Zona":"Ate","Ubi":"CENTRO","Margen_USD":527.084894,"Margen_Pct":61.1481581939},{"Hora":11,"Cod_Vendedor":"569","Cantidad":18.0,"Venta_USD":477.81,"Costo_USD":125.670632,"Nvendedor":"Manuel Zamora","Zona":"Chiclayo","Ubi":"NORTE","Margen_USD":352.139368,"Margen_Pct":73.6986182792},{"Hora":11,"Cod_Vendedor":"575","Cantidad":1.0,"Venta_USD":53.1,"Costo_USD":3.761538,"Nvendedor":"Luis Quispe","Zona":"Ate","Ubi":"CENTRO","Margen_USD":49.338462,"Margen_Pct":92.9161242938},{"Hora":11,"Cod_Vendedor":"576","Cantidad":42.0,"Venta_USD":3442.95,"Costo_USD":1367.802692,"Nvendedor":"Deybi Lopez","Zona":"Ate","Ubi":"CENTRO","Margen_USD":2075.147308,"Margen_Pct":60.272362596},{"Hora":11,"Cod_Vendedor":"895","Cantidad":4.0,"Venta_USD":1435.81,"Costo_USD":617.238715,"Nvendedor":"Carlos Saguanay Cruz","Zona":"Ate","Ubi":"CENTRO","Margen_USD":818.571285,"Margen_Pct":57.0111146322},{"Hora":11,"Cod_Vendedor":"896","Cantidad":6.0,"Venta_USD":316.77,"Costo_USD":220.364694,"Nvendedor":"Sergio Cervantes Nuñez","Zona":"Arequipa","Ubi":"SUR","Margen_USD":96.405306,"Margen_Pct":30.4338497964},{"Hora":11,"Cod_Vendedor":"942","Cantidad":-4.0,"Venta_USD":-209.76,"Costo_USD":-98.935573,"Nvendedor":"Rene Ticona Coila","Zona":"Arequipa","Ubi":"SUR","Margen_USD":-110.824427,"Margen_Pct":52.8339182876},{"Hora":12,"Cod_Vendedor":"021","Cantidad":8.0,"Venta_USD":505.81,"Costo_USD":174.721225,"Nvendedor":"Javier Solis","Zona":"Ate","Ubi":"CENTRO","Margen_USD":331.088775,"Margen_Pct":65.4571429984},{"Hora":12,"Cod_Vendedor":"042","Cantidad":49.0,"Venta_USD":7490.33,"Costo_USD":3784.521447,"Nvendedor":"Raúl Luperdi","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":3705.808553,"Margen_Pct":49.4745699188},{"Hora":12,"Cod_Vendedor":"069","Cantidad":14.0,"Venta_USD":800.16,"Costo_USD":134.326461,"Nvendedor":"Felipe Valladares","Zona":"Ate","Ubi":"CENTRO","Margen_USD":665.833539,"Margen_Pct":83.212549865},{"Hora":12,"Cod_Vendedor":"361","Cantidad":2.0,"Venta_USD":86.64,"Costo_USD":57.478917,"Nvendedor":"Gladys Sanchez","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":29.161083,"Margen_Pct":33.6577596953},{"Hora":12,"Cod_Vendedor":"449","Cantidad":4.0,"Venta_USD":101.3,"Costo_USD":17.000437,"Nvendedor":"Sergio Trillo","Zona":"Ate","Ubi":"CENTRO","Margen_USD":84.299563,"Margen_Pct":83.2177324778},{"Hora":12,"Cod_Vendedor":"461","Cantidad":9.0,"Venta_USD":427.82,"Costo_USD":141.297297,"Nvendedor":"Eduardo Javier Valdiviezo Nima","Zona":"Arequipa","Ubi":"SUR","Margen_USD":286.522703,"Margen_Pct":66.9727228741},{"Hora":12,"Cod_Vendedor":"569","Cantidad":51.0,"Venta_USD":1682.43,"Costo_USD":922.804002,"Nvendedor":"Manuel Zamora","Zona":"Chiclayo","Ubi":"NORTE","Margen_USD":759.625998,"Margen_Pct":45.1505262032},{"Hora":12,"Cod_Vendedor":"575","Cantidad":27.0,"Venta_USD":2080.72,"Costo_USD":1076.887125,"Nvendedor":"Luis Quispe","Zona":"Ate","Ubi":"CENTRO","Margen_USD":1003.832875,"Margen_Pct":48.2444958957},{"Hora":12,"Cod_Vendedor":"576","Cantidad":9.0,"Venta_USD":319.27,"Costo_USD":154.890137,"Nvendedor":"Deybi Lopez","Zona":"Ate","Ubi":"CENTRO","Margen_USD":164.379863,"Margen_Pct":51.48615999},{"Hora":12,"Cod_Vendedor":"895","Cantidad":21.0,"Venta_USD":2137.72,"Costo_USD":849.716466,"Nvendedor":"Carlos Saguanay Cruz","Zona":"Ate","Ubi":"CENTRO","Margen_USD":1288.003534,"Margen_Pct":60.2512739741},{"Hora":12,"Cod_Vendedor":"896","Cantidad":7.0,"Venta_USD":304.02,"Costo_USD":189.161237,"Nvendedor":"Sergio Cervantes Nuñez","Zona":"Arequipa","Ubi":"SUR","Margen_USD":114.858763,"Margen_Pct":37.7800023025},{"Hora":12,"Cod_Vendedor":"941","Cantidad":-2.0,"Venta_USD":-24.84,"Costo_USD":-37.161049,"Nvendedor":"Freddy Alarcon Baldeon","Zona":"Ayacucho","Ubi":"CENTRO","Margen_USD":12.321049,"Margen_Pct":-49.6016465378},{"Hora":13,"Cod_Vendedor":"010","Cantidad":3.0,"Venta_USD":62.58,"Costo_USD":44.27163,"Nvendedor":"Carlos Malpartida","Zona":"Ate","Ubi":"CENTRO","Margen_USD":18.30837,"Margen_Pct":29.2559443912},{"Hora":13,"Cod_Vendedor":"896","Cantidad":4.0,"Venta_USD":165.78,"Costo_USD":50.059691,"Nvendedor":"Sergio Cervantes Nuñez","Zona":"Arequipa","Ubi":"SUR","Margen_USD":115.720309,"Margen_Pct":69.803540234},{"Hora":13,"Cod_Vendedor":"942","Cantidad":8.0,"Venta_USD":776.7,"Costo_USD":402.927839,"Nvendedor":"Rene Ticona Coila","Zona":"Arequipa","Ubi":"SUR","Margen_USD":373.772161,"Margen_Pct":48.1231055749},{"Hora":14,"Cod_Vendedor":"021","Cantidad":9.0,"Venta_USD":-11.42,"Costo_USD":18.814262,"Nvendedor":"Javier Solis","Zona":"Ate","Ubi":"CENTRO","Margen_USD":-30.234262,"Margen_Pct":264.7483537653},{"Hora":14,"Cod_Vendedor":"042","Cantidad":2.0,"Venta_USD":222.05,"Costo_USD":65.388334,"Nvendedor":"Raúl Luperdi","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":156.661666,"Margen_Pct":70.5524278316},{"Hora":14,"Cod_Vendedor":"461","Cantidad":1.0,"Venta_USD":16.84,"Costo_USD":8.578,"Nvendedor":"Eduardo Javier Valdiviezo Nima","Zona":"Arequipa","Ubi":"SUR","Margen_USD":8.262,"Margen_Pct":49.0617577197},{"Hora":14,"Cod_Vendedor":"569","Cantidad":45.0,"Venta_USD":3749.84,"Costo_USD":1276.45894,"Nvendedor":"Manuel Zamora","Zona":"Chiclayo","Ubi":"NORTE","Margen_USD":2473.38106,"Margen_Pct":65.9596425447},{"Hora":14,"Cod_Vendedor":"575","Cantidad":1.0,"Venta_USD":295.0,"Costo_USD":107.8725,"Nvendedor":"Luis Quispe","Zona":"Ate","Ubi":"CENTRO","Margen_USD":187.1275,"Margen_Pct":63.4330508475},{"Hora":14,"Cod_Vendedor":"576","Cantidad":-3.0,"Venta_USD":590.52,"Costo_USD":78.113723,"Nvendedor":"Deybi Lopez","Zona":"Ate","Ubi":"CENTRO","Margen_USD":512.406277,"Margen_Pct":86.7720444693},{"Hora":14,"Cod_Vendedor":"895","Cantidad":1.0,"Venta_USD":4141.8,"Costo_USD":2131.14,"Nvendedor":"Carlos Saguanay Cruz","Zona":"Ate","Ubi":"CENTRO","Margen_USD":2010.66,"Margen_Pct":48.5455599015},{"Hora":14,"Cod_Vendedor":"896","Cantidad":3.0,"Venta_USD":211.22,"Costo_USD":87.0675,"Nvendedor":"Sergio Cervantes Nuñez","Zona":"Arequipa","Ubi":"SUR","Margen_USD":124.1525,"Margen_Pct":58.7787614809},{"Hora":14,"Cod_Vendedor":"941","Cantidad":1.0,"Venta_USD":223.78,"Costo_USD":94.951613,"Nvendedor":"Freddy Alarcon Baldeon","Zona":"Ayacucho","Ubi":"CENTRO","Margen_USD":128.828387,"Margen_Pct":57.5692139601},{"Hora":15,"Cod_Vendedor":"010","Cantidad":26.0,"Venta_USD":4427.66,"Costo_USD":1601.674972,"Nvendedor":"Carlos Malpartida","Zona":"Ate","Ubi":"CENTRO","Margen_USD":2825.985028,"Margen_Pct":63.8257008894},{"Hora":15,"Cod_Vendedor":"021","Cantidad":0.0,"Venta_USD":-12.54,"Costo_USD":15.130045,"Nvendedor":"Javier Solis","Zona":"Ate","Ubi":"CENTRO","Margen_USD":-27.670045,"Margen_Pct":220.6542663477},{"Hora":15,"Cod_Vendedor":"042","Cantidad":-3.0,"Venta_USD":-68.06,"Costo_USD":-13.69,"Nvendedor":"Raúl Luperdi","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":-54.37,"Margen_Pct":79.8853952395},{"Hora":15,"Cod_Vendedor":"069","Cantidad":3.0,"Venta_USD":272.37,"Costo_USD":45.105238,"Nvendedor":"Felipe Valladares","Zona":"Ate","Ubi":"CENTRO","Margen_USD":227.264762,"Margen_Pct":83.4397187649},{"Hora":15,"Cod_Vendedor":"361","Cantidad":6.0,"Venta_USD":210.96,"Costo_USD":98.403563,"Nvendedor":"Gladys Sanchez","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":112.556437,"Margen_Pct":53.3543975161},{"Hora":15,"Cod_Vendedor":"449","Cantidad":1.0,"Venta_USD":454.06,"Costo_USD":87.79,"Nvendedor":"Sergio Trillo","Zona":"Ate","Ubi":"CENTRO","Margen_USD":366.27,"Margen_Pct":80.6655508083},{"Hora":15,"Cod_Vendedor":"461","Cantidad":2.0,"Venta_USD":910.98,"Costo_USD":470.402727,"Nvendedor":"Eduardo Javier Valdiviezo Nima","Zona":"Arequipa","Ubi":"SUR","Margen_USD":440.577273,"Margen_Pct":48.3630017124},{"Hora":15,"Cod_Vendedor":"575","Cantidad":11.0,"Venta_USD":733.84,"Costo_USD":285.49,"Nvendedor":"Luis Quispe","Zona":"Ate","Ubi":"CENTRO","Margen_USD":448.35,"Margen_Pct":61.0964242887},{"Hora":15,"Cod_Vendedor":"576","Cantidad":1.0,"Venta_USD":173.85,"Costo_USD":43.9,"Nvendedor":"Deybi Lopez","Zona":"Ate","Ubi":"CENTRO","Margen_USD":129.95,"Margen_Pct":74.7483462755},{"Hora":15,"Cod_Vendedor":"895","Cantidad":6.0,"Venta_USD":2386.57,"Costo_USD":955.24,"Nvendedor":"Carlos Saguanay Cruz","Zona":"Ate","Ubi":"CENTRO","Margen_USD":1431.33,"Margen_Pct":59.9743565033},{"Hora":15,"Cod_Vendedor":"896","Cantidad":3.0,"Venta_USD":161.26,"Costo_USD":49.589689,"Nvendedor":"Sergio Cervantes Nuñez","Zona":"Arequipa","Ubi":"SUR","Margen_USD":111.670311,"Margen_Pct":69.248611559},{"Hora":15,"Cod_Vendedor":"941","Cantidad":-1.0,"Venta_USD":-236.0,"Costo_USD":-100.28,"Nvendedor":"Freddy Alarcon Baldeon","Zona":"Ayacucho","Ubi":"CENTRO","Margen_USD":-135.72,"Margen_Pct":57.5084745763},{"Hora":15,"Cod_Vendedor":"942","Cantidad":1.0,"Venta_USD":105.63,"Costo_USD":16.549286,"Nvendedor":"Rene Ticona Coila","Zona":"Arequipa","Ubi":"SUR","Margen_USD":89.080714,"Margen_Pct":84.3327785667},{"Hora":16,"Cod_Vendedor":"021","Cantidad":-1.0,"Venta_USD":-1770.0,"Costo_USD":-400.35125,"Nvendedor":"Javier Solis","Zona":"Ate","Ubi":"CENTRO","Margen_USD":-1369.64875,"Margen_Pct":77.3812853107},{"Hora":16,"Cod_Vendedor":"361","Cantidad":1.0,"Venta_USD":261.55,"Costo_USD":173.098,"Nvendedor":"Gladys Sanchez","Zona":"Trujillo","Ubi":"NORTE","Margen_USD":88.452,"Margen_Pct":33.8183903651},{"Hora":16,"Cod_Vendedor":"449","Cantidad":1.0,"Venta_USD":98.6,"Costo_USD":32.406667,"Nvendedor":"Sergio Trillo","Zona":"Ate","Ubi":"CENTRO","Margen_USD":66.193333,"Margen_Pct":67.1331977688},{"Hora":16,"Cod_Vendedor":"569","Cantidad":2.0,"Venta_USD":290.42,"Costo_USD":39.7775,"Nvendedor":"Manuel Zamora","Zona":"Chiclayo","Ubi":"NORTE","Margen_USD":250.6425,"Margen_Pct":86.3034570622},{"Hora":16,"Cod_Vendedor":"575","Cantidad":-1.0,"Venta_USD":-57.88,"Costo_USD":-11.015,"Nvendedor":"Luis Quispe","Zona":"Ate","Ubi":"CENTRO","Margen_USD":-46.865,"Margen_Pct":80.9692467173},{"Hora":16,"Cod_Vendedor":"576","Cantidad":2.0,"Venta_USD":98.18,"Costo_USD":15.656667,"Nvendedor":"Deybi Lopez","Zona":"Ate","Ubi":"CENTRO","Margen_USD":82.523333,"Margen_Pct":84.0530994092},{"Hora":16,"Cod_Vendedor":"946","Cantidad":7.0,"Venta_USD":425.18,"Costo_USD":224.191644,"Nvendedor":"Astrid Garrido Arizola","Zona":"Piura","Ubi":"NORTE","Margen_USD":200.988356,"Margen_Pct":47.2713570723}];
+        
+        const fmtUSD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+        
+        let totUnidades = 0, totVenta = 0, totCosto = 0, totMargen = 0;
+
+        datosRaw.forEach(row => {
+            totUnidades += row.Cantidad;
+            totVenta += row.Venta_USD;
+            totCosto += row.Costo_USD;
+            totMargen += row.Margen_USD;
+        });
+
+        document.getElementById('total-venta').textContent = fmtUSD.format(totVenta);
+        document.getElementById('total-unidades').textContent = totUnidades.toLocaleString();
+        document.getElementById('total-venta-card').textContent = fmtUSD.format(totVenta);
+        document.getElementById('total-costo-card').textContent = fmtUSD.format(totCosto);
+        document.getElementById('total-margen-card').textContent = fmtUSD.format(totMargen);
+
+        const tbody = document.getElementById('tbody-ventas');
+        datosRaw.forEach(row => {
+            const tr = document.createElement('tr');
+            tr.className = "hover:bg-blue-50 border-b border-gray-100";
+            tr.innerHTML = `
+                <td class="py-2 font-semibold text-blue-700">${String(row.Hora).padStart(2, '0')}:00</td>
+                <td class="py-2 font-medium">${row.Nvendedor}</td>
+                <td class="py-2 text-xs">${row.Zona} <span class="text-gray-400">(${row.Ubi})</span></td>
+                <td class="py-2 text-right font-semibold">${row.Cantidad}</td>
+                <td class="py-2 text-right font-bold text-emerald-600">${fmtUSD.format(row.Venta_USD)}</td>
+                <td class="py-2 text-right text-red-500">${fmtUSD.format(row.Costo_USD)}</td>
+                <td class="py-2 text-right font-bold text-indigo-700">${fmtUSD.format(row.Margen_USD)}</td>
+                <td class="py-2 text-right font-semibold ${row.Margen_Pct > 20 ? 'text-green-600' : 'text-amber-600'}">${row.Margen_Pct.toFixed(1)}%</td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        $(document).ready(function() {
+            $('#tabla-ventas').DataTable({
+                "pageLength": 15,
+                "order": [[ 0, "desc" ]],
+                "language": {
+                    "search": "Buscar:",
+                    "lengthMenu": "Mostrar _MENU_ registros",
+                    "info": "Mostrando _START_ a _END_ de _TOTAL_ registros",
+                    "paginate": { "next": "Siguiente", "previous": "Anterior" }
+                }
+            });
+        });
+
+        const horas = Array.from({length: 14}, (_, i) => i + 7); 
+        const labels = horas.map(h => `${String(h).padStart(2, '0')}:00`);
+        
+        const ventasPorHora = horas.map(h => datosRaw.filter(r => r.Hora === h).reduce((acc, curr) => acc + curr.Venta_USD, 0));
+        const cantPorHora = horas.map(h => datosRaw.filter(r => r.Hora === h).reduce((acc, curr) => acc + curr.Cantidad, 0));
+
+        new Chart(document.getElementById('chartVentas'), {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Venta USD',
+                    data: ventasPorHora,
+                    backgroundColor: '#10b981',
+                    borderRadius: 6
+                }]
+            },
+            options: { 
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true } }
+            }
+        });
+
+        new Chart(document.getElementById('chartCant'), {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Unidades',
+                    data: cantPorHora,
+                    borderColor: '#3b82f6',
+                    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                    fill: true, tension: 0.3, borderWidth: 3, pointRadius: 4
+                }]
+            },
+            options: { 
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true } }
+            }
+        });
+    </script>
+</body>
+</html>

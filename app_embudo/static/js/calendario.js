@@ -1,0 +1,530 @@
+function ensureCalUpgradeUI() {
+  const btnUsd = document.getElementById('cal-met-usd');
+  if (btnUsd && !document.getElementById('cal-met-peds')) {
+    const btnPeds = document.createElement('button');
+    btnPeds.id = 'cal-met-peds';
+    btnPeds.type = 'button';
+    btnPeds.textContent = 'Pedidos';
+    btnPeds.className = 'px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700';
+    btnPeds.onclick = () => cambiarCalMetrica('peds');
+
+    const btnFacs = document.createElement('button');
+    btnFacs.id = 'cal-met-facs';
+    btnFacs.type = 'button';
+    btnFacs.textContent = 'Facturados';
+    btnFacs.className = 'px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700';
+    btnFacs.onclick = () => cambiarCalMetrica('facs');
+
+    const btnConv = document.createElement('button');
+    btnConv.id = 'cal-met-conv';
+    btnConv.type = 'button';
+    btnConv.textContent = '% Conversion';
+    btnConv.className = 'px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700';
+    btnConv.onclick = () => cambiarCalMetrica('conv');
+
+    btnUsd.insertAdjacentElement('afterend', btnConv);
+    btnUsd.insertAdjacentElement('afterend', btnFacs);
+    btnUsd.insertAdjacentElement('afterend', btnPeds);
+  }
+
+  const dimBtn = document.getElementById('cal-dim-asesor');
+  if (dimBtn && !document.getElementById('cal-kpis-operativos')) {
+    const cardControles = dimBtn.closest('.bg-white') || dimBtn.parentElement;
+    if (cardControles && cardControles.parentElement) {
+      const kpiWrap = document.createElement('div');
+      kpiWrap.id = 'cal-kpis-operativos';
+      kpiWrap.className = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 my-4';
+      cardControles.parentElement.insertBefore(kpiWrap, cardControles);
+    }
+  }
+}
+
+function cambiarCalDim(dim) {
+  calDim = dim;
+  document.getElementById('cal-dim-asesor').className = dim === 'asesor'
+    ? 'px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white'
+    : 'px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700';
+  document.getElementById('cal-dim-usuario').className = dim === 'usuario'
+    ? 'px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white'
+    : 'px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700';
+  renderMatricesCalendario();
+}
+
+function cambiarCalMetrica(met) {
+  calMetrica = met;
+  const ids = {
+    cots: 'cal-met-cots',
+    usd: 'cal-met-usd',
+    peds: 'cal-met-peds',
+    facs: 'cal-met-facs',
+    conv: 'cal-met-conv'
+  };
+  Object.keys(ids).forEach(k => {
+    const el = document.getElementById(ids[k]);
+    if (el) {
+      el.className = met === k
+        ? 'px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-teal text-white'
+        : 'px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700';
+    }
+  });
+  renderMatricesCalendario();
+}
+
+function heatClass(val, maxVal, esConv) {
+  if (val === null || val === undefined || val <= 0 || (!esConv && !maxVal)) return 'text-slate-300';
+  if (esConv) {
+    if (val >= 65) return 'bg-emerald-700 text-white font-bold';
+    if (val >= 50) return 'bg-emerald-200 text-emerald-950 font-semibold';
+    if (val >= 35) return 'bg-amber-100 text-amber-900 font-medium';
+    return 'bg-rose-50 text-rose-800';
+  }
+  const r = val / maxVal;
+  if (r >= 0.72) return 'bg-sky-800 text-white font-bold';
+  if (r >= 0.42) return 'bg-sky-200 text-sky-950 font-semibold';
+  if (r >= 0.16) return 'bg-sky-100 text-sky-900 font-medium';
+  return 'bg-sky-50 text-slate-800';
+}
+
+function _calHeatBg(mCot, maxUsd) {
+  if (!mCot || mCot <= 0 || !maxUsd) return 'bg-white border-slate-200';
+  const r = mCot / maxUsd;
+  if (r >= 0.80) return 'bg-sky-200/80 border-sky-400';
+  if (r >= 0.60) return 'bg-sky-100 border-sky-300';
+  if (r >= 0.35) return 'bg-sky-50 border-sky-200';
+  return 'bg-slate-50/80 border-slate-200';
+}
+
+function _actualizarEncabezadosSemana(dowStats) {
+  const grid = document.getElementById('cal-grid');
+  if (!grid || !grid.previousElementSibling) return;
+  const hdr = grid.previousElementSibling;
+  const cols = hdr.children;
+  if (!cols || cols.length !== 7) return;
+  const nombres = ['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB', 'DOM'];
+  for (let i = 0; i < 7; i++) {
+    const st = dowStats[i];
+    const esDom = i === 6;
+    const promCot = st.dias > 0 ? Math.round(st.cots / st.dias) : 0;
+    const promUsd = st.dias > 0 ? (st.usd / st.dias) : 0;
+    cols[i].innerHTML = `
+      <div class="flex flex-col items-center leading-tight py-0.5">
+        <span class="text-[11px] font-bold ${esDom ? 'text-rose-600' : 'text-slate-600'}">${nombres[i]}</span>
+        <span class="text-[9.5px] font-medium text-slate-400 mt-0.5">
+          ${st.dias > 0 ? `Prom: ${fmtInt(promCot)} cot &middot; ${fmtUSDk(promUsd)}` : 'Sin mov.'}
+        </span>
+      </div>
+    `;
+  }
+}
+
+function renderCalendario() {
+  if (!lastData) return;
+  ensureCalUpgradeUI();
+  const calMap = lastData.calendario || {};
+  const picker = document.getElementById('cal-mes-picker');
+  let targetYm = '';
+  if (/^\d{4}_\d{2}$/.test(lastData.periodo)) {
+    targetYm = lastData.periodo.replace('_', '-');
+    picker.classList.add('hidden');
+  } else {
+    const mesesDisp = (lastData.filtros && lastData.filtros.meses) || [];
+    picker.classList.remove('hidden');
+    if (picker.dataset.periodo !== lastData.periodo) {
+      picker.innerHTML = mesesDisp.map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('');
+      picker.dataset.periodo = lastData.periodo;
+    }
+    if (fechaFiltro && fechaFiltro.length >= 7 && mesesDisp.includes(fechaFiltro.slice(0, 7))) {
+      picker.value = fechaFiltro.slice(0, 7);
+    }
+    targetYm = picker.value || mesesDisp[0] || '2026-11';
+  }
+
+  const [anioStr, mesStr] = targetYm.split('-');
+  const anio = parseInt(anioStr, 10);
+  const mesIdx = parseInt(mesStr, 10) - 1;
+  document.getElementById('cal-titulo').textContent = `Calendario de Cotizaciones - ${MESES_ES[mesIdx] || mesStr} ${anio}`;
+  document.getElementById('cal-dia-badge').textContent = fechaFiltro ? `Filtro activo: ${fechaFiltro}` : 'Vista: Periodo completo';
+
+  const primerDia = new Date(anio, mesIdx, 1);
+  const totalDias = new Date(anio, mesIdx + 1, 0).getDate();
+  const offset = (primerDia.getDay() + 6) % 7;
+
+  const diasMes = Object.values(calMap).filter(x => x.dia && x.dia.startsWith(targetYm));
+  const maxUsd = Math.max(1, ...diasMes.map(x => Number(x.m_cot || 0)));
+
+  const dowStats = Array.from({ length: 7 }, () => ({ dias: 0, cots: 0, usd: 0 }));
+  let cells = [];
+  for (let i = 0; i < offset; i++) {
+    cells.push('<div class="min-h-[86px] rounded-lg bg-slate-50 border border-dashed border-slate-200"></div>');
+  }
+
+  for (let d = 1; d <= totalDias; d++) {
+    const dStr = `${anioStr}-${mesStr}-${String(d).padStart(2, '0')}`;
+    const info = calMap[dStr];
+    const activo = fechaFiltro === dStr;
+    const cots = info ? Number(info.cots || 0) : 0;
+    const mCot = info ? Number(info.m_cot || 0) : 0;
+    const peds = info ? Number(info.peds || 0) : 0;
+    const conv = cots > 0 ? (peds / cots * 100) : 0;
+
+    const dow = (new Date(anio, mesIdx, d).getDay() + 6) % 7;
+    if (cots > 0) {
+      dowStats[dow].dias += 1;
+      dowStats[dow].cots += cots;
+      dowStats[dow].usd += mCot;
+    }
+
+    const bg = activo
+      ? 'bg-brand-teal text-white border-sky-900 ring-2 ring-sky-300'
+      : _calHeatBg(mCot, maxUsd);
+
+    const convBadgeCls = activo
+      ? 'bg-white/20 text-white'
+      : (conv >= 55 ? 'bg-emerald-100 text-emerald-800' : (conv >= 40 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'));
+
+    cells.push(`<button type="button" onclick="seleccionarDiaCalendario('${dStr}')" class="min-h-[86px] text-left rounded-lg border p-2 transition flex flex-col justify-between hover:shadow-sm ${bg}">
+      <div class="flex items-center justify-between w-full">
+        <span class="text-xs font-bold ${activo ? 'text-white' : 'text-slate-700'}">${d}</span>
+        ${cots > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${activo ? 'bg-white/20 text-white' : 'bg-brand-teal text-white'}">${fmtInt(cots)} cot</span>` : ''}
+      </div>
+      ${cots > 0 || peds > 0 ? `
+      <div class="mt-1.5">
+        <p class="text-xs font-bold ${activo ? 'text-white' : 'text-slate-900'}">${fmtUSD0(mCot)}</p>
+        <div class="flex items-center justify-between gap-1 mt-0.5">
+          <span class="text-[10px] ${activo ? 'text-sky-100' : 'text-emerald-700 font-semibold'}">${fmtInt(peds)} ped</span>
+          ${cots > 0 ? `<span class="text-[9.5px] font-bold px-1.5 py-0.5 rounded ${convBadgeCls}">${conv.toFixed(0)}%</span>` : ''}
+        </div>
+      </div>` : `<p class="text-[10px] text-slate-300">Sin mov.</p>`}
+    </button>`);
+  }
+
+  document.getElementById('cal-grid').innerHTML = cells.join('');
+  _actualizarEncabezadosSemana(dowStats);
+}
+
+function _renderKpisOperativos(filasH, filasD, ejeCols, esModoMes) {
+  const wrap = document.getElementById('cal-kpis-operativos');
+  if (!wrap) return;
+
+  const porHoraCots = {};
+  const porHoraUsd = {};
+  let amCots = 0, pmCots = 0, fueraHoraCots = 0, fueraHoraUsd = 0, totCots = 0, totPeds = 0, totFacs = 0;
+
+  HORAS_LAB.forEach(h => { porHoraCots[h] = 0; porHoraUsd[h] = 0; });
+  filasH.forEach(r => {
+    totCots += Number(r.total_cots || 0);
+    totPeds += Number(r.total_peds || 0);
+    totFacs += Number(r.total_facs || 0);
+    HORAS_LAB.forEach(h => {
+      const p = r.horas[String(h)];
+      if (!p) return;
+      const c = Number(p[0] || 0), u = Number(p[1] || 0);
+      porHoraCots[h] += c;
+      porHoraUsd[h] += u;
+      if (h <= 13) amCots += c; else pmCots += c;
+      if (h >= 18) { fueraHoraCots += c; fueraHoraUsd += u; }
+    });
+  });
+
+  let domCots = 0, domUsd = 0;
+  const calMap = (lastData && lastData.calendario) || {};
+  Object.values(calMap).forEach(info => {
+    if (!info || !info.dia) return;
+    const dt = new Date(info.dia + 'T00:00:00');
+    if (dt.getDay() === 0) {
+      domCots += Number(info.cots || 0);
+      domUsd += Number(info.m_cot || 0);
+    }
+  });
+
+  let horaPico = 11, maxHoraCots = 0;
+  HORAS_LAB.forEach(h => {
+    if (porHoraCots[h] > maxHoraCots) {
+      maxHoraCots = porHoraCots[h];
+      horaPico = h;
+    }
+  });
+
+  const totHorario = amCots + pmCots;
+  const pctAm = totHorario > 0 ? (amCots / totHorario * 100) : 0;
+  const pctPm = totHorario > 0 ? (pmCots / totHorario * 100) : 0;
+
+  const diasHabiles = esModoMes
+    ? Math.max(1, ejeCols.length)
+    : Math.max(1, ejeCols.filter(t => new Date(t + 'T00:00:00').getDay() !== 0).length);
+  const personasAct = Math.max(1, filasD.filter(r => Number(r.total_cots || 0) > 0).length);
+  const promPersonaDia = totCots / (diasHabiles * personasAct);
+  const convGlobal = totCots > 0 ? (totPeds / totCots * 100) : 0;
+  const facGlobal = totPeds > 0 ? (totFacs / totPeds * 100) : 0;
+
+  wrap.innerHTML = `
+    <div class="bg-white rounded-xl border border-slate-200 p-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Hora Pico del Periodo</p>
+      <div class="flex items-baseline justify-between mt-1">
+        <p class="text-xl font-bold text-slate-900">${String(horaPico).padStart(2, '0')}:00 h</p>
+        <span class="text-xs font-bold text-brand-teal">${fmtInt(maxHoraCots)} cots</span>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-1">Monto en franja: ${fmtUSD0(porHoraUsd[horaPico] || 0)}</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Distribucion AM vs PM</p>
+      <div class="flex items-baseline justify-between mt-1">
+        <p class="text-sm font-bold text-slate-900">AM ${pctAm.toFixed(0)}% <span class="text-slate-400 font-normal">|</span> PM ${pctPm.toFixed(0)}%</p>
+        <span class="text-[11px] text-slate-500">${fmtInt(amCots)} / ${fmtInt(pmCots)}</span>
+      </div>
+      <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden flex mt-2">
+        <div style="width:${pctAm.toFixed(1)}%" class="bg-brand-teal h-full"></div>
+        <div style="width:${pctPm.toFixed(1)}%" class="bg-sky-400 h-full"></div>
+      </div>
+      <p class="text-[10.5px] text-slate-400 mt-1">AM: 07h-13h | PM: 14h-20h</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Fuera de Horario (&gt;=18h + Dom)</p>
+      <div class="flex items-baseline justify-between mt-1">
+        <p class="text-xl font-bold text-amber-700">${fmtInt(fueraHoraCots + domCots)} cots</p>
+        <span class="text-xs font-semibold text-slate-600">${fmtUSD0(fueraHoraUsd + domUsd)}</span>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-1">Post-18h: ${fmtInt(fueraHoraCots)} | Domingos: ${fmtInt(domCots)}</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-3.5">
+      <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Ritmo y Cierre del Equipo</p>
+      <div class="flex items-baseline justify-between mt-1">
+        <p class="text-xl font-bold text-emerald-700">${promPersonaDia.toFixed(1)} <span class="text-xs font-semibold text-slate-500">cot/dia</span></p>
+        <span class="text-xs font-bold text-slate-700">Fac/Ped: ${facGlobal.toFixed(1)}%</span>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-1">${fmtInt(totFacs)} facturados de ${fmtInt(totPeds)} peds (Conv ${convGlobal.toFixed(1)}%)</p>
+    </div>
+  `;
+}
+
+function _valCelda(p, met) {
+  if (!p) return 0;
+  const c = Number(p[0] || 0);
+  const u = Number(p[1] || 0);
+  const pd = Number(p[2] || 0);
+  const fc = Number(p[3] || 0);
+  if (met === 'cots') return c;
+  if (met === 'usd') return u;
+  if (met === 'peds') return pd;
+  if (met === 'facs') return fc;
+  return c > 0 ? (pd / c * 100) : 0;
+}
+
+function _fmtCelda(v, met) {
+  if (v <= 0) return '-';
+  if (met === 'cots' || met === 'peds' || met === 'facs') return fmtInt(v);
+  if (met === 'usd') return fmtUSDk(v);
+  return v.toFixed(0) + '%';
+}
+
+function renderMatricesCalendario() {
+  if (!lastData) return;
+  ensureCalUpgradeUI();
+
+  const q = (document.getElementById('cal-buscar-persona').value || '').toLowerCase().trim();
+  const esAsesor = calDim === 'asesor';
+  const esConv = calMetrica === 'conv';
+  const labelDim = esAsesor ? 'Asesor Comercial' : 'Cotizador';
+  const labelMetMap = {
+    cots: 'Cant. Cotizaciones',
+    usd: 'Monto USD',
+    peds: 'Pedidos Totales',
+    facs: 'Pedidos Facturados',
+    conv: '% Conversion (Ped/Cot)'
+  };
+  const labelMet = labelMetMap[calMetrica] || 'Cant. Cotizaciones';
+
+  // --- MATRIZ POR HORA ---
+  document.getElementById('titulo-matriz-horas').textContent = `${labelMet} por Hora (07h - 20h) - ${labelDim}`;
+  const filasH = ((esAsesor ? lastData.matriz_horas_asesor : lastData.matriz_horas_usuario) || [])
+    .filter(r => !q || `${r.label} ${r.id} ${r.sub}`.toLowerCase().includes(q));
+
+  let maxH = 0;
+  const totColH = {};
+  HORAS_LAB.forEach(h => { totColH[h] = { c: 0, u: 0, p: 0, f: 0 }; });
+  let sumCotsH = 0, sumUsdH = 0, sumPedsH = 0, sumFacsH = 0;
+
+  filasH.forEach(r => {
+    sumCotsH += Number(r.total_cots || 0);
+    sumUsdH += Number(r.total_usd || 0);
+    sumPedsH += Number(r.total_peds || 0);
+    sumFacsH += Number(r.total_facs || 0);
+    HORAS_LAB.forEach(h => {
+      const p = r.horas[String(h)];
+      if (p) {
+        totColH[h].c += Number(p[0] || 0);
+        totColH[h].u += Number(p[1] || 0);
+        totColH[h].p += Number(p[2] || 0);
+        totColH[h].f += Number(p[3] || 0);
+        const v = _valCelda(p, calMetrica);
+        if (v > maxH) maxH = v;
+      }
+    });
+  });
+
+  document.getElementById('thead-matriz-horas').innerHTML = `<tr>
+    <th class="px-2.5 py-2 min-w-[180px] sticky left-0 bg-brand-dark z-20">${labelDim}</th>
+    ${HORAS_LAB.map(h => `<th class="p-1.5 text-center">${String(h).padStart(2, '0')}h</th>`).join('')}
+    <th class="px-2.5 py-2 text-right bg-slate-950">Cots</th>
+    <th class="px-2.5 py-2 text-right bg-slate-950">Peds</th>
+    <th class="px-2.5 py-2 text-right bg-slate-950">Facs</th>
+    <th class="px-2.5 py-2 text-right bg-slate-950">Fac%</th>
+    <th class="px-2.5 py-2 text-right bg-slate-950">Conv%</th>
+    <th class="px-2.5 py-2 text-right bg-slate-950">USD</th>
+  </tr>`;
+
+  const rowsH = filasH.map(r => {
+    const attr = esAsesor
+      ? `data-val="${escHtml(r.label)}" onclick="seleccionarAsesor(this.dataset.val)"`
+      : `data-val="${escHtml(r.id)}" onclick="seleccionarUsuario(this.dataset.val)"`;
+    const rPeds = Number(r.total_peds || 0);
+    const rFacs = Number(r.total_facs || 0);
+    const rConv = Number(r.total_cots || 0) > 0 ? (rPeds / Number(r.total_cots) * 100) : 0;
+    const rFacPct = rPeds > 0 ? (rFacs / rPeds * 100) : 0;
+    return `<tr ${attr} class="cursor-pointer hover:bg-sky-50 border-b border-slate-100">
+      <td class="px-2.5 py-1.5 font-medium text-brand-teal sticky left-0 bg-white border-r whitespace-nowrap">${escHtml(r.label)}</td>
+      ${HORAS_LAB.map(h => {
+        const p = r.horas[String(h)];
+        const v = _valCelda(p, calMetrica);
+        return `<td class="p-1.5 text-center border-l border-slate-100 ${heatClass(v, maxH, esConv)}">${_fmtCelda(v, calMetrica)}</td>`;
+      }).join('')}
+      <td class="px-2.5 py-1.5 text-right font-bold bg-slate-50">${fmtInt(r.total_cots)}</td>
+      <td class="px-2.5 py-1.5 text-right font-semibold text-brand-teal bg-slate-50">${fmtInt(rPeds)}</td>
+      <td class="px-2.5 py-1.5 text-right font-bold text-emerald-700 bg-slate-50">${fmtInt(rFacs)}</td>
+      <td class="px-2.5 py-1.5 text-right font-semibold text-emerald-700 bg-slate-50">${rFacPct.toFixed(0)}%</td>
+      <td class="px-2.5 py-1.5 text-right font-semibold text-slate-700 bg-slate-50">${rConv.toFixed(0)}%</td>
+      <td class="px-2.5 py-1.5 text-right font-bold bg-slate-50">${fmtUSD0(r.total_usd)}</td>
+    </tr>`;
+  });
+
+  if (filasH.length > 0) {
+    const convTotH = sumCotsH > 0 ? (sumPedsH / sumCotsH * 100) : 0;
+    const facTotH = sumPedsH > 0 ? (sumFacsH / sumPedsH * 100) : 0;
+    const totalBasePart = calMetrica === 'usd'
+      ? Math.max(1, HORAS_LAB.reduce((s, h) => s + totColH[h].u, 0))
+      : Math.max(1, HORAS_LAB.reduce((s, h) => s + (calMetrica === 'peds' ? totColH[h].p : (calMetrica === 'facs' ? totColH[h].f : totColH[h].c)), 0));
+
+    rowsH.push(`<tr class="bg-slate-900 text-white font-bold">
+      <td class="px-2.5 py-2 sticky left-0 bg-slate-900 border-r border-slate-700 whitespace-nowrap">TOTAL EQUIPO (${filasH.length})</td>
+      ${HORAS_LAB.map(h => {
+        const t = totColH[h];
+        const v = _valCelda([t.c, t.u, t.p, t.f], calMetrica);
+        return `<td class="p-1.5 text-center border-l border-slate-800">${_fmtCelda(v, calMetrica)}</td>`;
+      }).join('')}
+      <td class="px-2.5 py-2 text-right">${fmtInt(sumCotsH)}</td>
+      <td class="px-2.5 py-2 text-right text-sky-300">${fmtInt(sumPedsH)}</td>
+      <td class="px-2.5 py-2 text-right text-emerald-300">${fmtInt(sumFacsH)}</td>
+      <td class="px-2.5 py-2 text-right text-emerald-300">${facTotH.toFixed(1)}%</td>
+      <td class="px-2.5 py-2 text-right">${convTotH.toFixed(1)}%</td>
+      <td class="px-2.5 py-2 text-right">${fmtUSD0(sumUsdH)}</td>
+    </tr>`);
+
+    rowsH.push(`<tr class="bg-slate-100 text-slate-600 text-[10.5px] font-semibold">
+      <td class="px-2.5 py-1.5 sticky left-0 bg-slate-100 border-r whitespace-nowrap">% Participacion por Hora</td>
+      ${HORAS_LAB.map(h => {
+        const t = totColH[h];
+        const num = calMetrica === 'usd' ? t.u : (calMetrica === 'peds' ? t.p : (calMetrica === 'facs' ? t.f : t.c));
+        const pct = (num / totalBasePart * 100);
+        return `<td class="p-1.5 text-center border-l border-slate-200">${pct > 0 ? pct.toFixed(1) + '%' : '-'}</td>`;
+      }).join('')}
+      <td colspan="6" class="px-2.5 py-1.5 text-right text-slate-500">100.0% en jornada 07h-20h</td>
+    </tr>`);
+  }
+
+  document.getElementById('tbody-matriz-horas').innerHTML = rowsH.join('') || '<tr><td colspan="21" class="p-4 text-center text-slate-500">Sin cotizaciones.</td></tr>';
+
+  // --- MATRIZ POR DIA / MES ---
+  const rawT = (esAsesor ? lastData.matriz_tiempo_asesor : lastData.matriz_tiempo_usuario) || { modo: 'dia', eje: [], filas: [] };
+  const esModoMes = rawT.modo === 'mes';
+  const ejeCols = rawT.eje || [];
+  document.getElementById('titulo-matriz-dias').textContent = `${labelMet} por ${esModoMes ? 'Mes' : 'Dia'} - ${labelDim}`;
+
+  const filasD = (rawT.filas || []).filter(r => !q || `${r.label} ${r.id} ${r.sub}`.toLowerCase().includes(q));
+  let maxD = 0;
+  const totColD = {};
+  ejeCols.forEach(t => { totColD[t] = { c: 0, u: 0, p: 0, f: 0 }; });
+  let sumCotsD = 0, sumUsdD = 0, sumPedsD = 0, sumFacsD = 0;
+
+  filasD.forEach(r => {
+    sumCotsD += Number(r.total_cots || 0);
+    sumUsdD += Number(r.total_usd || 0);
+    sumPedsD += Number(r.total_peds || 0);
+    sumFacsD += Number(r.total_facs || 0);
+    ejeCols.forEach(t => {
+      const p = r.celdas[t];
+      if (p) {
+        totColD[t].c += Number(p[0] || 0);
+        totColD[t].u += Number(p[1] || 0);
+        totColD[t].p += Number(p[2] || 0);
+        totColD[t].f += Number(p[3] || 0);
+        const v = _valCelda(p, calMetrica);
+        if (v > maxD) maxD = v;
+      }
+    });
+  });
+
+  document.getElementById('thead-matriz-dias').innerHTML = `<tr>
+    <th class="px-2.5 py-2 min-w-[180px] sticky left-0 bg-brand-dark z-20">${labelDim}</th>
+    ${ejeCols.map(t => `<th onclick="seleccionarDiaCalendario('${t}')" class="p-1.5 text-center cursor-pointer hover:bg-brand-teal ${fechaFiltro === t ? 'bg-brand-teal' : ''}">${esModoMes ? t : t.slice(8, 10)}</th>`).join('')}
+    <th class="px-2.5 py-2 text-right bg-slate-950">Cots</th>
+    <th class="px-2.5 py-2 text-right bg-slate-950">Peds</th>
+    <th class="px-2.5 py-2 text-right bg-slate-950">Facs</th>
+    <th class="px-2.5 py-2 text-right bg-slate-950">Fac%</th>
+    <th class="px-2.5 py-2 text-right bg-slate-950">Conv%</th>
+    <th class="px-2.5 py-2 text-right bg-slate-950">USD</th>
+  </tr>`;
+
+  const rowsD = filasD.map(r => {
+    const attr = esAsesor
+      ? `data-val="${escHtml(r.label)}" onclick="seleccionarAsesor(this.dataset.val)"`
+      : `data-val="${escHtml(r.id)}" onclick="seleccionarUsuario(this.dataset.val)"`;
+    const rPeds = Number(r.total_peds || 0);
+    const rFacs = Number(r.total_facs || 0);
+    const rConv = Number(r.total_cots || 0) > 0 ? (rPeds / Number(r.total_cots) * 100) : 0;
+    const rFacPct = rPeds > 0 ? (rFacs / rPeds * 100) : 0;
+    return `<tr ${attr} class="cursor-pointer hover:bg-sky-50 border-b border-slate-100">
+      <td class="px-2.5 py-1.5 font-medium text-brand-teal sticky left-0 bg-white border-r whitespace-nowrap">${escHtml(r.label)}</td>
+      ${ejeCols.map(t => {
+        const p = r.celdas[t];
+        const v = _valCelda(p, calMetrica);
+        const esDiaHabilSinMov = !esModoMes && v <= 0 && (new Date(t + 'T00:00:00').getDay() !== 0) && (totColD[t].c >= 20);
+        const cls = v > 0
+          ? heatClass(v, maxD, esConv)
+          : (esDiaHabilSinMov ? 'bg-amber-50/50 text-amber-300' : 'text-slate-300');
+        return `<td class="p-1.5 text-center border-l border-slate-100 ${cls}">${_fmtCelda(v, calMetrica)}</td>`;
+      }).join('')}
+      <td class="px-2.5 py-1.5 text-right font-bold bg-slate-50">${fmtInt(r.total_cots)}</td>
+      <td class="px-2.5 py-1.5 text-right font-semibold text-brand-teal bg-slate-50">${fmtInt(rPeds)}</td>
+      <td class="px-2.5 py-1.5 text-right font-bold text-emerald-700 bg-slate-50">${fmtInt(rFacs)}</td>
+      <td class="px-2.5 py-1.5 text-right font-semibold text-emerald-700 bg-slate-50">${rFacPct.toFixed(0)}%</td>
+      <td class="px-2.5 py-1.5 text-right font-semibold text-slate-700 bg-slate-50">${rConv.toFixed(0)}%</td>
+      <td class="px-2.5 py-1.5 text-right font-bold bg-slate-50">${fmtUSD0(r.total_usd)}</td>
+    </tr>`;
+  });
+
+  if (filasD.length > 0) {
+    const convTotD = sumCotsD > 0 ? (sumPedsD / sumCotsD * 100) : 0;
+    const facTotD = sumPedsD > 0 ? (sumFacsD / sumPedsD * 100) : 0;
+    rowsD.push(`<tr class="bg-slate-900 text-white font-bold">
+      <td class="px-2.5 py-2 sticky left-0 bg-slate-900 border-r border-slate-700 whitespace-nowrap">TOTAL EQUIPO (${filasD.length})</td>
+      ${ejeCols.map(t => {
+        const tc = totColD[t];
+        const v = _valCelda([tc.c, tc.u, tc.p, tc.f], calMetrica);
+        return `<td class="p-1.5 text-center border-l border-slate-800">${_fmtCelda(v, calMetrica)}</td>`;
+      }).join('')}
+      <td class="px-2.5 py-2 text-right">${fmtInt(sumCotsD)}</td>
+      <td class="px-2.5 py-2 text-right text-sky-300">${fmtInt(sumPedsD)}</td>
+      <td class="px-2.5 py-2 text-right text-emerald-300">${fmtInt(sumFacsD)}</td>
+      <td class="px-2.5 py-2 text-right text-emerald-300">${facTotD.toFixed(1)}%</td>
+      <td class="px-2.5 py-2 text-right">${convTotD.toFixed(1)}%</td>
+      <td class="px-2.5 py-2 text-right">${fmtUSD0(sumUsdD)}</td>
+    </tr>`);
+  }
+
+  document.getElementById('tbody-matriz-dias').innerHTML = rowsD.join('') || `<tr><td colspan="${ejeCols.length + 7}" class="p-4 text-center text-slate-500">Sin cotizaciones.</td></tr>`;
+
+  _renderKpisOperativos(filasH, filasD, ejeCols, esModoMes);
+}

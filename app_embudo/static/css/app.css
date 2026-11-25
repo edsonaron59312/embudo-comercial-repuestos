@@ -1,0 +1,33 @@
+:root {
+  --brand-dark: #1A2334;
+  --brand-teal: #074F69;
+  --brand-teal-hover: #0A6585;
+}
+.bg-brand-dark { background-color: var(--brand-dark); }
+.bg-brand-teal { background-color: var(--brand-teal); }
+.bg-brand-teal:hover { background-color: var(--brand-teal-hover); }
+.text-brand-teal { color: var(--brand-teal); }
+.border-brand-teal { border-color: var(--brand-teal); }
+
+.thin-scroll::-webkit-scrollbar { height: 7px; width: 7px; }
+.thin-scroll::-webkit-scrollbar-track { background: #f1f5f9; }
+.thin-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+.thin-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+.sticky-col-r {
+  position: sticky;
+  right: 0;
+  box-shadow: -4px 0 6px -2px rgba(15, 23, 42, 0.08);
+}
+
+.sidebar-collapsed .sb-label { display: none; }
+.sidebar-collapsed .sb-item { justify-content: center; padding-left: 0; padding-right: 0; }
+
+@media print {
+  #sidebar, #sidebar-overlay, #topbar, #vista-general, #vista-estado15d,
+  #vista-historico, #vista-calendario, #vista-promociones, #vista-admin,
+  #cot-panel-lista, #cot-kpis-bar, .no-print { display: none !important; }
+  #vista-cotizaciones { display: block !important; }
+  #cot-panel-doc { width: 100% !important; max-width: 100% !important; border: none !important; box-shadow: none !important; }
+  body { background: white !important; }
+}
