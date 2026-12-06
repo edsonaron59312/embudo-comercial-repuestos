@@ -1,0 +1,145 @@
+<!-- VISTA 1: TABLERO GENERAL -->
+        <div id="vista-general" class="space-y-5">
+          <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3.5">
+            <div class="tc-kpi-card bg-white rounded-xl border border-slate-200/85">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-[11px] font-semibold text-slate-500 tracking-tight">Cotizaciones Unicas</p>
+                <span class="tc-kpi-icon bg-slate-100 text-slate-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></span>
+              </div>
+              <p id="kpi-cot-u" class="text-[26px] leading-tight font-bold text-slate-900 mt-2">-</p>
+              <div class="flex flex-wrap items-center justify-between gap-1 mt-2 pt-2 border-t border-slate-100">
+                <p id="kpi-cot-vig" class="text-[11px] font-medium text-slate-500">-</p>
+                <span id="kpi-mom-cot-u" class="hidden tc-mom-badge"></span>
+              </div>
+            </div>
+
+            <div class="tc-kpi-card bg-white rounded-xl border border-slate-200/85">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-[11px] font-semibold text-slate-500 tracking-tight">Monto Cotizado</p>
+                <span class="tc-kpi-icon bg-slate-100 text-slate-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8V7m0 10v1m8-6a8 8 0 11-16 0 8 8 0 0116 0z"/></svg></span>
+              </div>
+              <p id="kpi-m-cot" class="text-[26px] leading-tight font-bold text-slate-900 mt-2">-</p>
+              <div class="flex flex-wrap items-center justify-between gap-1 mt-2 pt-2 border-t border-slate-100">
+                <p id="kpi-conv-cot" class="text-[11px] font-medium text-slate-500">-</p>
+                <span id="kpi-mom-m-cot" class="hidden tc-mom-badge"></span>
+              </div>
+            </div>
+
+            <div class="tc-kpi-card bg-white rounded-xl border border-slate-200/85">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-[11px] font-semibold text-slate-500 tracking-tight">Pedidos Totales</p>
+                <span class="tc-kpi-icon bg-slate-100 text-slate-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg></span>
+              </div>
+              <p id="kpi-ped-u" class="text-[26px] leading-tight font-bold text-slate-900 mt-2">-</p>
+              <div class="flex flex-wrap items-center justify-between gap-1 mt-2 pt-2 border-t border-slate-100">
+                <p id="kpi-ped-pend" class="text-[11px] font-medium text-amber-700">-</p>
+                <span id="kpi-mom-ped-u" class="hidden tc-mom-badge"></span>
+              </div>
+            </div>
+
+            <div class="tc-kpi-card bg-white rounded-xl border border-slate-200/85">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-[11px] font-semibold text-slate-500 tracking-tight">Facturado Neto Post-NC</p>
+                <span class="tc-kpi-icon bg-emerald-50 text-emerald-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></span>
+              </div>
+              <p id="kpi-m-neto" class="text-[26px] leading-tight font-bold text-slate-900 mt-2">-</p>
+              <div class="flex flex-wrap items-center justify-between gap-1 mt-2 pt-2 border-t border-slate-100">
+                <p id="kpi-conv-ped" class="text-[11px] font-medium text-slate-500">-</p>
+                <span id="kpi-mom-m-neto" class="hidden tc-mom-badge"></span>
+              </div>
+              <p id="kpi-fac-real" class="text-[11px] text-brand-teal font-semibold mt-0.5 hidden"></p>
+            </div>
+
+            <div class="tc-kpi-card bg-white rounded-xl border border-slate-200/85 col-span-2 sm:col-span-1">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-[11px] font-semibold text-slate-500 tracking-tight">Notas de Credito</p>
+                <span class="tc-kpi-icon bg-rose-50 text-rose-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></span>
+              </div>
+              <p id="kpi-nc-usd" class="text-[26px] leading-tight font-bold text-rose-600 mt-2">-</p>
+              <div class="flex flex-wrap items-center justify-between gap-1 mt-2 pt-2 border-t border-slate-100">
+                <p id="kpi-nc-docs" class="text-[11px] font-medium text-slate-500">-</p>
+                <span id="kpi-mom-nc-usd" class="hidden tc-mom-badge"></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="hidden bg-white rounded-xl border border-slate-200/85 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 id="titulo-embudo-dia" class="text-sm font-bold text-slate-900">Venta Real por Dia: Cotizado vs Pedidos Totales vs Facturado Neto</h2>
+                <p class="text-xs text-slate-500">Haz clic sobre cualquier barra para filtrar ese dia (o mes en vista anual/historica).</p>
+              </div>
+              <div class="tc-segmented">
+                <button id="btn-emb-operativo" onclick="cambiarModoEmbudoDia('operativo')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Venta Real (Pedidos + Arrastre)</button>
+                <button id="btn-emb-flujo" onclick="cambiarModoEmbudoDia('flujo')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Avance de Venta</button>
+                <button id="btn-emb-estado" onclick="cambiarModoEmbudoDia('estado')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Estado 15d</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              <div class="border border-slate-100 rounded-xl p-3.5 min-w-0 overflow-hidden">
+                <h3 id="sub-emb-cant" class="text-xs font-semibold text-slate-600 mb-2">Venta Real - Cantidad (Documentos)</h3>
+                <div class="h-72"><canvas id="chartEmbudoDiaCant"></canvas></div>
+              </div>
+              <div class="border border-slate-100 rounded-xl p-3.5 min-w-0 overflow-hidden">
+                <h3 id="sub-emb-usd" class="text-xs font-semibold text-slate-600 mb-2">Venta Real - Valorizado (USD)</h3>
+                <div class="h-72"><canvas id="chartEmbudoDiaUsd"></canvas></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl border border-slate-200/85 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+              <div class="tc-segmented">
+                <button id="btn-dim-asesor" onclick="cambiarDimResumen('asesor')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Por Asesor Comercial</button>
+                <button id="btn-dim-usuario" onclick="cambiarDimResumen('usuario')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Por Cotizador (PreparadoPor)</button>
+              </div>
+              <span class="text-[11px] font-medium text-slate-400">Selecciona una fila para filtrar todo el tablero</span>
+            </div>
+            <div class="overflow-x-auto border border-slate-200/80 rounded-xl">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead id="thead-resumen-persona" class="bg-brand-dark text-white sticky top-0 z-10"></thead>
+                <tbody id="tbl-resumen-persona" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl border border-slate-200/85 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-3.5">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <div class="tc-segmented">
+                  <button id="tab-ped" onclick="cambiarTab('pedidos')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Pedidos (<span id="cnt-tab-ped">0</span>)</button>
+                  <button id="tab-cot" onclick="cambiarTab('cotizaciones')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Cotizaciones (<span id="cnt-tab-cot">0</span>)</button>
+                  <button id="tab-fac" onclick="cambiarTab('facturas')" class="hidden px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Facturas (<span id="cnt-tab-fac">0</span>)</button>
+                </div>
+                <span id="aviso-limite-docs" class="text-[11px] text-slate-400"></span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="f-estatus-doc" onchange="renderTablaDocs()" class="border border-slate-200 text-xs rounded-lg px-2.5 py-1.5 bg-slate-50/70 text-slate-700 font-medium"><option value="">Todos los Estatus</option></select>
+                <input id="f-buscar-doc" oninput="renderTablaDocs()" type="text" placeholder="Buscar Nro, cotizador, cliente o codigo..." class="border border-slate-200 text-xs rounded-lg px-3 py-1.5 w-64 bg-slate-50/70" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" />
+              </div>
+            </div>
+            <div class="overflow-x-auto max-h-[460px] overflow-y-auto thin-scroll border border-slate-200/80 rounded-xl">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead id="thead-docs" class="bg-brand-dark text-white sticky top-0 z-10"></thead>
+                <tbody id="tbody-docs" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div class="bg-white rounded-xl border border-slate-200/85 p-5 min-w-0 overflow-hidden">
+              <div class="flex items-center justify-between mb-3.5">
+                <h2 class="text-[13px] font-bold text-slate-800 tracking-tight">Top 10 Lineas · Cotizado vs Facturado</h2>
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">USD</span>
+              </div>
+              <div class="h-72"><canvas id="chartLineas"></canvas></div>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200/85 p-5 min-w-0 overflow-hidden">
+              <div class="flex items-center justify-between mb-3.5">
+                <h2 class="text-[13px] font-bold text-slate-800 tracking-tight">Ritmo Operativo por Hora</h2>
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Cotiz. vs Pedidos</span>
+              </div>
+              <div class="h-72"><canvas id="chartHoras"></canvas></div>
+            </div>
+          </section>
+        </div>

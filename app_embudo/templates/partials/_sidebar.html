@@ -1,0 +1,100 @@
+<!-- SIDEBAR -->
+    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-50 h-screen w-60 bg-brand-dark text-slate-200 flex flex-col shrink-0 border-r border-slate-800 transform -translate-x-full lg:translate-x-0 transition-all duration-200">
+      <div class="h-14 px-3.5 flex items-center justify-between border-b border-slate-800">
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <div class="w-8 h-8 rounded-lg bg-brand-teal text-white font-bold text-xs flex items-center justify-center shrink-0 tracking-tight"><svg viewBox="0 0 40 40" class="w-6 h-6" xmlns="http://www.w3.org/2000/svg"><path d="M7 8 H33 V15.5 H28.5 V13 H23.8 V28.5 H27 V33 H13 V28.5 H16.2 V13 H11.5 V15.5 H7 Z" fill="#D9531E" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="miter"/></svg></div>
+          <div class="sb-label min-w-0">
+            <p class="text-xs font-bold text-white truncate">Embudo Repuestos</p>
+            <p class="text-[10px] text-slate-400 truncate">BI Analytics-By Edson Velasquez</p>
+          </div>
+        </div>
+        <button onclick="toggleMobileSidebar(false)" class="lg:hidden text-slate-400 hover:text-white p-1" title="Cerrar menu">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <nav class="flex-1 p-2.5 space-y-1 overflow-y-auto thin-scroll">
+        <p class="sb-label px-2.5 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">Analisis Comercial</p>
+
+        <button id="nav-general" onclick="cambiarVista('general')" title="Tablero General" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition bg-brand-teal text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6"/></svg>
+          <span class="sb-label truncate">Tablero General</span>
+        </button>
+        <button id="nav-calendario" onclick="cambiarVista('calendario')" title="Calendario y Horas" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          <span class="sb-label truncate">Calendario y Horas</span>
+        </button>
+
+        <button id="nav-velocimetros" onclick="cambiarVista('velocimetros')" title="Metas y Rentabilidad" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span class="sb-label truncate">Metas y Rentabilidad</span>
+        </button>
+
+        <button id="nav-rentabilidad" onclick="cambiarVista('rentabilidad')" title="Rentabilidad y Margen" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white hidden" style="display:none !important;" data-always-hidden="1">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span class="sb-label truncate">Rentabilidad y Margen</span>
+        
+        </button>
+        <button id="nav-clientes" onclick="cambiarVista('clientes')" title="Clientes y Pareto ABC" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <span class="sb-label truncate">Clientes y Pareto</span>
+        </button>
+
+        <button id="nav-estado15d" onclick="cambiarVista('estado15d')" title="Control 15d y Balas" class="hidden sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white" data-always-hidden="1">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+          <span class="sb-label truncate">Control 15d y Balas</span>
+        </button>
+
+        <button id="nav-historico" onclick="cambiarVista('historico')" title="Evolucion Historica" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+          <span class="sb-label truncate">Evolucion Historica</span>
+        </button>
+
+
+        <button id="nav-cotizaciones" onclick="cambiarVista('cotizaciones')" title="Cotizaciones (Documentos)" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          <span class="sb-label truncate">Cotizaciones (Doc)</span>
+        </button>
+
+        <button id="nav-comprobantes" onclick="cambiarVista('comprobantes')" title="Listado de comprobantes electronicos" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 13h6m-6 4h4"/></svg>
+          <span class="sb-label truncate">Listado de comprobantes</span>
+        </button>
+
+
+        <p class="sb-label px-2.5 pt-4 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">Gestion y Reglas</p>
+
+        <button id="nav-promociones" onclick="cambiarVista('promociones')" title="Promociones y Regalos" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
+          <span class="sb-label truncate">Promociones / Regalos</span>
+        </button>
+
+        <button id="nav-mlpricing" onclick="cambiarVista('mlpricing')" title="Pricing ML y Piloto A/B en Tiempo Real" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
+          <span class="sb-label truncate">Pricing ML &amp; Piloto A/B</span>
+        </button>
+
+        <button id="nav-admin" onclick="cambiarVista('admin')" title="Administrador de Reglas" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <span class="sb-label truncate">Administrador</span>
+        </button>
+      </nav>
+
+      <div class="p-2.5 border-t border-slate-800/80 space-y-2">
+        <div class="sb-label px-2.5 py-2 rounded-lg bg-slate-900/75 border border-slate-800/90 text-[10px] text-slate-400 space-y-1">
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="font-semibold text-slate-200 tracking-tight">Arquitectura v5</span>
+            <span id="sb-worker-badge" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 font-semibold text-[9px]">
+              <span id="sb-worker-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              <span id="sb-worker-text">ETL Live</span>
+            </span>
+          </div>
+          <p class="text-slate-400">33 Asesores · Spring ERP</p>
+          <p id="sb-sync-time" class="text-emerald-400 font-mono truncate">Sync: cargando...</p>
+        </div>
+        <button onclick="toggleDesktopSidebar()" title="Contraer o expandir menu" class="hidden lg:flex sb-item w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">
+          <svg id="icon-collapse" class="w-4 h-4 shrink-0 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
+          <span class="sb-label">Contraer menu</span>
+        </button>
+      </div>
+    </aside>

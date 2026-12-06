@@ -9,27 +9,25 @@
         font-variant-numeric: tabular-nums;
       }
 
-      /* Profundidad multicapa en tarjetas y contenedores */
+      /* Profundidad multicapa sutil estilo Stripe / Linear */
       main .bg-white.rounded-xl,
       main .bg-white.rounded-2xl {
-        border-color: rgba(203, 213, 225, 0.85) !important;
+        border-color: rgba(226, 232, 240, 0.88) !important;
         box-shadow:
-          0 1px 2px rgba(15, 23, 42, 0.04),
-          0 6px 16px -4px rgba(15, 23, 42, 0.06),
-          inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+          0 1px 2px rgba(15, 23, 42, 0.025),
+          0 8px 24px -8px rgba(15, 23, 42, 0.045) !important;
         transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
                     box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
                     border-color 180ms ease;
       }
 
-      /* Elevacion tactil en tarjetas KPI y tarjetas de velocimetros */
+      /* Elevacion tactil refinada en tarjetas KPI y velocimetros */
       main .grid > .bg-white.rounded-xl:hover {
-        transform: translateY(-2px);
-        border-color: rgba(148, 163, 184, 0.95) !important;
+        transform: translateY(-1.5px);
+        border-color: rgba(203, 213, 225, 0.95) !important;
         box-shadow:
-          0 2px 4px rgba(15, 23, 42, 0.05),
-          0 14px 28px -8px rgba(15, 23, 42, 0.12),
-          inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+          0 2px 4px rgba(15, 23, 42, 0.03),
+          0 14px 28px -10px rgba(15, 23, 42, 0.085) !important;
       }
 
       /* Filas de tabla con transicion limpia */

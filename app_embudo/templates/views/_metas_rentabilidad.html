@@ -1,0 +1,56 @@
+<!-- SWITCH UNIFICADO METAS Y RENTABILIDAD -->
+        <div id="bar-metas-rentabilidad" class="hidden mb-3 flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl border border-slate-200 px-3.5 py-2 shadow-sm">
+          <div class="tc-segmented">
+            <button id="sw-mr-vel" type="button" onclick="cambiarVista('velocimetros')" class="px-3.5 py-1.5 rounded-md text-xs font-bold transition bg-brand-dark text-white shadow-sm">Velocimetros y Metas</button>
+            <button id="sw-mr-rent" type="button" onclick="cambiarVista('rentabilidad')" class="px-3.5 py-1.5 rounded-md text-xs font-bold transition text-slate-600 hover:text-slate-900">Rentabilidad y Margen</button>
+          </div>
+          <span class="text-[11px] font-medium text-slate-400">Fuente unificada oficial · Avance de Cuota y Margen Real</span>
+        </div>
+
+        <!-- VISTA RENTABILIDAD Y MARGEN -->
+        <div id="vista-rentabilidad" class="hidden space-y-2.5">
+          <section class="bg-white rounded-lg shadow-sm border border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="tc-segmented">
+              <button id="btn-rent-TODAS" onclick="cambiarRentUbi('TODAS')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-brand-dark text-white shadow-sm">Todas las Zonas</button>
+              <button id="btn-rent-CENTRO" onclick="cambiarRentUbi('CENTRO')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200">Zona Centro</button>
+              <button id="btn-rent-NORTE" onclick="cambiarRentUbi('NORTE')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200">Zona Norte</button>
+              <button id="btn-rent-SUR" onclick="cambiarRentUbi('SUR')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200">Zona Sur</button>
+            </div>
+            <div class="text-[11px] font-medium text-slate-400">
+              Sistema de Flujo de Ventas para TRACTOCAMIONES&reg;
+            </div>
+          </section>
+
+          <section id="rent-resumen-bar" class="grid grid-cols-2 xl:grid-cols-4 gap-3"></section>
+          <div id="rent-contenedor" class="space-y-6"></div>
+        </div>
+
+<!-- VISTA VELOCIMETROS POR ZONA -->
+        <div id="vista-velocimetros" class="hidden space-y-5">
+          <section class="bg-white rounded-lg shadow-sm border border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="tc-segmented">
+              <button id="btn-vel-CENTRO" onclick="cambiarVelUbi('CENTRO')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-brand-dark text-white shadow-sm">Zona Centro</button>
+              <button id="btn-vel-NORTE" onclick="cambiarVelUbi('NORTE')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200">Zona Norte</button>
+              <button id="btn-vel-SUR" onclick="cambiarVelUbi('SUR')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200">Zona Sur</button>
+              <button id="btn-vel-TODAS" onclick="cambiarVelUbi('TODAS')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200">Todas</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[11px] font-medium text-slate-400">Escala:</span>
+              <div class="tc-segmented">
+                <button id="btn-vel-esc-meta" onclick="cambiarVelEscala('meta')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-teal text-white">Meta Mes / Dia</button>
+                <button id="btn-vel-esc-cot" onclick="cambiarVelEscala('cotizado')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Facturado vs Cotizado</button>
+                <button id="btn-vel-esc-lid" onclick="cambiarVelEscala('lider')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Relativo al Lider</button>
+              </div>
+            </div>
+          </section>
+
+          <section id="vel-resumen-bar" class="grid grid-cols-2 xl:grid-cols-4 gap-3"></section>
+          <div id="vel-contenedor" class="space-y-6"></div>
+
+          <div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-center gap-5 text-xs text-slate-600">
+            <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded-sm bg-emerald-700 inline-block"></span> Avance de Ventas (Meta diaria alcanzada)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3.5 h-1 bg-green-500 inline-block"></span> Marca de Avance Esperado al corte</span>
+            <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded-sm bg-red-600 inline-block"></span> Avance de Ventas (Meta diaria no alcanzada)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded-sm bg-slate-300 inline-block"></span> Activo sin cotizaciones / sin meta</span>
+          </div>
+        </div>

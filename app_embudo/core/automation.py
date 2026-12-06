@@ -1,93 +1,54 @@
-import base64
-import datetime
-import json
-import os
-import shutil
 import threading
-import time
-import urllib.request
 
-from app_embudo.config import DASH_PWD, DASH_USER, PORT
-
-AUTO_SYNC_INTERVAL_MIN = 10
-WORK_DAYS = {0, 1, 2, 3, 4, 5}
-WORK_HOUR_START = 7
-WORK_HOUR_END = 21
-BACKUP_DIR = "backups"
-BACKUP_RETENTION_DAYS = 14
-CONFIG_DB_PATH = "config_negocio.db"
+from app_embudo.core.settings import settings
+from app_embudo.worker import (
+    AUTO_SYNC_INTERVAL_MIN,
+    FULL_SYNC_EVERY_N_CYCLES,
+    WORK_HOUR_END,
+    WORK_HOUR_START,
+    backup_config_db,
+    run_sync_cycle,
+    run_worker_forever,
+)
 
 _worker_started = False
-
-
-def backup_config_db():
-    if not os.path.exists(CONFIG_DB_PATH):
-        return
-    os.makedirs(BACKUP_DIR, exist_ok=True)
-    hoy = datetime.date.today().strftime("%Y-%m-%d")
-    destino = os.path.join(BACKUP_DIR, f"config_negocio_{hoy}.db")
-    if not os.path.exists(destino):
-        shutil.copy2(CONFIG_DB_PATH, destino)
-        print(f"[BACKUP] Respaldo diario creado: {destino}")
-
-    archivos = sorted(
-        [
-            os.path.join(BACKUP_DIR, f)
-            for f in os.listdir(BACKUP_DIR)
-            if f.startswith("config_negocio_") and f.endswith(".db")
-        ]
-    )
-    if len(archivos) > BACKUP_RETENTION_DAYS:
-        for viejo in archivos[:-BACKUP_RETENTION_DAYS]:
-            try:
-                os.remove(viejo)
-            except OSError:
-                pass
-
-
-def trigger_local_sync():
-    periodo_actual = datetime.date.today().strftime("%Y_%m")
-    url = f"http://127.0.0.1:{PORT}/api/sync"
-    payload = json.dumps({"periodo": periodo_actual}).encode("utf-8")
-    headers = {"Content-Type": "application/json"}
-
-    if DASH_USER and DASH_PWD:
-        token = base64.b64encode(f"{DASH_USER}:{DASH_PWD}".encode("utf-8")).decode("ascii")
-        headers["Authorization"] = f"Basic {token}"
-
-    req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            status = resp.status
-            print(f"[AUTO-SYNC] Periodo {periodo_actual} sincronizado (HTTP {status}).")
-    except Exception as exc:
-        print(f"[AUTO-SYNC] Error al sincronizar {periodo_actual}: {exc}")
-
-
-def _automation_loop():
-    time.sleep(12)
-    backup_config_db()
-
-    while True:
-        time.sleep(max(60, int(AUTO_SYNC_INTERVAL_MIN) * 60))
-        ahora = datetime.datetime.now()
-        try:
-            backup_config_db()
-        except Exception as exc:
-            print(f"[BACKUP] Error en respaldo diario: {exc}")
-
-        if ahora.weekday() in WORK_DAYS and WORK_HOUR_START <= ahora.hour < WORK_HOUR_END:
-            trigger_local_sync()
+_stop_event = threading.Event()
 
 
 def start_automation_worker():
+    """Inicia hilo interno de respaldo solo cuando NO se usa el proceso independiente app_embudo.worker."""
     global _worker_started
+    if settings.disable_auto_sync:
+        return
+    if settings.external_etl_worker:
+        print("[AUTOMATION] Delegado al proceso independiente: python -m app_embudo.worker")
+        return
     if _worker_started:
         return
+    _stop_event.clear()
     _worker_started = True
-    t = threading.Thread(target=_automation_loop, name="embudo-automation", daemon=True)
+    t = threading.Thread(
+        target=run_worker_forever,
+        kwargs={"stop_event": _stop_event, "maintenance_only_once": False},
+        name="embudo-automation-fallback",
+        daemon=True,
+    )
     t.start()
     print(
-        f"[AUTOMATION] Activo: Auto-Sync cada {AUTO_SYNC_INTERVAL_MIN} min "
-        f"(Lun-Sab {WORK_HOUR_START:02d}:00-{WORK_HOUR_END:02d}:00) + Backup diario en {BACKUP_DIR}/"
+        f"[AUTOMATION] Modo embebido activo: cada {AUTO_SYNC_INTERVAL_MIN} min "
+        f"(Lun-Sab {WORK_HOUR_START:02d}:00-{WORK_HOUR_END:02d}:00)"
     )
+
+
+def stop_automation_worker():
+    global _worker_started
+    _stop_event.set()
+    _worker_started = False
+
+
+__all__ = [
+    "backup_config_db",
+    "run_sync_cycle",
+    "start_automation_worker",
+    "stop_automation_worker",
+]

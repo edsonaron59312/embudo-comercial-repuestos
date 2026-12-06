@@ -52,15 +52,46 @@ function _copiarResumenCotizacion(texto) {
   }
 }
 
+let _vcSoloReasignadas = false;
+
+function toggleFiltroReasignadas() {
+  _vcSoloReasignadas = !_vcSoloReasignadas;
+  renderListaCotizacionesDoc();
+}
+
 function renderListaCotizacionesDoc() {
   if (!lastData) return;
   const q = (document.getElementById('vc-buscar').value || '').toLowerCase().trim();
   const est = document.getElementById('vc-estatus').value;
   const orden = document.getElementById('vc-orden').value;
 
-  let lista = (lastData.docs_cot || []).filter(r =>
+  const docsBase = lastData.docs_cot || [];
+  const totalReasig = docsBase.filter(r => Boolean(r.Es_Reasignada)).length;
+  let btnReasig = document.getElementById('vc-btn-reasignadas');
+  if (!btnReasig) {
+    const selEst = document.getElementById('vc-estatus');
+    const contFiltros = selEst && selEst.parentElement ? selEst.parentElement.parentElement : null;
+    if (contFiltros) {
+      const bar = document.createElement('div');
+      bar.className = 'flex items-center justify-between gap-2 pt-1';
+      bar.innerHTML = `<button id="vc-btn-reasignadas" type="button" onclick="toggleFiltroReasignadas()" class="text-[11px] font-semibold px-2.5 py-1 rounded border transition"></button>`;
+      contFiltros.appendChild(bar);
+      btnReasig = document.getElementById('vc-btn-reasignadas');
+    }
+  }
+  if (btnReasig) {
+    btnReasig.textContent = _vcSoloReasignadas
+      ? `Solo Reasignadas (${fmtInt(totalReasig)}) - Activo`
+      : `Solo Reasignadas (${fmtInt(totalReasig)})`;
+    btnReasig.className = _vcSoloReasignadas
+      ? 'text-[11px] font-bold px-2.5 py-1 rounded border border-amber-400 bg-amber-100 text-amber-900 transition cursor-pointer'
+      : 'text-[11px] font-semibold px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-600 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-800 transition cursor-pointer';
+  }
+
+  let lista = docsBase.filter(r =>
+    (!_vcSoloReasignadas || Boolean(r.Es_Reasignada)) &&
     (!est || r.Estatus === est) &&
-    (!q || `${r.Nro_Cotizacion} ${r.Usuario_Creador || ''} ${r.Cotizador_Nombre || ''} ${r.Cliente || ''} ${r.Asesor || ''} ${r.Codigos || ''}`.toLowerCase().includes(q))
+    (!q || `${r.Nro_Cotizacion} ${r.Usuario_Creador || ''} ${r.Cotizador_Nombre || ''} ${r.Cliente || ''} ${r.Asesor || ''} ${r.Asesor_Facturo || ''} ${r.Codigos || ''} ${r.Es_Arrastre ? 'arrastre' : ''} ${r.Es_Reasignada ? 'reasignada apoyo' : ''}`.toLowerCase().includes(q))
   );
 
   if (orden === 'monto_desc') lista.sort((a, b) => (b.Monto_Cot_USD || 0) - (a.Monto_Cot_USD || 0));
@@ -79,6 +110,8 @@ function renderListaCotizacionesDoc() {
       <div class="flex items-start justify-between gap-2">
         <div class="flex items-center gap-1.5 flex-wrap">
           <span class="font-mono text-xs font-bold text-slate-900">COT #${escHtml(r.Nro_Cotizacion)}</span>
+          ${r.Es_Arrastre ? '<span class="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold">Arrastre</span>' : ''}
+          ${r.Es_Reasignada ? '<span class="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-800 text-[10px] font-bold">Reasignada</span>' : ''}
           ${r.Usuario_Creador ? `<span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 text-[10px] font-semibold">${escHtml(r.Cotizador_Nombre || r.Usuario_Creador)}</span>` : ''}
         </div>
         <span class="text-sm font-bold tabular-nums ${activo ? 'text-brand-dark' : 'text-brand-teal'}">${fmtUSD(r.Monto_Cot_USD)}</span>
@@ -88,6 +121,7 @@ function renderListaCotizacionesDoc() {
         <span class="truncate pr-2">${escHtml((r.Fecha_Cotizacion || '').toString().slice(0, 16))} &middot; ${escHtml(r.Asesor || 'Sin asesor')}</span>
         <span class="whitespace-nowrap font-medium text-slate-400">${fmtInt(r.Items)} items</span>
       </div>
+      ${r.Es_Reasignada && r.Asesor_Facturo ? `<div class="mt-1.5 text-[10.5px] font-semibold text-amber-900 bg-amber-50/90 border border-amber-200 rounded px-2 py-0.5 truncate">Cotizo: ${escHtml(r.Asesor || 'N/D')} &rarr; Facturo: ${escHtml(r.Asesor_Facturo)}</div>` : ''}
       <div class="flex items-center justify-between mt-2 gap-2">
         ${_badgeEstatusDoc(r.Estatus)}
         ${r.Nro_Pedido_Ref ? `<span class="text-[10.5px] font-mono font-semibold text-brand-teal bg-sky-50 px-1.5 py-0.5 rounded">Ped ${escHtml(r.Nro_Pedido_Ref)}</span>` : ''}

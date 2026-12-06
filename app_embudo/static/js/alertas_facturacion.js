@@ -65,7 +65,7 @@
                         class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white leading-none">0</span>
                 </button>
                 <div id="panel-campana-alertas-fac"
-                    class="hidden absolute right-0 top-11 w-[420px] max-w-[94vw] bg-white border border-slate-200 rounded-xl shadow-2xl z-50 overflow-hidden">
+                    class="hidden fixed w-[420px] max-w-[94vw] bg-white border border-slate-200 rounded-xl shadow-2xl z-[9999] overflow-hidden">
                     <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
                         <div>
                             <div class="text-xs font-bold uppercase tracking-wide">Alertas de Facturacion (Sin IGV)</div>
@@ -99,11 +99,47 @@
                 document.body.appendChild(wrapper);
             }
 
-            document.getElementById("btn-campana-alertas-fac").addEventListener("click", function (ev) {
+            const panelFac = document.getElementById("panel-campana-alertas-fac");
+            const btnFac = document.getElementById("btn-campana-alertas-fac");
+
+            if (panelFac && panelFac.parentElement !== document.body) {
+                document.body.appendChild(panelFac);
+            }
+
+            function posicionarPanelFac() {
+                if (!panelFac || !btnFac || panelFac.classList.contains("hidden")) return;
+                const rect = btnFac.getBoundingClientRect();
+                const panelW = Math.min(420, Math.floor(window.innerWidth * 0.94));
+                const margen = 12;
+                let left = rect.left;
+                if (left + panelW > window.innerWidth - margen) {
+                    left = Math.max(margen, rect.right - panelW);
+                }
+                if (left < margen) left = margen;
+                const top = Math.min(rect.bottom + 8, window.innerHeight - 120);
+                panelFac.style.width = panelW + "px";
+                panelFac.style.left = Math.round(left) + "px";
+                panelFac.style.top = Math.round(top) + "px";
+                panelFac.style.right = "auto";
+            }
+
+            if (panelFac) {
+                panelFac.addEventListener("click", function (ev) {
+                    ev.stopPropagation();
+                });
+            }
+
+            window.addEventListener("resize", posicionarPanelFac);
+            window.addEventListener("scroll", posicionarPanelFac, true);
+
+            btnFac.addEventListener("click", function (ev) {
                 ev.stopPropagation();
                 estado.abierto = !estado.abierto;
-                document.getElementById("panel-campana-alertas-fac").classList.toggle("hidden", !estado.abierto);
-                if (estado.abierto) renderPanel();
+                panelFac.classList.toggle("hidden", !estado.abierto);
+                if (estado.abierto) {
+                    renderPanel();
+                    posicionarPanelFac();
+                }
             });
 
             document.getElementById("btn-cerrar-panel-fac").addEventListener("click", function () {
@@ -215,7 +251,9 @@
                     <div class="flex items-center justify-between gap-2">
                         <div class="flex items-center gap-1.5">
                             ${badgeTipo}
-                            <span class="text-[11px] font-mono font-semibold text-slate-700">#${esc(it.comprobante)}</span>
+                            <span class="text-[11px] font-mono font-semibold text-slate-800">${esc(it.nro_documento || ("#" + it.comprobante))}</span>
+                            <button type="button" onclick="event.stopPropagation(); if(typeof descargarFacturaPDF==='function') descargarFacturaPDF('${esc(it.comprobante)}', 0);" title="Ver PDF del comprobante" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-300 hover:bg-sky-700 hover:text-white hover:border-sky-700 transition">PDF</button>
+                            <button type="button" onclick="event.stopPropagation(); if(typeof descargarFacturaPDF==='function') descargarFacturaPDF('${esc(it.comprobante)}', 1);" title="Descargar PDF" class="px-1 py-0.5 rounded text-[10px] font-semibold bg-white text-slate-500 border border-slate-200 hover:bg-slate-200 hover:text-slate-800 transition">DL</button>
                             ${badgeAlto}
                         </div>
                         <span class="text-[10px] text-slate-400 font-medium">${esc(it.hora || "")}</span>
@@ -280,7 +318,7 @@
             <div class="flex items-start justify-between gap-2">
                 <div class="flex items-center gap-1.5 flex-wrap">
                     ${etiqueta}
-                    <span class="text-[11px] font-mono text-slate-500">#${esc(it.comprobante)}</span>
+                    <span class="text-[11px] font-mono font-semibold text-slate-700">${esc(it.nro_documento || ("#" + it.comprobante))}</span>
                     <span class="text-[10px] text-slate-400">${esc(it.hora || "")}</span>
                 </div>
                 <button type="button" class="btn-close-toast-fac text-slate-400 hover:text-slate-700 p-0.5">
@@ -336,8 +374,12 @@
             const chkReg = document.getElementById("f-reglas");
 
             const qs = new URLSearchParams();
+            const selUbi = document.getElementById("f-ubi");
+            const selAse = document.getElementById("f-asesor");
             if (selPer && selPer.value) qs.set("periodo", selPer.value);
             if (selDia && selDia.value) qs.set("dia", selDia.value);
+            if (selUbi && selUbi.value) qs.set("ubi", selUbi.value);
+            if (selAse && selAse.value) qs.set("asesor", selAse.value);
             qs.set("reglas", (chkReg && !chkReg.checked) ? "0" : "1");
 
             const res = await fetch("/api/dashboard/alertas-facturacion?" + qs.toString());

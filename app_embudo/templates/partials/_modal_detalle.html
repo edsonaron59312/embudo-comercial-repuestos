@@ -1,0 +1,24 @@
+<!-- MODAL DETALLE -->
+  <div id="modal-detalle" class="hidden fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-3 sm:p-5 no-print">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-7xl max-h-[90vh] flex flex-col">
+      <div class="px-5 py-3.5 bg-brand-dark text-white rounded-t-xl flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="modal-titulo" class="text-base font-bold truncate">Detalle del Documento</h3>
+          <p id="modal-subtitulo" class="text-xs text-slate-300 mt-0.5 truncate"></p>
+        </div>
+        <button onclick="cerrarModal()" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0">Cerrar</button>
+      </div>
+      <div class="p-4 overflow-auto thin-scroll flex-1">
+        <div id="modal-totales" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4"></div>
+        <div id="modal-aviso-stock" class="hidden mb-3 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+          Stock Actual aparecera automaticamente en cuanto sincronicemos la tabla de stock de Spring ERP en SQLite.
+        </div>
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead id="modal-thead" class="bg-brand-dark text-white sticky top-0"></thead>
+            <tbody id="modal-tbody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>

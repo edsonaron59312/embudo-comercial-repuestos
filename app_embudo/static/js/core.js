@@ -13,8 +13,10 @@ const TITULOS_VISTA = {
   estado15d: 'Control 15 Dias, Arrastre y Graficos de Balas',
   historico: 'Evolucion Historica Mensual',
   calendario: 'Calendario Operativo y Matrices por Hora',
+  comprobantes: 'Listado de comprobantes electronicos',
   cotizaciones: 'Visor de Cotizaciones (Documentos)',
   promociones: 'Control de Promociones y Regalos (Unidades)',
+  mlpricing: 'Motor Hibrido de Elasticidad y Piloto A/B en Tiempo Real',
   admin: 'Administrador de Reglas de Negocio'
 };
 
@@ -105,16 +107,37 @@ function limpiarFiltros() {
 }
 
 function cambiarVista(vista) {
+  if (typeof window.cerrarRadarMargen === 'function') {
+    window.cerrarRadarMargen();
+  } else {
+    const _rmPanel = document.getElementById('panel-radar-margen');
+    if (_rmPanel) _rmPanel.classList.add('hidden');
+  }
   vistaActual = vista;
   toggleMobileSidebar(false);
   document.getElementById('page-title').textContent = TITULOS_VISTA[vista] || 'Embudo Comercial';
-  ['general', 'rentabilidad', 'clientes', 'velocimetros', 'estado15d', 'historico', 'calendario', 'cotizaciones', 'promociones', 'admin'].forEach(v => {
-    document.getElementById('vista-' + v).classList.toggle('hidden', vista !== v);
+  const esMetasRent = (vista === 'velocimetros' || vista === 'rentabilidad');
+  ['general', 'rentabilidad', 'clientes', 'velocimetros', 'estado15d', 'historico', 'calendario', 'cotizaciones', 'comprobantes', 'promociones', 'mlpricing', 'admin'].forEach(v => {
+    const elVista = document.getElementById('vista-' + v);
+    if (elVista) elVista.classList.toggle('hidden', vista !== v);
     const btn = document.getElementById('nav-' + v);
-    btn.className = vista === v
+    if (!btn) return;
+    const ocultoFijo = btn.getAttribute('data-always-hidden') === '1';
+    const activo = (v === 'velocimetros') ? esMetasRent : (vista === v);
+    btn.className = (ocultoFijo ? 'hidden ' : '') + (activo
       ? 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition bg-brand-teal text-white'
-      : 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white';
+      : 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white');
   });
+  const barMR = document.getElementById('bar-metas-rentabilidad');
+  if (barMR) {
+    barMR.classList.toggle('hidden', !esMetasRent);
+    const swVel = document.getElementById('sw-mr-vel');
+    const swRent = document.getElementById('sw-mr-rent');
+    const clsOn = 'px-3.5 py-1.5 rounded-md text-xs font-bold transition bg-brand-dark text-white shadow-sm';
+    const clsOff = 'px-3.5 py-1.5 rounded-md text-xs font-bold transition text-slate-600 hover:text-slate-900';
+    if (swVel) swVel.className = vista === 'velocimetros' ? clsOn : clsOff;
+    if (swRent) swRent.className = vista === 'rentabilidad' ? clsOn : clsOff;
+  }
   if (vista === 'rentabilidad' && lastData) renderRentabilidad();
   if (vista === 'clientes') cargarClientesAnalytics();
   if (vista === 'velocimetros' && lastData) renderVelocimetros();
@@ -125,8 +148,10 @@ function cambiarVista(vista) {
     renderListaCotizacionesDoc();
     if (!cotSeleccionada && lastData.docs_cot.length > 0) cargarDocumentoCotizacion(lastData.docs_cot[0].Nro_Cotizacion);
   }
+  if (vista === 'comprobantes' && typeof cargarComprobantesElectronicos === 'function') cargarComprobantesElectronicos();
   if (vista === 'promociones') cargarPromociones();
-  if (vista === 'admin') cargarAdminReglas();
+  if (vista === 'mlpricing' && typeof cargarMLPricingRealtime === 'function') cargarMLPricingRealtime();
+  if (vista === 'admin') { cargarAdminReglas(); if (typeof cargarSesionesActivas === 'function') cargarSesionesActivas(); }
   setTimeout(() => Object.values(charts).forEach(c => c && c.resize()), 80);
 }
 
@@ -231,8 +256,9 @@ async function cargarDashboard() {
 
   renderTableroGeneral();
   if (vistaActual === 'velocimetros') renderVelocimetros();
+    if (vistaActual === 'mlpricing' && typeof cargarMLPricingRealtime === 'function') cargarMLPricingRealtime();
   if (vistaActual === 'rentabilidad' && typeof renderRentabilidad === 'function') renderRentabilidad();
-  if (vistaActual === 'clientes' && typeof renderClientes === 'function') renderClientes();
+  if (vistaActual === 'clientes' && typeof cargarClientesAnalytics === 'function') cargarClientesAnalytics();
   if (vistaActual === 'estado15d') renderEstado15d();
   if (vistaActual === 'historico') cargarHistorico();
   if (vistaActual === 'calendario') { renderCalendario(); renderMatricesCalendario(); }
@@ -260,7 +286,23 @@ async function abrirDetalleDocumento(tipo, nro) {
 
   if (tipo === 'pedido') {
     document.getElementById('modal-titulo').textContent = `Pedido #${nro} (${items.length} repuestos)`;
-    document.getElementById('modal-subtitulo').textContent = `Cliente: ${d.cliente_nombre || 'N/D'} | Creado por: ${d.usuario_creador_label || d.usuario_creador || 'N/D'} | Asesor: ${d.asesor || 'N/D'} (${d.zona || 'N/D'})`;
+    const facsUnicas = [...new Set(items.map(it => (it.Nro_Factura_Ref || '').toString().trim()).filter(Boolean))];
+    const svgDoc = '<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>';
+    const svgDl = '<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>';
+    const barraPdf = facsUnicas.length
+      ? `<div class="mt-2.5 flex flex-wrap items-center gap-2">${facsUnicas.map(fn => `
+          <div class="inline-flex items-center rounded-md overflow-hidden border border-slate-300 shadow-sm">
+            <button type="button" onclick="descargarFacturaPDF('${escHtml(fn)}', 0)" title="Abrir comprobante en nueva pestana"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold bg-white text-slate-800 hover:bg-sky-50 hover:text-sky-900 transition">
+              ${svgDoc}<span>Ver Factura PDF (Comprobante ${escHtml(fn)})</span>
+            </button>
+            <button type="button" onclick="descargarFacturaPDF('${escHtml(fn)}', 1)" title="Descargar archivo PDF"
+              class="inline-flex items-center px-2 py-1 text-xs font-semibold bg-slate-100 text-slate-700 border-l border-slate-300 hover:bg-slate-200 transition">
+              ${svgDl}
+            </button>
+          </div>`).join('')}</div>`
+      : '';
+    document.getElementById('modal-subtitulo').innerHTML = `<div>Cliente: ${escHtml(d.cliente_nombre || 'N/D')} | Creado por: ${escHtml(d.usuario_creador_label || d.usuario_creador || 'N/D')} | Asesor: ${escHtml(d.asesor || 'N/D')} (${escHtml(d.zona || 'N/D')})</div>${barraPdf}`;
     document.getElementById('modal-totales').innerHTML = `
       <div class="bg-slate-50 border rounded-lg p-2.5"><p class="text-[11px] text-slate-500">Monto Pedido</p><p class="text-base font-bold">${fmtUSD(d.monto_total_usd)}</p></div>
       <div class="bg-slate-50 border rounded-lg p-2.5"><p class="text-[11px] text-slate-500">Facturado Bruto</p><p class="text-base font-bold text-brand-teal">${fmtUSD(d.monto_facturado_usd)}</p></div>
@@ -317,3 +359,40 @@ async function ejecutarSync() {
     }
   } finally { btn.disabled = false; btn.textContent = 'Sincronizar Spring'; }
 }
+
+
+window.descargarFacturaPDF = async function(comprobante, descargar = 0) {
+  const comp = String(comprobante || '').trim();
+  if (!comp) return;
+  try {
+    const token =
+      localStorage.getItem('tc_auth_token') ||
+      localStorage.getItem('tc_token') ||
+      localStorage.getItem('token') ||
+      sessionStorage.getItem('tc_token') ||
+      '';
+    const headers = token ? { 'Authorization': 'Bearer ' + token } : {};
+    const url = `/api/factura_pdf/${encodeURIComponent(comp)}?download=${descargar ? 1 : 0}`;
+    const resp = await fetch(url, { headers, credentials: 'same-origin' });
+    if (!resp.ok) {
+      const msg = await resp.text();
+      alert('No se pudo generar el PDF (' + resp.status + '): ' + msg);
+      return;
+    }
+    const blob = await resp.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    if (descargar) {
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `Factura_${comp.replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } else {
+      window.open(blobUrl, '_blank', 'noopener');
+    }
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+  } catch (err) {
+    alert('Error al obtener el PDF: ' + err);
+  }
+};

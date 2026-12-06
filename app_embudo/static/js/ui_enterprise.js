@@ -301,7 +301,7 @@
     }
 
     const hint = (calStartDay && !calEndDay)
-      ? `Inicio: <strong>${calStartDay}</strong>. Haz clic en el dia final o en Aplicar para solo 1 dia.`
+      ? `Inicio: <strong>${calStartDay}</strong>. Clic en otro dia para rango, o en el mismo para solo 1 dia.`
       : (calStartDay && calEndDay)
         ? (calStartDay === calEndDay ? `Seleccionado: <strong>${calStartDay}</strong>` : `Rango: <strong>${calStartDay}</strong> al <strong>${calEndDay}</strong>`)
         : 'Haz clic en un dia (o en dos dias para seleccionar un rango).';
@@ -327,9 +327,13 @@
       </div>
     `;
 
+    pop.onclick = (e) => e.stopPropagation();
+
     pop.querySelectorAll('.ui-cal-day').forEach(btn => {
-      btn.onclick = () => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
         const iso = btn.dataset.iso;
+        let autoAplicar = false;
         if (!calStartDay || (calStartDay && calEndDay)) {
           calStartDay = iso;
           calEndDay = null;
@@ -340,8 +344,13 @@
           } else {
             calEndDay = iso;
           }
+          autoAplicar = true;
         }
         renderCalendarioPopover();
+        if (autoAplicar) {
+          const btnApply = document.getElementById('ui-cal-apply');
+          if (btnApply) btnApply.click();
+        }
       };
     });
 
@@ -619,7 +628,8 @@
     try {
       const per = (document.getElementById('f-periodo') || {}).value || '';
       const dia = (document.getElementById('f-dia') || {}).value || '';
-      const qs = new URLSearchParams({ periodo: per, dia: dia, cod_asesor: String(codAsesor || '') });
+      const usarReglas = (typeof aplicarReglas !== 'undefined') ? (aplicarReglas ? '1' : '0') : '1';
+      const qs = new URLSearchParams({ periodo: per, dia: dia, cod_asesor: String(codAsesor || ''), reglas: usarReglas });
       const res = await fetch('/api/asesor_radiografia?' + qs.toString());
       const d = await res.json();
       if (!d.ok) {
@@ -658,19 +668,89 @@
           </div>`
         : '<p class="text-xs text-slate-400">Sin ventas diarias en el rango seleccionado.</p>';
 
-      const cliHTML = (d.top_clientes || []).length
-        ? d.top_clientes.map(c => `
+      const listaClientes = (d.clientes_todos && d.clientes_todos.length) ? d.clientes_todos : (d.top_clientes || []);
+      const listaFacturas = d.facturas_detalle || [];
+      const movsOf = d.movimientos_oficiales || {};
+      const listaDocsOf = movsOf.documentos || [];
+      const listaRefact = movsOf.refacturaciones || [];
+      const cantNC = Number(movsOf.cant_nc || 0);
+      const cantRefactPares = Number(movsOf.cant_refact_pares || 0);
+
+      const refactCardsHTML = listaRefact.length
+        ? `<div class="mb-2.5 space-y-1.5">${listaRefact.map(rf => `
+            <div class="rounded-lg border border-amber-200 bg-amber-50/70 p-2 text-[11px]">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-amber-900 truncate">${escHtml(rf.cliente)}</span>
+                <span class="px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-950 font-extrabold text-[9px] shrink-0">REFACTURACION NETA $0</span>
+              </div>
+              <div class="mt-1 grid grid-cols-2 gap-1.5 text-[10px] tabular-nums">
+                <div class="bg-white/80 rounded px-1.5 py-1 border border-rose-200">
+                  <span class="font-bold text-rose-700">1. NC #${escHtml(rf.nc_nro || rf.nc_comp)}</span>
+                  <div class="text-rose-700 font-extrabold">-${fmtUSD(rf.monto_usd)}</div>
+                  <div class="text-slate-400 text-[9px]">${escHtml(String(rf.nc_fecha || '').slice(0, 16))}</div>
+                </div>
+                <div class="bg-white/80 rounded px-1.5 py-1 border border-emerald-200">
+                  <span class="font-bold text-emerald-700">2. FA #${escHtml(rf.fa_nro || rf.fa_comp)}</span>
+                  <div class="text-emerald-700 font-extrabold">+${fmtUSD(rf.monto_usd)}</div>
+                  <div class="text-slate-400 text-[9px]">${escHtml(String(rf.fa_fecha || '').slice(0, 16))}</div>
+                </div>
+              </div>
+            </div>`).join('')}</div>`
+        : '';
+
+      const movHTML = (listaDocsOf.length || listaRefact.length)
+        ? refactCardsHTML + listaDocsOf.map(m => {
+            const esNC = m.tipo === 'NC';
+            const badgeCls = m.es_refacturacion
+              ? 'bg-amber-100 text-amber-900 border border-amber-300'
+              : (esNC ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200');
+            const montoCls = esNC ? 'text-rose-700' : 'text-emerald-700';
+            const signo = esNC ? '' : '+';
+            return `
+              <div class="flex items-center justify-between py-1.5 border-b border-slate-100 last:border-0 text-xs">
+                <div class="min-w-0 pr-2">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${badgeCls}">${escHtml(m.etiqueta || m.tipo)}</span>
+                    <span class="font-mono font-bold text-slate-800">${escHtml(m.nro || m.comprobante)}</span>
+                    <span class="text-[10px] text-slate-400">${escHtml(String(m.fecha_hora || m.fecha || '').slice(0, 16))}</span>
+                  </div>
+                  <p class="text-[10px] text-slate-500 truncate mt-0.5">${escHtml(m.cliente)} (${m.items || 0} items)</p>
+                </div>
+                <div class="text-right shrink-0 tabular-nums">
+                  <p class="font-bold ${montoCls}">${signo}${fmtUSD(m.monto_usd)}</p>
+                  <p class="text-[9px] text-slate-400">Comp. ${escHtml(m.comprobante)}</p>
+                </div>
+              </div>`;
+          }).join('')
+        : '<p class="text-xs text-slate-400">Sin comprobantes oficiales registrados en este corte.</p>';
+
+      const cliHTML = listaClientes.length
+        ? listaClientes.map((c, idx) => `
             <div class="flex items-center justify-between py-1.5 border-b border-slate-100 last:border-0 text-xs">
               <div class="min-w-0 pr-2">
-                <p class="font-semibold text-slate-800 truncate">${escHtml(c.cliente)}</p>
-                <p class="text-[10px] text-slate-500">${c.pedidos} pedidos</p>
+                <p class="font-semibold text-slate-800 truncate"><span class="text-[10px] text-slate-400 mr-1">${idx + 1}.</span>${escHtml(c.cliente)}</p>
+                <p class="text-[10px] text-slate-500">${c.facturas || c.pedidos || 0} fac. | ${c.pedidos || 0} ped.</p>
               </div>
               <div class="text-right shrink-0">
                 <p class="font-bold text-emerald-700">${fmtUSD0(c.venta_usd)}</p>
-                <p class="text-[10px] font-semibold ${c.margen_pct >= 40 ? 'text-emerald-600' : 'text-rose-600'}">${c.margen_pct.toFixed(1)}% mg</p>
+                <p class="text-[10px] font-semibold ${Number(c.margen_pct || 0) >= 40 ? 'text-emerald-600' : 'text-rose-600'}">${Number(c.margen_pct || 0).toFixed(1)}% mg</p>
               </div>
             </div>`).join('')
         : '<p class="text-xs text-slate-400">Sin facturacion registrada.</p>';
+
+      const facHTML = listaFacturas.length
+        ? listaFacturas.map(f => `
+            <div class="flex items-center justify-between py-1.5 border-b border-slate-100 last:border-0 text-xs">
+              <div class="min-w-0 pr-2">
+                <p class="font-mono font-bold text-slate-800">${escHtml(f.nro)} <span class="font-sans font-normal text-[10px] text-slate-400">(${escHtml(f.fecha)})</span></p>
+                <p class="text-[10px] text-slate-500 truncate">${escHtml(f.cliente)}</p>
+              </div>
+              <div class="text-right shrink-0">
+                <p class="font-bold text-emerald-700">${fmtUSD0(f.venta_usd)}</p>
+                <p class="text-[10px] font-semibold ${Number(f.margen_pct || 0) >= 40 ? 'text-emerald-600' : 'text-rose-600'}">${Number(f.margen_pct || 0).toFixed(1)}% mg</p>
+              </div>
+            </div>`).join('')
+        : '<p class="text-xs text-slate-400">Sin facturas emitidas en este rango.</p>';
 
       const pendHTML = (d.pendientes || []).length
         ? d.pendientes.map(p => `
@@ -702,6 +782,7 @@
           <div class="bg-white rounded-xl border border-slate-200 p-3">
             <p class="text-[10px] font-bold uppercase text-slate-500">Venta Neta</p>
             <p class="text-lg font-bold text-emerald-700">${fmtUSD0(r.venta_usd || 0)}</p>
+            ${cantNC > 0 ? `<p class="text-[10px] text-slate-500 mt-0.5 tabular-nums">Bruta: ${fmtUSD0(movsOf.venta_bruta_usd || 0)} | NC: <span class="text-rose-700 font-semibold">${fmtUSD0(movsOf.notas_credito_usd || 0)}</span>${cantRefactPares > 0 ? ` <span class="px-1 rounded bg-amber-100 text-amber-800 font-bold text-[9px]">${cantRefactPares} Refact.</span>` : ''}</p>` : ''}
           </div>
           <div class="bg-white rounded-xl border border-slate-200 p-3">
             <p class="text-[10px] font-bold uppercase text-slate-500">Margen Real</p>
@@ -714,9 +795,38 @@
           ${barrasHTML}
         </div>
 
+        <div class="grid grid-cols-4 gap-1.5">
+          <div class="bg-slate-50 rounded-lg border border-slate-200 p-2 text-center">
+            <p class="text-[9px] font-bold uppercase text-slate-500">Clientes</p>
+            <p class="text-sm font-bold text-brand-dark">${r.clientes_unicos || listaClientes.length}</p>
+          </div>
+          <div class="bg-slate-50 rounded-lg border border-slate-200 p-2 text-center">
+            <p class="text-[9px] font-bold uppercase text-slate-500">Facturas</p>
+            <p class="text-sm font-bold text-slate-800">${r.facturas_emitidas || listaFacturas.length}</p>
+            <p class="text-[9px] text-slate-500">${Number(r.fac_por_cliente || 0).toFixed(1)}/cli</p>
+          </div>
+          <div class="bg-slate-50 rounded-lg border border-slate-200 p-2 text-center">
+            <p class="text-[9px] font-bold uppercase text-slate-500">Ticket Fac</p>
+            <p class="text-sm font-bold text-emerald-700">${fmtUSD0(r.ticket_prom_fac || 0)}</p>
+          </div>
+          <div class="bg-slate-50 rounded-lg border border-slate-200 p-2 text-center">
+            <p class="text-[9px] font-bold uppercase text-slate-500">Top 5</p>
+            <p class="text-sm font-bold ${Number(r.top5_pct || 0) >= 75 ? 'text-amber-700' : 'text-brand-teal'}">${Number(r.top5_pct || 0).toFixed(0)}%</p>
+          </div>
+        </div>
+
         <div class="bg-white rounded-xl border border-slate-200 p-3.5">
-          <h4 class="text-[11px] font-bold uppercase text-slate-700 mb-2">Top 5 Clientes del Periodo</h4>
-          ${cliHTML}
+          <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+            <h4 class="text-[11px] font-bold uppercase text-slate-700">Cartera y Comprobantes</h4>
+            <div class="inline-flex bg-slate-100 p-0.5 rounded-md">
+              <button type="button" id="drw-tab-cli" onclick="['cli','fac','mov'].forEach(k=>{document.getElementById('drw-pane-'+k).classList.toggle('hidden',k!=='cli');document.getElementById('drw-tab-'+k).className=k==='cli'?'px-2 py-0.5 text-[10px] font-bold rounded bg-brand-dark text-white':'px-2 py-0.5 text-[10px] font-semibold rounded text-slate-600';});" class="px-2 py-0.5 text-[10px] font-bold rounded bg-brand-dark text-white">Clientes (${listaClientes.length})</button>
+              <button type="button" id="drw-tab-fac" onclick="['cli','fac','mov'].forEach(k=>{document.getElementById('drw-pane-'+k).classList.toggle('hidden',k!=='fac');document.getElementById('drw-tab-'+k).className=k==='fac'?'px-2 py-0.5 text-[10px] font-bold rounded bg-brand-dark text-white':'px-2 py-0.5 text-[10px] font-semibold rounded text-slate-600';});" class="px-2 py-0.5 text-[10px] font-semibold rounded text-slate-600">Facturas (${listaFacturas.length})</button>
+              <button type="button" id="drw-tab-mov" onclick="['cli','fac','mov'].forEach(k=>{document.getElementById('drw-pane-'+k).classList.toggle('hidden',k!=='mov');document.getElementById('drw-tab-'+k).className=k==='mov'?'px-2 py-0.5 text-[10px] font-bold rounded bg-brand-dark text-white':'px-2 py-0.5 text-[10px] font-semibold rounded text-slate-600';});" class="px-2 py-0.5 text-[10px] font-semibold rounded ${cantNC > 0 ? 'text-amber-800 bg-amber-100/80' : 'text-slate-600'}">NC / Refact (${listaDocsOf.length})</button>
+            </div>
+          </div>
+          <div id="drw-pane-cli" class="max-h-60 overflow-y-auto pr-1">${cliHTML}</div>
+          <div id="drw-pane-fac" class="hidden max-h-60 overflow-y-auto pr-1">${facHTML}</div>
+          <div id="drw-pane-mov" class="hidden max-h-72 overflow-y-auto pr-1">${movHTML}</div>
         </div>
 
         <div class="bg-white rounded-xl border border-slate-200 p-3.5">

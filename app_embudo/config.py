@@ -1,20 +1,19 @@
-import os
-from dotenv import load_dotenv
+from app_embudo.core.settings import settings
 
-load_dotenv()
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB_CACHE = os.path.join(BASE_DIR, "cache_embudo_spring.db")
-DB_CONFIG = os.path.join(BASE_DIR, "config_negocio.db")
-META_XLSX = os.path.join(BASE_DIR, "META DIARIA.xlsx")
-SYNC_SCRIPT = os.path.join(BASE_DIR, "sync_incremental_embudo.py")
+BASE_DIR = settings.base_dir
+DB_CACHE = settings.db_cache
+DB_CONFIG = settings.db_config
+BACKUP_DIR = settings.backup_dir
+META_XLSX = settings.meta_xlsx
+SYNC_SCRIPT = settings.sync_script
+VELOCIMETRO_SCRIPT = settings.velocimetro_script
 
 DIAS_VIGENCIA_COT = 15
-PORT = int(os.getenv("DASH_PORT", "5050"))
+PORT = settings.port
 
-DASH_USER = os.getenv("DASH_USER", "").strip()
-DASH_PWD = os.getenv("DASH_PWD", "").strip()
-ADMIN_PIN = os.getenv("ADMIN_PIN", "").strip()
+DASH_USER = settings.dash_user
+DASH_PWD = settings.dash_pwd
+ADMIN_PIN = settings.admin_pin
 
 ASESORES_REPUESTOS = {
     "575": {"nombre": "Luis Quispe", "c_vendedor": "C_575", "zona": "Ate", "ubi": "CENTRO", "estado": "ACTIVO"},
@@ -61,6 +60,8 @@ COTIZADORES_NOMBRES = {
     "STRILLO": "Sergio Trillo",
     "GSANCHEZ": "Gladys Sanchez",
     "EVALDIVIEZ": "Eduardo Valdiviezo Nima",
+    "FVALLADAR": "Felipe Valladares",
+    "EMALPART": "Carlos Malpartida",
     "FVALLADARE": "Felipe Valladares",
     "CMALPARTID": "Carlos Malpartida",
     "MZAMORA": "Manuel Zamora",

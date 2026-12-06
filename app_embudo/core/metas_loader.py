@@ -164,6 +164,17 @@ def calcular_metas_scope(periodo, dia_f, cods_permitidos, fecha_corte_datos=""):
         meta_tot = g_mm.groupby("Cod_Asesor_Norm")["MetaMes"].sum().to_dict()
         meta_esp = sub[sub["Dia"] <= corte].groupby("Cod_Asesor_Norm")["MetaDia"].sum().to_dict()
 
+    g_mm_base = sub.groupby(["Cod_Asesor_Norm", "Mes"], as_index=False)["MetaMes"].first()
+    sum_mes_base = float(g_mm_base["MetaMes"].sum())
+    sum_tot_calc = float(sum(meta_tot.values()))
+    sum_esp_calc = float(sum(meta_esp.values()))
+    if dia_f:
+        factor_tot = (sum_tot_calc / sum_mes_base) if sum_mes_base > 0 else 0.0
+        factor_esp = (sum_esp_calc / sum_mes_base) if sum_mes_base > 0 else 0.0
+    else:
+        factor_tot = 1.0
+        factor_esp = (sum_esp_calc / sum_mes_base) if sum_mes_base > 0 else 0.0
+
     por_asesor = {}
     all_cods = set(meta_tot.keys()).union(meta_esp.keys())
     for c in all_cods:
@@ -172,4 +183,10 @@ def calcular_metas_scope(periodo, dia_f, cods_permitidos, fecha_corte_datos=""):
             "meta_esperada": round(float(meta_esp.get(c, 0.0)), 2),
         }
 
-    return {"por_asesor": por_asesor, "por_tiempo": por_tiempo, "fecha_corte": corte}
+    return {
+        "por_asesor": por_asesor,
+        "por_tiempo": por_tiempo,
+        "fecha_corte": corte,
+        "factor_tot": factor_tot,
+        "factor_esp": factor_esp,
+    }

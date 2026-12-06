@@ -1,3 +1,24 @@
+
+const _CLI_ROLES_MARGEN = new Set(['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS']);
+let _cliPuedeVerMargen = false;
+let _cliRolChecked = false;
+
+async function _cliVerificarPermisoMargen() {
+  if (_cliRolChecked) return _cliPuedeVerMargen;
+  try {
+    const res = await fetch('/api/auth/me');
+    if (res.ok) {
+      const data = await res.json();
+      const rol = data && data.user ? data.user.rol : '';
+      _cliPuedeVerMargen = _CLI_ROLES_MARGEN.has(rol);
+    }
+  } catch (_) {
+    _cliPuedeVerMargen = false;
+  }
+  _cliRolChecked = true;
+  return _cliPuedeVerMargen;
+}
+
 let _cliData = null;
 let _cliSegmento = 'todos';
 let _cliBusqueda = '';
@@ -55,10 +76,11 @@ async function cargarClientesAnalytics() {
   const ase = (document.getElementById('f-asesor') || {}).value || '';
   const dia = (document.getElementById('f-dia') || {}).value || '';
 
-  const reglasOn = (typeof usarReglasNegocio !== 'undefined') ? (usarReglasNegocio ? '1' : '0') : '1';
+  const reglasOn = (typeof aplicarReglas !== 'undefined') ? (aplicarReglas ? '1' : '0') : '1';
   _cliBusqueda = '';
   const qs = new URLSearchParams({ periodo: per, ubi: ubi || 'TODAS', asesor: ase, dia: dia, meses_hist: '6', aplicar_reglas: reglasOn });
   try {
+    await _cliVerificarPermisoMargen();
     const res = await fetch('/api/clientes_analytics?' + qs.toString());
     const data = await res.json();
     if (!data.ok) {
@@ -196,41 +218,40 @@ function renderVistaClientes() {
       </div>
     </section>
 
-    <!-- 2. GRAFICAS PRINCIPALES: PARETO ABC + MATRIZ DE PRICING -->
-    <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
-      <div class="xl:col-span-7 bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Curva de Pareto Interactiva (Clasificacion ABC)</h3>
-            <p class="text-[11px] text-slate-500">Clic en cualquier barra para abrir la Radiografia 360 del cliente.</p>
-          </div>
-          <div class="flex items-center gap-1">
-            <button type="button" data-cli-top="20" onclick="cambiarCliTopPareto(20)" class="px-2.5 py-1 rounded-md text-[11px] font-bold ${_cliTopPareto === 20 ? 'bg-brand-teal text-white' : 'bg-slate-100 text-slate-600'}">Top 20</button>
-            <button type="button" data-cli-top="40" onclick="cambiarCliTopPareto(40)" class="px-2.5 py-1 rounded-md text-[11px] font-bold ${_cliTopPareto === 40 ? 'bg-brand-teal text-white' : 'bg-slate-100 text-slate-600'}">Top 40</button>
-            <button type="button" data-cli-top="80" onclick="cambiarCliTopPareto('80')" class="px-2.5 py-1 rounded-md text-[11px] font-bold ${_cliTopPareto === '80' ? 'bg-brand-teal text-white' : 'bg-slate-100 text-slate-600'}">Corte 80%</button>
-          </div>
-        </div>
-        <div class="h-72"><canvas id="chart-cli-pareto"></canvas></div>
-      </div>
-
-      <div class="xl:col-span-5 bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-        <div class="mb-3">
-          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Matriz de Pricing: Volumen vs. Margen %</h3>
-          <p class="text-[11px] text-slate-500">Top 60 clientes &middot; Cuadrantes sobre promedio (${_cliFmtK(k.promedio_venta_cli_usd)}) y meta 40%.</p>
-        </div>
-        <div class="h-72"><canvas id="chart-cli-scatter"></canvas></div>
-      </div>
-    </section>
-
-    <!-- 3. EVOLUCION HISTORICA Y RETENCION 6M -->
-    <section class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <!-- 3B. CARTERA SIN ATENCION (CLIENTES DORMIDOS) -->
+    <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="p-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
         <div>
-          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Evolucion Historica de Cartera y Tasa de Retencion (6 Meses)</h3>
-          <p class="text-[11px] text-slate-500">Composicion de ingresos mensuales entre base recurrente, clientes nuevos y recuperados.</p>
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Cartera sin Atencion (Clientes Dormidos)</h3>
+          <p id="cli-inac-sub" class="text-[11px] text-slate-500">Clientes con compras en 2026 que no han vuelto a comprar recientemente.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" onclick="cargarClientesInactivos(30)" class="cli-inac-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-200 text-slate-700 hover:bg-[#074F69] hover:text-white transition" data-dias="30">30 - 59 dias</button>
+          <button type="button" onclick="cargarClientesInactivos(60)" class="cli-inac-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-200 text-slate-700 hover:bg-[#074F69] hover:text-white transition" data-dias="60">60 - 89 dias</button>
+          <button type="button" onclick="cargarClientesInactivos(90)" class="cli-inac-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-200 text-slate-700 hover:bg-[#074F69] hover:text-white transition" data-dias="90">90+ dias</button>
+          <button type="button" onclick="exportarClientesInactivosCSV()" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#074F69] text-white hover:bg-slate-800 transition">Exportar CSV</button>
+          <button type="button" onclick="togglePanelInactivos()" id="cli-inac-toggle" class="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-300 text-slate-600 hover:bg-slate-100">Ver lista</button>
         </div>
       </div>
-      <div class="h-60"><canvas id="chart-cli-retencion"></canvas></div>
+      <div id="cli-inac-body" class="hidden p-3.5">
+        <div class="overflow-x-auto max-h-80 overflow-y-auto">
+          <table class="w-full text-left border-collapse text-[11px]">
+            <thead class="sticky top-0 bg-slate-100 text-[10px] uppercase text-slate-600">
+              <tr>
+                <th class="py-2 px-2">RUC</th>
+                <th class="py-2 px-2">Cliente</th>
+                <th class="py-2 px-2">Ultimo Asesor</th>
+                <th class="py-2 px-2">Ult. Compra</th>
+                <th class="py-2 px-2 text-right">Dias</th>
+                <th class="py-2 px-2 text-right">Fact. 2026</th>
+                <th class="py-2 px-2">Telefono / Contacto</th>
+                <th class="py-2 px-2">Direccion</th>
+              </tr>
+            </thead>
+            <tbody id="cli-inac-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <!-- 4. TABLA MAESTRA ANALITICA DE CARTERA -->
@@ -610,6 +631,7 @@ async function abrirDrawerCliente(nombreCliente) {
   const qs = new URLSearchParams({ cliente: nombreCliente, periodo: per, meses_hist: '12', aplicar_reglas: reglasOn });
 
   try {
+    await _cliVerificarPermisoMargen();
     const res = await fetch('/api/cliente_radiografia?' + qs.toString());
     const d = await res.json();
     if (!d.ok) {
@@ -661,6 +683,16 @@ async function abrirDrawerCliente(nombreCliente) {
         </div>
       </div>
 
+            <div class="bg-slate-50 rounded-xl border border-slate-200 p-3 text-[11px] text-slate-700 space-y-1">
+        <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Datos de Contacto (Spring)</p>
+        <div class="flex flex-wrap gap-x-4 gap-y-1">
+          <span><strong>Tel:</strong> ${escHtml((d.contacto && d.contacto.telefono) || '-')}</span>
+          ${(d.contacto && d.contacto.celular) ? `<span><strong>Cel:</strong> ${escHtml(d.contacto.celular)}</span>` : ''}
+          ${(d.contacto && d.contacto.correo) ? `<span><strong>Correo:</strong> ${escHtml(d.contacto.correo)}</span>` : ''}
+        </div>
+        <p class="text-[10.5px] text-slate-600"><strong>Dir:</strong> ${escHtml((d.contacto && d.contacto.direccion) || 'Sin direccion registrada')}</p>
+      </div>
+
       <div class="bg-white rounded-xl border border-slate-200 p-3.5">
         <p class="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-700 mb-2">Historico Mensual (12 Meses) vs Margen %</p>
         <div class="h-44"><canvas id="chart-cli-drawer-hist"></canvas></div>
@@ -678,7 +710,111 @@ async function abrirDrawerCliente(nombreCliente) {
         <p class="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-700 mb-2">Pedidos Pendientes por Facturar (${fmtInt(r.pendientes_periodo)})</p>
         ${pendHtml}
       </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div>
+            <p class="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-700">Historial de Facturas y Repuestos (${(d.facturas_hist || []).length})</p>
+            <p class="text-[10px] text-slate-400">Clic en cualquier factura para ver el detalle de repuestos</p>
+          </div>
+          <div class="flex items-center gap-1.5"><input id="cli-fac-search" type="text" placeholder="Buscar factura, SKU o repuesto..." class="text-[11px] px-2.5 py-1 rounded-lg border border-slate-300 focus:outline-none focus:border-sky-600 w-48"><button id="cli-fac-export" type="button" class="text-[10.5px] font-semibold px-2.5 py-1 rounded-lg bg-[#074F69] text-white hover:bg-slate-800 transition">Exportar CSV</button></div>
+        </div>
+        <div id="cli-fac-list" class="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+          ${(d.facturas_hist || []).length ? (d.facturas_hist || []).map(f => {
+            const searchTxt = [f.doc, f.fecha, f.vendedor, ...(f.items || []).map(it => (it.codigo || '') + ' ' + (it.descripcion || ''))].join(' ').toLowerCase();
+            const mgBadge = f.margen_pct >= 30 ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : (f.margen_pct >= 15 ? 'text-amber-700 bg-amber-50 border-amber-200' : 'text-rose-700 bg-rose-50 border-rose-200');
+            const rowsIt = (f.items || []).map(it => `
+              <tr class="border-t border-slate-100 hover:bg-slate-50">
+                <td class="py-1.5 px-2 font-mono text-[10px] text-slate-700 whitespace-nowrap">${escHtml(it.codigo || '-')}</td>
+                <td class="py-1.5 px-2 text-[10.5px] text-slate-700">${escHtml(it.descripcion || '-')}</td>
+                <td class="py-1.5 px-2 text-right text-[10.5px] text-slate-600 tabular-nums">${it.cantidad}</td>
+                <td class="py-1.5 px-2 text-right text-[10.5px] text-slate-600 tabular-nums">$${Number(it.p_unit || 0).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2})}</td>
+                <td class="py-1.5 px-2 text-right text-[10.5px] font-semibold text-slate-800 tabular-nums">$${Number(it.venta_usd || 0).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2})}</td>
+                ${_cliPuedeVerMargen ? `<td class="py-1.5 px-2 text-right text-[10px] font-bold tabular-nums ${it.margen_pct < 10 ? 'text-rose-600' : 'text-slate-600'}">${Number(it.margen_pct || 0).toFixed(1)}%</td>` : ''}
+              </tr>`).join('');
+            return `
+              <details class="cli-fac-item group rounded-lg border border-slate-200 bg-slate-50/60 overflow-hidden" data-search="${escHtml(searchTxt)}">
+                <summary class="cursor-pointer list-none px-2.5 py-2 flex items-center justify-between gap-2 hover:bg-slate-100/80">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="font-mono text-[11px] font-bold text-slate-800">${escHtml(f.doc)}</span>
+                      <span class="text-[10px] text-slate-500">${escHtml(f.fecha)}</span>
+                      <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600">${f.items_count} items</span>
+                    </div>
+                    <p class="text-[10px] text-slate-500 truncate">${escHtml(f.vendedor || '')}</p>
+                  </div>
+                  <div class="text-right shrink-0 flex items-center gap-2">
+                    <span class="text-[11.5px] font-bold text-slate-900 tabular-nums">$${Number(f.venta_usd || 0).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2})}</span>
+                    ${_cliPuedeVerMargen ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${mgBadge} tabular-nums">${Number(f.margen_pct || 0).toFixed(1)}%</span>` : ''}
+                  </div>
+                </summary>
+                <div class="bg-white border-t border-slate-200 overflow-x-auto">
+                  <table class="w-full text-left border-collapse">
+                    <thead>
+                      <tr class="bg-slate-50 text-[9.5px] uppercase text-slate-500">
+                        <th class="py-1 px-2">SKU</th>
+                        <th class="py-1 px-2">Repuesto</th>
+                        <th class="py-1 px-2 text-right">Cant.</th>
+                        <th class="py-1 px-2 text-right">P. Unit</th>
+                        <th class="py-1 px-2 text-right">Total</th>
+                        ${_cliPuedeVerMargen ? '<th class="py-1 px-2 text-right">% Mg</th>' : ''}
+                      </tr>
+                    </thead>
+                    <tbody>${rowsIt}</tbody>
+                  </table>
+                </div>
+              </details>`;
+          }).join('') : '<p class="text-[11px] text-slate-400 py-2">Sin facturas registradas en el detalle historico.</p>'}
+        </div>
+      </div>
     `;
+
+    const btnExpFac = document.getElementById('cli-fac-export');
+    if (btnExpFac) {
+      btnExpFac.addEventListener('click', () => {
+        const facs = d.facturas_hist || [];
+        if (!facs.length) return;
+        const rows = [_cliPuedeVerMargen ? ['Fecha', 'Documento', 'Asesor', 'SKU', 'Repuesto', 'Cantidad', 'P_Unit_USD', 'Total_USD', 'Margen_Pct'] : ['Fecha', 'Documento', 'Asesor', 'SKU', 'Repuesto', 'Cantidad', 'P_Unit_USD', 'Total_USD']];
+        facs.forEach(f => {
+          (f.items || []).forEach(it => {
+            const baseRow = [
+              f.fecha || '',
+              f.doc || '',
+              f.vendedor || '',
+              it.codigo || '',
+              String(it.descripcion || '').replace(/"/g, '""'),
+              it.cantidad ?? 1,
+              it.p_unit ?? 0,
+              it.venta_usd ?? 0
+            ];
+            if (_cliPuedeVerMargen) baseRow.push(it.margen_pct ?? 0);
+            rows.push(baseRow);
+          });
+        });
+        const csv = '\uFEFF' + rows.map(r => r.map(v => '"' + String(v) + '"').join(',')).join('\r\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'historial_' + String(r.cliente || 'cliente').replace(/[^a-zA-Z0-9]/g, '_').slice(0, 30) + '.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    }
+
+    const inpFac = document.getElementById('cli-fac-search');
+    if (inpFac) {
+      inpFac.addEventListener('input', () => {
+        const q = (inpFac.value || '').trim().toLowerCase();
+        document.querySelectorAll('#cli-fac-list .cli-fac-item').forEach(el => {
+          const txt = el.getAttribute('data-search') || '';
+          const match = !q || txt.includes(q);
+          el.style.display = match ? '' : 'none';
+          if (q && match) el.open = true;
+          if (!q) el.open = false;
+        });
+      });
+    }
 
     const ctxD = document.getElementById('chart-cli-drawer-hist');
     if (ctxD && typeof Chart !== 'undefined') {
@@ -690,7 +826,7 @@ async function abrirDrawerCliente(nombreCliente) {
           labels: hm.map(x => x.periodo.slice(2)),
           datasets: [
             { label: 'Venta USD', data: hm.map(x => x.venta_usd), backgroundColor: '#074F69', borderRadius: 4, yAxisID: 'y' },
-            { label: 'Margen %', type: 'line', data: hm.map(x => x.margen_pct), borderColor: '#059669', borderWidth: 2, pointRadius: 2.5, tension: 0.2, yAxisID: 'y1' }
+            ...(_cliPuedeVerMargen ? [{ label: 'Margen %', type: 'line', data: hm.map(x => x.margen_pct), borderColor: '#059669', borderWidth: 2, pointRadius: 2.5, tension: 0.2, yAxisID: 'y1' }] : [])
           ]
         },
         options: {
@@ -708,4 +844,109 @@ async function abrirDrawerCliente(nombreCliente) {
   } catch {
     body.innerHTML = '<div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">Error de conexion al consultar el cliente.</div>';
   }
+}
+
+
+let _cliInactivosData = [];
+let _cliInactivosDias = 30;
+
+function togglePanelInactivos() {
+  const body = document.getElementById('cli-inac-body');
+  const btn = document.getElementById('cli-inac-toggle');
+  if (!body) return;
+  const abrir = body.classList.contains('hidden');
+  body.classList.toggle('hidden');
+  if (btn) btn.textContent = abrir ? 'Ocultar' : 'Ver lista';
+  if (abrir && !_cliInactivosData.length) {
+    cargarClientesInactivos(_cliInactivosDias);
+  }
+}
+
+async function cargarClientesInactivos(dias) {
+  _cliInactivosDias = dias || 30;
+  const body = document.getElementById('cli-inac-body');
+  const btn = document.getElementById('cli-inac-toggle');
+  const tbody = document.getElementById('cli-inac-tbody');
+  const sub = document.getElementById('cli-inac-sub');
+  if (body && body.classList.contains('hidden')) {
+    body.classList.remove('hidden');
+    if (btn) btn.textContent = 'Ocultar';
+  }
+  document.querySelectorAll('.cli-inac-btn').forEach(b => {
+    const active = Number(b.getAttribute('data-dias')) === _cliInactivosDias;
+    b.className = 'cli-inac-btn px-2.5 py-1 rounded-md text-[11px] font-bold transition ' +
+      (active ? 'bg-[#074F69] text-white' : 'bg-slate-200 text-slate-700 hover:bg-[#074F69] hover:text-white');
+  });
+  if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="py-4 text-center text-slate-400">Cargando cartera sin atencion...</td></tr>';
+  try {
+    const diasMax = _cliInactivosDias === 30 ? 60 : (_cliInactivosDias === 60 ? 90 : 0);
+    const qsInac = new URLSearchParams({
+      dias: String(_cliInactivosDias),
+      dias_max: String(diasMax),
+      limit: '500',
+      ubi: (document.getElementById('f-ubi')?.value || '').trim(),
+      zona: (document.getElementById('f-zona')?.value || '').trim(),
+      asesor: (document.getElementById('f-asesor')?.value || '').trim(),
+    });
+    const res = await fetch('/api/clientes_inactivos?' + qsInac.toString());
+    const data = await res.json();
+    _cliInactivosData = data.items || [];
+    if (sub) {
+      const rangoTxt = _cliInactivosDias === 30 ? 'entre 30 y 59 dias' : (_cliInactivosDias === 60 ? 'entre 60 y 89 dias' : '90 o mas dias');
+      sub.textContent = `${data.total_clientes || 0} clientes sin compra (${rangoTxt}) - Acumulado 2026: $${Number(data.monto_2026_usd || 0).toLocaleString('en-US', {maximumFractionDigits:0})}`;
+    }
+    if (!tbody) return;
+    if (!_cliInactivosData.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="py-4 text-center text-slate-400">No se encontraron clientes en este rango.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = _cliInactivosData.map(x => {
+      const badge = x.dias_sin_compra >= 90 ? 'bg-rose-100 text-rose-700' : (x.dias_sin_compra >= 60 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700');
+      const contacto = [x.telefono, x.celular, x.correo].filter(Boolean).join(' / ') || '-';
+      return `
+        <tr class="hover:bg-slate-50 cursor-pointer" onclick="abrirRadiografiaCliente('${String(x.cliente || '').replace(/'/g, "\'")}')">
+          <td class="py-1.5 px-2 font-mono text-[10.5px] text-slate-600">${escHtml(x.ruc)}</td>
+          <td class="py-1.5 px-2 font-semibold text-slate-800">${escHtml(x.cliente)}</td>
+          <td class="py-1.5 px-2 text-slate-600">${escHtml(x.asesor)}</td>
+          <td class="py-1.5 px-2 text-slate-600 whitespace-nowrap">${escHtml(x.ultima_compra)}</td>
+          <td class="py-1.5 px-2 text-right"><span class="px-1.5 py-0.5 rounded font-bold text-[10px] ${badge}">${x.dias_sin_compra}d</span></td>
+          <td class="py-1.5 px-2 text-right font-bold text-slate-800 tabular-nums">$${Number(x.venta_2026_usd || 0).toLocaleString('en-US', {maximumFractionDigits:0})}</td>
+          <td class="py-1.5 px-2 text-slate-600">${escHtml(contacto)}</td>
+          <td class="py-1.5 px-2 text-slate-500 max-w-xs truncate" title="${escHtml(x.direccion)}">${escHtml(x.direccion || '-')}</td>
+        </tr>`;
+    }).join('');
+  } catch (e) {
+    if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="py-4 text-center text-rose-600">Error al consultar clientes sin atencion.</td></tr>';
+  }
+}
+
+function exportarClientesInactivosCSV() {
+  if (!_cliInactivosData.length) {
+    cargarClientesInactivos(_cliInactivosDias);
+    return;
+  }
+  const rows = [['RUC', 'Cliente', 'Ultimo_Asesor', 'Ultima_Compra', 'Dias_Sin_Compra', 'Facturas_2026', 'Venta_2026_USD', 'Telefono', 'Celular', 'Correo', 'Direccion']];
+  _cliInactivosData.forEach(x => {
+    rows.push([
+      x.ruc,
+      String(x.cliente || '').replace(/"/g, '""'),
+      x.asesor,
+      x.ultima_compra,
+      x.dias_sin_compra,
+      x.facturas_2026,
+      x.venta_2026_usd,
+      x.telefono,
+      x.celular,
+      x.correo,
+      String(x.direccion || '').replace(/"/g, '""')
+    ]);
+  });
+  const csv = '\uFEFF' + rows.map(r => r.map(v => '"' + String(v ?? '') + '"').join(',')).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `cartera_sin_atencion_${_cliInactivosDias}d.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
 }

@@ -1,0 +1,354 @@
+<!-- VISTA PRICING ML & PILOTO A/B EN TIEMPO REAL v2 -->
+<style>
+  #ml-sim-layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    align-items: start;
+  }
+  @media (min-width: 1024px) {
+    #ml-sim-layout {
+      grid-template-columns: 360px minmax(0, 1fr);
+    }
+  }
+  #ml-sim-kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+  @media (min-width: 768px) {
+    #ml-sim-kpis {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  #ml-sim-inputs-2col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+  #ml-sim-chart-box {
+    position: relative;
+    width: 100%;
+    height: 310px;
+  }
+  html.dark-mode #vista-mlpricing .ml-card-soft {
+    background-color: #0f172a !important;
+    border-color: #334155 !important;
+  }
+</style>
+<div id="vista-mlpricing" class="hidden space-y-4">
+  <!-- Cabecera ejecutiva -->
+  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <h2 class="text-base font-extrabold text-slate-900 tracking-tight">Motor Hibrido de Elasticidad, Escalas por Volumen &amp; Simulador en Vivo</h2>
+        <span id="ml-badge-version" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">v2 Dinamico por Lote + Kardex</span>
+        <span id="ml-badge-ms" class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-600">-- ms</span>
+      </div>
+      <p class="text-xs text-slate-500 mt-0.5">
+        Telemetria causal en vivo sobre <strong id="ml-lbl-periodo" class="text-slate-800">--</strong> con pisos escalonados (<code>1-3u</code>, <code>4-9u</code>, <code>10+u</code>) y detector de listas rebajadas en Spring ERP.
+      </p>
+    </div>
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="cambiarSubtabML('simulador')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90 transition">
+        Abrir Calculadora Pre-Envio
+      </button>
+      <button type="button" onclick="cargarMLPricingRealtime(true)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-dark text-white hover:bg-slate-800 transition">
+        Actualizar en Vivo
+      </button>
+    </div>
+  </div>
+
+  <!-- Tarjetas KPI superiores -->
+  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
+    <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Calidad Predictiva (OOT / Test)</p>
+      <p id="ml-kpi-auc" class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">0.7433</p>
+      <p id="ml-kpi-beta" class="text-xs text-slate-500 mt-1 tabular-nums">Brier: 0.2031 &middot; Beta: -1.02 (z=-8.02)</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Upside Base Modelo (2m)</p>
+      <p id="ml-kpi-upside" class="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">+$41,964</p>
+      <p class="text-xs text-slate-500 mt-1 tabular-nums">+4.82% disciplina descuentos (&le;$5k)</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Tratamiento vs Control (Vivo)</p>
+      <p id="ml-kpi-ab-win" class="text-2xl font-extrabold text-brand-teal mt-1 tabular-nums">--% vs --%</p>
+      <p id="ml-kpi-ab-cots" class="text-xs text-slate-500 mt-1 tabular-nums">Lineas mes: -- Trat / -- Ctrl</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Adherencia Piso Dinamico</p>
+      <p id="ml-kpi-adherencia" class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">--%</p>
+      <p id="ml-kpi-mg-trat" class="text-xs text-slate-500 mt-1 tabular-nums">Margen real capturado: $0</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-rose-700">Fuga Ajustada por Lote</p>
+      <p id="ml-kpi-fuga" class="text-2xl font-extrabold text-rose-700 mt-1 tabular-nums">$0</p>
+      <p id="ml-kpi-fuga-cnt" class="text-xs text-slate-500 mt-1 tabular-nums">0 alertas / 0 listas alteradas</p>
+    </div>
+  </div>
+
+  <!-- Comparativa directa Grupo Tratamiento vs Grupo Control -->
+  <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div>
+        <h3 class="text-xs font-bold uppercase tracking-wide text-slate-900">Telemetria del Experimento Controlado A/B (Evaluada con Escalas por Cantidad)</h3>
+        <p class="text-[11px] text-slate-500">El cumplimiento del piso ML respeta automaticamente compras por lote (<code>1-3u</code>, <code>4-9u</code>, <code>10+u</code>) y audita si la Lista Base del ERP fue rebajada.</p>
+      </div>
+    </div>
+    <div class="overflow-x-auto border border-slate-200 rounded-lg">
+      <table data-export-name="Resumen_Piloto_AB_Vivo" class="w-full text-xs text-left border-collapse">
+        <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+          <tr>
+            <th class="px-3 py-2">Grupo Experimental</th>
+            <th class="px-3 py-2">Politica Comercial</th>
+            <th class="px-3 py-2 text-right">SKUs</th>
+            <th class="px-3 py-2 text-right">Activos Mes</th>
+            <th class="px-3 py-2 text-right">Lineas Vivo</th>
+            <th class="px-3 py-2 text-right">Ganadas Vivo</th>
+            <th class="px-3 py-2 text-right">WinRate Vivo %</th>
+            <th class="px-3 py-2 text-right">Cumple Piso Lote %</th>
+            <th class="px-3 py-2 text-right">Listas ERP Rebajadas</th>
+            <th class="px-3 py-2 text-right">Margen Ganado Vivo</th>
+          </tr>
+        </thead>
+        <tbody id="ml-tbody-ab-resumen" class="divide-y divide-slate-100 tabular-nums"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Sub-navegacion de 5 paneles -->
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="px-4 pt-3 pb-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button type="button" id="ml-subtab-fugas" onclick="cambiarSubtabML('fugas')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-dark text-white">
+          Radar Fugas por Lote (<span id="ml-cnt-fugas">0</span>)
+        </button>
+        <button type="button" id="ml-subtab-simulador" onclick="cambiarSubtabML('simulador')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">
+          Calculadora Pre-Envio (Simulador Vivo)
+        </button>
+        <button type="button" id="ml-subtab-listas" onclick="cambiarSubtabML('listas')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">
+          Auditoria Lista ERP Alterada (<span id="ml-cnt-listas">0</span>)
+        </button>
+        <button type="button" id="ml-subtab-skus" onclick="cambiarSubtabML('skus')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">
+          72 SKUs y Escalas (1-3 / 4-9 / 10+)
+        </button>
+        <button type="button" id="ml-subtab-lineas" onclick="cambiarSubtabML('lineas')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">
+          Elasticidad por Linea (15)
+        </button>
+      </div>
+
+      <div id="ml-filtros-skus" class="hidden flex items-center gap-2">
+        <select id="ml-sel-grupo" onchange="renderTablaSKUsML()" class="border border-slate-300 rounded-lg px-2.5 py-1 text-xs bg-white text-slate-700">
+          <option value="">Ambos Grupos (72)</option>
+          <option value="TRATAMIENTO">Solo TRATAMIENTO (36)</option>
+          <option value="CONTROL">Solo CONTROL (36)</option>
+        </select>
+        <input id="ml-inp-buscar" oninput="renderTablaSKUsML()" type="text" placeholder="Buscar SKU, descripcion o linea..." class="border border-slate-300 rounded-lg px-2.5 py-1 text-xs w-56 bg-white text-slate-800" />
+      </div>
+    </div>
+
+    <!-- PANEL 1: Radar de Fugas con Piso Dinamico + Flag de Lista Alterada + Boton Simular -->
+    <div id="ml-pane-fugas" class="p-4">
+      <p class="text-xs text-slate-500 mb-2.5">
+        Cada linea se audita contra el <strong>Piso Dinamico ML de su tramo de volumen</strong> (<code>1-3u</code>, <code>4-9u</code> o <code>10+u</code>). Si el <strong>Precio Base del ERP</strong> fue rebajado frente a la Lista Historica, se marca <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">LISTA REBAJADA</span>. Haz clic en <strong>Simular</strong> para cargar ese caso exacto en la calculadora.
+      </p>
+      <div class="overflow-x-auto border border-slate-200 rounded-lg max-h-[480px]">
+        <table data-export-name="Radar_Fugas_Dinamico_ML" class="w-full text-xs text-left border-collapse">
+          <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200 sticky top-0 z-10">
+            <tr>
+              <th class="px-2 py-2">Cotizacion</th>
+              <th class="px-2 py-2">Fecha</th>
+              <th class="px-2 py-2">Asesor</th>
+              <th class="px-2 py-2">Cliente</th>
+              <th class="px-2 py-2">SKU</th>
+              <th class="px-2 py-2 text-right">Cant / Tramo</th>
+              <th class="px-2 py-2 text-right">Lista Ref vs ERP</th>
+              <th class="px-2 py-2 text-right">Piso Lote ML</th>
+              <th class="px-2 py-2 text-right">P. Cotizado</th>
+              <th class="px-2 py-2 text-right">Fuga Neta Lote</th>
+              <th class="px-2 py-2">Estatus</th>
+              <th class="px-2 py-2 text-center">Accion</th>
+            </tr>
+          </thead>
+          <tbody id="ml-tbody-fugas" class="divide-y divide-slate-100 tabular-nums"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- PANEL 2: Calculadora / Simulador Pre-Envio en Tiempo Real -->
+    <div id="ml-pane-simulador" class="hidden p-4">
+      <div id="ml-sim-layout">
+        <!-- Columna Izquierda (360px fijos en desktop): Parametros -->
+        <div class="ml-card-soft bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-3">
+          <div>
+            <h4 class="text-xs font-extrabold uppercase tracking-wide text-slate-900">Parametros de Cotizacion</h4>
+            <p class="text-[11px] text-slate-500 mt-0.5">Evalua elasticidad de linea, escala por lote y perfil real del cliente antes de enviar precio.</p>
+          </div>
+
+          <div class="relative">
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">1. Codigo o Descripcion del Repuesto (SKU)</label>
+            <input id="sim-inp-sku" type="text" autocomplete="off" value="DZ9X259190121" oninput="buscarAutocompleteSKU(this.value)" placeholder="Ej: DZ9X259190121 o RLTB75W80..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900" />
+            <div id="sim-dd-sku" class="hidden absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-52 overflow-y-auto z-30 text-xs"></div>
+          </div>
+
+          <div class="relative">
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">2. Cliente (RUC o Razon Social - Opcional)</label>
+            <input id="sim-inp-cli" type="text" autocomplete="off" oninput="buscarAutocompleteCliente(this.value)" placeholder="Buscar flota o cliente (vacio = Mostrador)..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white text-slate-900" />
+            <input id="sim-hid-ruc" type="hidden" value="" />
+            <input id="sim-hid-clinom" type="hidden" value="" />
+            <div id="sim-dd-cli" class="hidden absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-52 overflow-y-auto z-30 text-xs"></div>
+          </div>
+
+          <div id="ml-sim-inputs-2col">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">3. Cantidad (Und)</label>
+              <input id="sim-inp-qty" type="number" min="1" step="1" value="20" onchange="ejecutarSimulacionML()" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold bg-white text-slate-900 tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">4. Precio Propuesto USD</label>
+              <input id="sim-inp-precio" type="number" min="0" step="0.01" value="57.47" onchange="ejecutarSimulacionML()" placeholder="Opcional..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold bg-white text-slate-900 tabular-nums" />
+            </div>
+          </div>
+
+          <div class="pt-1 flex items-center gap-2">
+            <button type="button" onclick="ejecutarSimulacionML()" class="flex-1 px-3 py-2 rounded-lg text-xs font-extrabold bg-brand-teal text-white hover:opacity-90 transition">
+              Calcular Curva y Optimo ML
+            </button>
+            <button type="button" onclick="limpiarClienteSimulador()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-600 hover:bg-slate-100">
+              Limpiar Cli
+            </button>
+          </div>
+
+          <!-- Semaforo de decision -->
+          <div id="sim-box-decision" class="rounded-lg border p-3 text-xs bg-white border-slate-200">
+            <p class="font-bold text-slate-700">Listo para simular</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">Presiona "Calcular Curva y Optimo ML" para evaluar el lote.</p>
+          </div>
+        </div>
+
+        <!-- Columna Derecha (100% fluido): 4 KPIs horizontales + Grafico ancho completo -->
+        <div class="space-y-3 min-w-0">
+          <div id="ml-sim-kpis">
+            <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Lista Ref / Costo Kardex</p>
+              <p id="sim-res-lista" class="text-lg font-extrabold text-slate-900 mt-1 tabular-nums">-- / --</p>
+              <p id="sim-res-sku-desc" class="text-[11px] text-slate-500 truncate mt-1">--</p>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Piso ML para este Lote</p>
+              <p id="sim-res-piso" class="text-lg font-extrabold text-amber-700 mt-1 tabular-nums">--</p>
+              <p id="sim-res-tramo" class="text-[11px] text-slate-500 truncate mt-1">--</p>
+            </div>
+            <div class="bg-emerald-50 rounded-xl border border-emerald-200 p-3.5 shadow-sm">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-800">Precio Optimo ML (Max Util)</p>
+              <p id="sim-res-opt" class="text-xl font-extrabold text-emerald-700 mt-1 tabular-nums">--</p>
+              <p id="sim-res-opt-sub" class="text-[11px] text-emerald-800 mt-1 tabular-nums">Win: --% &middot; Util esp: --</p>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tu Precio Propuesto</p>
+              <p id="sim-res-prop" class="text-xl font-extrabold text-rose-700 mt-1 tabular-nums">--</p>
+              <p id="sim-res-prop-sub" class="text-[11px] text-slate-500 mt-1 tabular-nums">Brecha lote: --</p>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div>
+                <h4 class="text-xs font-extrabold uppercase tracking-wide text-slate-900">Curva de Utilidad Bruta Esperada USD vs Probabilidad de Cierre (%)</h4>
+                <p id="sim-res-escenarios" class="text-[11px] text-slate-500 mt-0.5 tabular-nums">--</p>
+              </div>
+              <span id="sim-res-cli-badge" class="px-2.5 py-1 rounded-full bg-slate-100 text-[11px] font-bold text-slate-700">--</span>
+            </div>
+            <div id="ml-sim-chart-box">
+              <canvas id="chart-ml-simulador"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PANEL 3: Auditoria de Tarifario / Listas Alteradas en Spring ERP -->
+    <div id="ml-pane-listas" class="hidden p-4">
+      <p class="text-xs text-slate-500 mb-2.5">
+        SKUs cotizados en el periodo cuyo <strong>Precio Base USD en Spring ERP</strong> cayo mas de <strong>8%</strong> frente a la Lista de Referencia Historica 2026 (lo que oculta descuentos reales en reportes convencionales, como en <code>DZ9X259190121</code>).
+      </p>
+      <div class="overflow-x-auto border border-slate-200 rounded-lg max-h-[480px]">
+        <table data-export-name="Auditoria_Listas_Rebajadas_ERP" class="w-full text-xs text-left border-collapse">
+          <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200 sticky top-0 z-10">
+            <tr>
+              <th class="px-3 py-2">SKU</th>
+              <th class="px-3 py-2">Descripcion</th>
+              <th class="px-3 py-2">Linea</th>
+              <th class="px-3 py-2">Grupo Piloto</th>
+              <th class="px-3 py-2 text-right">Lineas Mes</th>
+              <th class="px-3 py-2 text-right">Lista Historica Ref</th>
+              <th class="px-3 py-2 text-right">Lista Min Detectada ERP</th>
+              <th class="px-3 py-2 text-right">Erosion Lista %</th>
+              <th class="px-3 py-2 text-right">P. Cotizado Prom</th>
+              <th class="px-3 py-2 text-right">Costo Kardex</th>
+              <th class="px-3 py-2 text-center">Simular</th>
+            </tr>
+          </thead>
+          <tbody id="ml-tbody-listas" class="divide-y divide-slate-100 tabular-nums"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- PANEL 4: 72 SKUs del Piloto con los 3 Tramos de Cantidad -->
+    <div id="ml-pane-skus" class="hidden p-4">
+      <div class="overflow-x-auto border border-slate-200 rounded-lg max-h-[500px]">
+        <table data-export-name="Piloto_AB_72_SKUs_Escalas" class="w-full text-xs text-left border-collapse">
+          <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200 sticky top-0 z-10">
+            <tr>
+              <th class="px-2 py-2">Grupo A/B</th>
+              <th class="px-2 py-2">SKU</th>
+              <th class="px-2 py-2">Descripcion</th>
+              <th class="px-2 py-2">Linea</th>
+              <th class="px-2 py-2 text-right">Lista Ref</th>
+              <th class="px-2 py-2 text-right">Costo Kardex</th>
+              <th class="px-2 py-2 text-right bg-emerald-50/70">Piso 1-3u</th>
+              <th class="px-2 py-2 text-right bg-sky-50/70">Piso 4-9u</th>
+              <th class="px-2 py-2 text-right bg-indigo-50/70">Piso 10+u</th>
+              <th class="px-2 py-2 text-right">Cots Vivo</th>
+              <th class="px-2 py-2 text-right">P. Cot Vivo</th>
+              <th class="px-2 py-2 text-right">Win Vivo %</th>
+              <th class="px-2 py-2 text-right">Adherencia %</th>
+              <th class="px-2 py-2 text-right">Mg Vivo USD</th>
+            </tr>
+          </thead>
+          <tbody id="ml-tbody-skus" class="divide-y divide-slate-100 tabular-nums"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- PANEL 5: Curvas de Elasticidad por Linea -->
+    <div id="ml-pane-lineas" class="hidden p-4">
+      <div class="overflow-x-auto border border-slate-200 rounded-lg">
+        <table data-export-name="Elasticidad_Lineas_ML" class="w-full text-xs text-left border-collapse">
+          <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+            <tr>
+              <th class="px-3 py-2">Linea de Producto</th>
+              <th class="px-3 py-2 text-right">Muestra OOT</th>
+              <th class="px-3 py-2 text-right">WinRate Base %</th>
+              <th class="px-3 py-2 text-right">Margen Base %</th>
+              <th class="px-3 py-2 text-right">Beta Log(P/Lista)</th>
+              <th class="px-3 py-2 text-right">Error Est. (SE)</th>
+              <th class="px-3 py-2 text-right">Estadistico z</th>
+              <th class="px-3 py-2 text-right">Elasticidad</th>
+              <th class="px-3 py-2 text-right">Indice Lerner</th>
+              <th class="px-3 py-2">Guardrail / Estado</th>
+              <th class="px-3 py-2 text-right">Delta P Sug. %</th>
+              <th class="px-3 py-2 text-right">Upside 2m USD</th>
+            </tr>
+          </thead>
+          <tbody id="ml-tbody-lineas" class="divide-y divide-slate-100 tabular-nums"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,76 @@
+<header id="topbar" class="border-b border-slate-200/90 shadow-sm sticky top-0 z-30">
+        <div class="w-full px-4 lg:px-6 py-2.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <button onclick="toggleMobileSidebar(true)" class="lg:hidden p-1.5 rounded-lg bg-brand-dark text-white" title="Abrir menu">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+              </button>
+              <div class="min-w-0">
+                <h1 id="page-title" class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 truncate">Tablero General - Embudo Comercial</h1>
+                <p id="sync-info" class="text-[11px] text-slate-500 truncate">Cargando...</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button id="btn-cmd-palette" type="button" onclick="window.abrirPaletaComandos && window.abrirPaletaComandos()" title="Ir rapido a cualquier modulo o accion (Ctrl + K)" class="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100/80 hover:bg-slate-200/70 text-slate-600 border border-slate-200/80 transition">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"/></svg>
+                <span>Buscar</span>
+                <kbd class="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-white border border-slate-200 rounded text-slate-400">Ctrl+K</kbd>
+              </button>
+              <button id="btn-density-toggle" type="button" onclick="window.toggleDensidadTablas && window.toggleDensidadTablas()" title="Alternar densidad de tablas (Comoda / Compacta)" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-slate-50 text-slate-600 border border-slate-200/90 transition">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+                <span id="lbl-density-mode">Comoda</span>
+              </button>
+              <div class="relative">
+                <button id="btn-alertas-proactivas" type="button" onclick="window.toggleCentroAlertas && window.toggleCentroAlertas()" title="Centro de Alertas Proactivas (Cotizaciones por vencer, pedidos pendientes y margen)" class="relative inline-flex items-center justify-center p-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-600 border border-slate-200/90 transition">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+                  <span id="badge-alertas-proactivas" class="hidden absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow">0</span>
+                </button>
+                <div id="popover-alertas-proactivas" class="hidden absolute right-0 mt-2 w-[380px] max-w-[92vw] bg-white border border-slate-200 rounded-xl shadow-2xl z-50 overflow-hidden">
+                  <div class="px-3.5 py-2.5 bg-brand-dark text-white flex items-center justify-between gap-2">
+                    <div>
+                      <p class="text-xs font-bold">Centro de Alertas Proactivas</p>
+                      <p id="alertas-pro-sub" class="text-[10px] text-slate-300">Motor DuckDB · Filtrado por tu rol</p>
+                    </div>
+                    <button type="button" onclick="window.cargarAlertasProactivas && window.cargarAlertasProactivas(true)" class="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[10px] font-semibold">Actualizar</button>
+                  </div>
+                  <div class="flex items-center gap-1 p-2 border-b border-slate-100 bg-slate-50 text-[11px] font-semibold">
+                    <button type="button" data-al-tab="todas" onclick="window.filtrarTabAlertasPro('todas')" class="al-pro-tab px-2.5 py-1 rounded-md bg-brand-dark text-white">Todas</button>
+                    <button type="button" data-al-tab="cot_por_vencer" onclick="window.filtrarTabAlertasPro('cot_por_vencer')" class="al-pro-tab px-2.5 py-1 rounded-md text-slate-600 hover:bg-slate-200">Por Vencer</button>
+                    <button type="button" data-al-tab="pedidos_pendientes" onclick="window.filtrarTabAlertasPro('pedidos_pendientes')" class="al-pro-tab px-2.5 py-1 rounded-md text-slate-600 hover:bg-slate-200">Pendientes</button>
+                    <button type="button" data-al-tab="margen_bajo" onclick="window.filtrarTabAlertasPro('margen_bajo')" class="al-pro-tab px-2.5 py-1 rounded-md text-slate-600 hover:bg-slate-200">Margen</button>
+                  </div>
+                  <div id="lista-alertas-proactivas" class="max-h-[360px] overflow-y-auto thin-scroll divide-y divide-slate-100">
+                    <p class="p-4 text-center text-xs text-slate-400">Cargando alertas...</p>
+                  </div>
+                </div>
+              </div>
+              <span id="badge-filtro-activo" style="display:none !important;" class="hidden text-[11px] text-sky-900 bg-sky-50 border border-sky-200 px-2.5 py-1 rounded font-semibold"></span>
+              <button id="btn-toggle-reglas" onclick="toggleReglasNegocio()" title="Alterna entre vista gerencial (con exclusiones) y vista contable bruta ERP" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100">
+                Reglas Negocio: ON
+              </button>
+              <button id="btn-limpiar-filtros" onclick="limpiarFiltros()" class="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+                <span>Limpiar</span>
+                <span id="badge-cnt-filtros" class="hidden px-1.5 py-0.2 rounded-full bg-brand-teal text-white text-[10px] font-bold">0</span>
+              </button>
+              <button id="btn-sync" onclick="ejecutarSync()" class="bg-brand-teal hover:bg-brand-teal text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg shadow-sm transition">Sincronizar Spring</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-100">
+            <select id="f-periodo" title="Periodo / Historico" class="bg-brand-dark text-white border border-slate-900 text-xs font-semibold rounded-lg px-2.5 py-1.5 shadow-sm"></select>
+            <select id="f-dia" title="Dia o Mes" class="bg-white border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 text-slate-800 font-medium"><option value="">Todo el periodo</option></select>
+            <select id="f-ubi" title="Ubicacion" class="bg-white border border-slate-300 text-xs rounded-lg px-2 py-1.5 text-slate-800"><option value="">Todas las Ubi</option></select>
+            <select id="f-zona" title="Zona" class="bg-white border border-slate-300 text-xs rounded-lg px-2 py-1.5 text-slate-800"><option value="">Todas las Zonas</option></select>
+            <select id="f-estado-ase" title="Estado" class="bg-white border border-slate-300 text-xs rounded-lg px-2 py-1.5 text-slate-800">
+              <option value="">Activos e Inactivos</option>
+              <option value="ACTIVO">Solo Activos</option>
+              <option value="INACTIVO">Solo Inactivos</option>
+            </select>
+            <select id="f-asesor" title="Asesor" class="bg-white border border-slate-300 text-xs rounded-lg px-2 py-1.5 text-slate-800 max-w-[190px]"><option value="">Todos los Asesores</option></select>
+            <select id="f-usuario" title="Cotizador" class="bg-white border border-slate-200 text-xs rounded-lg px-2 py-1.5 text-slate-800 max-w-[200px]"><option value="">Todos los Cotizadores</option></select>
+            <select id="f-linea" title="Linea" class="bg-white border border-slate-200 text-xs rounded-lg px-2 py-1.5 text-slate-800 max-w-[175px]"><option value="">Todas las Lineas</option></select>
+          </div>
+          <div id="tc-active-filter-chips" style="display:none !important;" class="hidden"></div>
+        </div>
+      </header>

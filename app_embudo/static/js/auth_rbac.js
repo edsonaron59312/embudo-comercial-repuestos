@@ -9,18 +9,23 @@
     catch { return null; }
   }
 
-  // Adjuntar Bearer token automaticamente a todas las llamadas /api/
+  // Adjuntar Bearer token y cookies HttpOnly automaticamente a las llamadas /api/
   const _origFetch = window.fetch;
   window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
     const tok = getToken();
-    if (tok && url.includes('/api/')) {
+    if (url.includes('/api/')) {
       init = init ? Object.assign({}, init) : {};
-      const hdrs = new Headers(init.headers || {});
-      if (!hdrs.has('Authorization')) {
-        hdrs.set('Authorization', 'Bearer ' + tok);
+      if (!init.credentials) {
+        init.credentials = 'same-origin';
       }
-      init.headers = hdrs;
+      if (tok) {
+        const hdrs = new Headers(init.headers || {});
+        if (!hdrs.has('Authorization')) {
+          hdrs.set('Authorization', 'Bearer ' + tok);
+        }
+        init.headers = hdrs;
+      }
     }
     return _origFetch.call(this, input, init);
   };
@@ -28,7 +33,9 @@
   function cerrarSesion() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
-    location.reload();
+    _origFetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
+      .catch(() => {})
+      .finally(() => location.reload());
   }
   window.cerrarSesionPortal = cerrarSesion;
 
@@ -440,7 +447,6 @@
     const mapNav = {
       'nav-general': 'general',
       'nav-velocimetros': 'velocimetros',
-      'nav-rentabilidad': 'rentabilidad',
       'nav-clientes': 'clientes',
       'nav-control15d': 'control15d',
       'nav-historico': 'historico',
@@ -457,15 +463,112 @@
       }
     });
 
-    // 2. Bloquear filtro de Ubi si es JEFE_ZONA
+    const btnML = document.getElementById('nav-mlpricing');
+    if (btnML) {
+      const rolesML = ['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS', 'JEFE_COMERCIAL', 'JEFE_ZONA'];
+      btnML.style.display = rolesML.includes(String(user.rol || '').toUpperCase()) ? '' : 'none';
+    }
+
+    // 2. Bloquear filtro de Ubi si es JEFE_ZONA (global: API + UI en todas las vistas)
     if (user.rol === 'JEFE_ZONA' && user.ubi_scope && user.ubi_scope !== 'TODAS') {
-      const selUbi = document.getElementById('f-ubi');
-      if (selUbi) {
-        selUbi.value = user.ubi_scope;
-        selUbi.disabled = true;
+      const scopeUbi = String(user.ubi_scope).trim().toUpperCase();
+
+      // 2a. Forzar parametro ?ubi=<scopeUbi> en toda peticion /api/ (Tablero General, Pareto, Control 15d, Velocimetros, Calendario, etc.)
+      if (!window.__rbacUbiFetchPatched) {
+        const origFetch = window.fetch.bind(window);
+        window.fetch = function(input, init) {
+          try {
+            const rawUrl = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+            if (rawUrl && rawUrl.includes('/api/') && !rawUrl.includes('/api/auth')) {
+              const u = new URL(rawUrl, window.location.origin);
+              u.searchParams.set('ubi', scopeUbi);
+              const finalUrl = u.pathname + u.search + u.hash;
+              if (typeof input === 'string') {
+                input = finalUrl;
+              } else if (input instanceof Request) {
+                input = new Request(finalUrl, input);
+              }
+            }
+          } catch (e) {}
+          return origFetch(input, init);
+        };
+        window.__rbacUbiFetchPatched = true;
       }
-      if (typeof cambiarVelUbi === 'function') cambiarVelUbi(user.ubi_scope);
-      if (typeof cambiarRentUbi === 'function') cambiarRentUbi(user.ubi_scope);
+
+      // 2b. Bloquear selector #f-ubi y mantenerlo fijo tras cargas asincronas o boton Limpiar
+      const fijarSelectUbi = () => {
+        const selUbi = document.getElementById('f-ubi');
+        if (!selUbi) return;
+        const existe = Array.from(selUbi.options).some(o => String(o.value).toUpperCase() === scopeUbi);
+        if (!existe) {
+          const opt = document.createElement('option');
+          opt.value = scopeUbi;
+          opt.textContent = scopeUbi;
+          selUbi.appendChild(opt);
+        }
+        selUbi.value = scopeUbi;
+        selUbi.disabled = true;
+      };
+      fijarSelectUbi();
+      const selUbiEl = document.getElementById('f-ubi');
+      if (selUbiEl && !selUbiEl.__rbacObserved) {
+        new MutationObserver(() => fijarSelectUbi()).observe(selUbiEl, { childList: true });
+        selUbiEl.__rbacObserved = true;
+      }
+
+      // 2b-bis. Ocultar chip "Ubi: <scopeUbi> x" y proteger botones Limpiar / Quitar todos
+      if (!window.__rbacChipLockInstalled) {
+        const ocultarChipUbi = () => {
+          document.querySelectorAll('button, span, div').forEach(el => {
+            if (el.children.length <= 2) {
+              const txt = (el.textContent || '').trim();
+              if (/^Ubi\s*:/i.test(txt)) {
+                el.style.display = 'none';
+              }
+            }
+          });
+        };
+
+        ocultarChipUbi();
+        new MutationObserver(() => {
+          fijarSelectUbi();
+          ocultarChipUbi();
+        }).observe(document.body, { childList: true, subtree: true });
+
+        document.addEventListener('click', (ev) => {
+          const target = ev.target && ev.target.closest ? ev.target.closest('button, a, span') : null;
+          if (!target) return;
+          const txt = (target.textContent || '').trim().toLowerCase();
+          if (txt.includes('limpiar') || txt.includes('quitar todos') || txt.startsWith('ubi:')) {
+            setTimeout(() => {
+              fijarSelectUbi();
+              ocultarChipUbi();
+              if (typeof cargarDashboard === 'function') cargarDashboard();
+            }, 30);
+          }
+        }, true);
+
+        window.__rbacChipLockInstalled = true;
+      }
+
+      // 2c. Ocultar botones de otras zonas en Rentabilidad y Velocimetros
+      ['TODAS', 'CENTRO', 'NORTE', 'SUR'].forEach(z => {
+        if (z !== scopeUbi) {
+          ['btn-rent-' + z, 'btn-vel-' + z].forEach(id => {
+            const btn = document.getElementById(id);
+            if (btn) btn.style.display = 'none';
+          });
+        }
+      });
+
+      if (typeof cambiarVelUbi === 'function') cambiarVelUbi(scopeUbi);
+      if (typeof cambiarRentUbi === 'function') cambiarRentUbi(scopeUbi);
+      if (typeof cargarDashboard === 'function') {
+        setTimeout(() => {
+          fijarSelectUbi();
+          cargarDashboard();
+        }, 120);
+      }
     }
 
     // 3. Bloquear filtro de Asesor si es ASESOR
@@ -482,11 +585,20 @@
     if (aside && !document.getElementById('tc-user-badge')) {
       const box = document.createElement('div');
       box.id = 'tc-user-badge';
-      box.className = 'mx-3 mb-3 p-2.5 rounded-lg bg-slate-800/80 border border-slate-700 text-xs';
+      const scopeTxt = user.ubi_scope && user.ubi_scope !== 'TODAS' ? ' - ' + user.ubi_scope : '';
+      box.className = 'mx-3 mb-3 p-2.5 rounded-lg bg-slate-800/80 border border-slate-700 text-xs transition-all';
+      box.title = `${user.nombre} (${user.rol}${scopeTxt})`;
       box.innerHTML = `
-        <p class="font-bold text-white truncate">${escHtml(user.nombre)}</p>
-        <p class="text-[10px] text-sky-300 font-semibold uppercase tracking-wide mt-0.5">${escHtml(user.rol)}${user.ubi_scope && user.ubi_scope !== 'TODAS' ? ' &middot; ' + escHtml(user.ubi_scope) : ''}</p>
-        <button type="button" onclick="cerrarSesionPortal()" class="mt-2 w-full py-1 rounded bg-slate-700 hover:bg-rose-700 text-white text-[11px] font-semibold transition">Cerrar sesion</button>
+        <div class="sb-label">
+          <p class="font-bold text-white truncate">${escHtml(user.nombre)}</p>
+          <p class="text-[10px] text-sky-300 font-semibold uppercase tracking-wide mt-0.5 truncate">${escHtml(user.rol)}${user.ubi_scope && user.ubi_scope !== 'TODAS' ? ' &middot; ' + escHtml(user.ubi_scope) : ''}</p>
+        </div>
+        <button type="button" onclick="cerrarSesionPortal()" title="Cerrar sesion (${escHtml(user.nombre)})" class="tc-logout-btn mt-2 w-full py-1.5 px-2 rounded bg-slate-700 hover:bg-rose-700 text-white text-[11px] font-semibold transition flex items-center justify-center gap-1.5">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"/>
+          </svg>
+          <span class="sb-label">Cerrar sesion</span>
+        </button>
       `;
       aside.appendChild(box);
     }

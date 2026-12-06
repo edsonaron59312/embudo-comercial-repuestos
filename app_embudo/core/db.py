@@ -1,21 +1,44 @@
 import os
 import sqlite3
 from datetime import datetime
-from app_embudo.config import DB_CACHE, DB_CONFIG
+from app_embudo.core.settings import settings
 
 
 def get_cache_conn():
-    if not os.path.exists(DB_CACHE):
+    db_path = settings.db_cache
+    if not os.path.exists(db_path):
         raise FileNotFoundError(
-            f"No existe {DB_CACHE}. Ejecuta primero: python sync_incremental_embudo.py --full"
+            f"No existe {db_path}. Ejecuta primero: python sync_incremental_embudo.py --full"
         )
-    return sqlite3.connect(DB_CACHE, timeout=15)
+    conn = sqlite3.connect(db_path, timeout=15)
+    conn.execute("PRAGMA busy_timeout=10000;")
+    return conn
 
 
 def get_config_conn():
-    conn = sqlite3.connect(DB_CONFIG, timeout=15)
+    db_path = settings.db_config
+    conn = sqlite3.connect(db_path, timeout=15)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=10000;")
     return conn
+
+
+def atomic_sqlite_backup(src_path: str, dst_path: str) -> bool:
+    """Realiza un respaldo consistente en caliente usando la API nativa de SQLite (seguro con WAL)."""
+    if not os.path.exists(src_path):
+        return False
+    os.makedirs(os.path.dirname(os.path.abspath(dst_path)), exist_ok=True)
+    tmp_dst = f"{dst_path}.tmp"
+    src_conn = sqlite3.connect(src_path, timeout=30)
+    dst_conn = sqlite3.connect(tmp_dst, timeout=30)
+    try:
+        with dst_conn:
+            src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+    os.replace(tmp_dst, dst_path)
+    return True
 
 
 def init_config_db():

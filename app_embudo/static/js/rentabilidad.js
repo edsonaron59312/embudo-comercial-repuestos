@@ -31,8 +31,8 @@ function cambiarRentUbi(ubi) {
     const btn = document.getElementById('btn-rent-' + u);
     if (!btn) return;
     btn.className = (ubi === u)
-      ? 'px-3.5 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white shadow-sm'
-      : 'px-3.5 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200';
+      ? 'px-2.5 py-1 text-[11px] font-semibold rounded-md bg-brand-dark text-white shadow-sm'
+      : 'px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200';
   });
   renderRentabilidad();
 }
@@ -306,10 +306,16 @@ function renderRentabilidad() {
       copia.Oficial_Cuota_USD = 0;
     }
     if (!esHist && cod === '999') {
+      const _hayDiaR = Boolean((document.getElementById('f-dia') || {}).value);
+      const _fTotR = (lastData && lastData.meta_factor_tot !== undefined) ? Number(lastData.meta_factor_tot) : 1;
+      const _cuotaN = Number((25000 * (_hayDiaR ? _fTotR : 1)).toFixed(2));
       copia.Asesor = 'Asesor Nuevo';
       copia.Ubi = 'NORTE';
       copia.Zona = copia.Zona || 'Trujillo';
-      if (!Number(copia.Meta_Mes_USD || 0)) copia.Meta_Mes_USD = 25000;
+      if (!Number(copia.Meta_Mes_USD || 0)) {
+        copia.Meta_Mes_USD = _cuotaN;
+        if (_hayDiaR && _cuotaN === 0) copia.Oficial_Cuota_USD = 0;
+      }
     }
     lista.push(copia);
   });
@@ -322,13 +328,16 @@ function renderRentabilidad() {
     return c === '999';
   });
   if (aplicaNorte && !yaTieneNuevo) {
+    const _hayDiaN = Boolean((document.getElementById('f-dia') || {}).value);
+    const _fTotN = (lastData && lastData.meta_factor_tot !== undefined) ? Number(lastData.meta_factor_tot) : 1;
+    const _cuotaNuevoN = Number((25000 * (_hayDiaN ? _fTotN : 1)).toFixed(2));
     lista.push({
       Cod_Asesor_Norm: '999',
       Asesor: 'Asesor Nuevo',
       Zona: 'Trujillo',
       Ubi: 'NORTE',
       Estado_Asesor: 'ACTIVO',
-      Meta_Mes_USD: 25000,
+      Meta_Mes_USD: _cuotaNuevoN,
       Neto_Post_NC_USD: 0,
       Costo_Total_USD: 0,
       Margen_USD: 0,
@@ -491,7 +500,7 @@ function renderRentabilidad() {
   }).join('');
 
   cont.innerHTML = `
-    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+    <div style="display:none !important;" class="grid grid-cols-1 xl:grid-cols-2 gap-4">
       <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
         <div class="flex items-center justify-between mb-3">
           <div>

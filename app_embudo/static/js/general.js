@@ -617,31 +617,236 @@ function renderTablaResumenPersona() {
   if (!lastData) return;
   const thead = document.getElementById('thead-resumen-persona'), tbody = document.getElementById('tbl-resumen-persona');
   const asesorSel = document.getElementById('f-asesor').value, usuarioSel = document.getElementById('f-usuario').value;
+
   if (dimResumen === 'asesor') {
-    thead.innerHTML = `<tr><th class="px-2.5 py-2">Cod</th><th class="px-2.5 py-2">Asesor Comercial</th><th class="px-2.5 py-2">Zona / Ubi</th><th class="px-2.5 py-2 text-center">Estado</th><th class="px-2.5 py-2 text-right">Cotizaciones</th><th class="px-2.5 py-2 text-right">Monto Cotizado</th><th class="px-2.5 py-2 text-right">Conv Cot USD</th><th class="px-2.5 py-2 text-right">Pedidos</th><th class="px-2.5 py-2 text-right">Ped. Pend.</th><th class="px-2.5 py-2 text-right">Facturado Neto</th><th class="px-2.5 py-2 text-right">Meta</th><th class="px-2.5 py-2 text-right">% Avance</th></tr>`;
-    tbody.innerHTML = lastData.resumen_asesores.map(r => `<tr data-val="${escHtml(r.Asesor)}" onclick="seleccionarAsesor(this.dataset.val)" class="cursor-pointer hover:bg-sky-50 ${asesorSel === r.Asesor ? 'bg-sky-100 font-semibold' : ''}">
-      <td class="px-2.5 py-2 font-mono text-slate-500">${escHtml(r.Cod_Asesor_Norm || '')}</td>
-      <td class="px-2.5 py-2 font-medium text-brand-teal whitespace-nowrap">${escHtml(r.Asesor)}</td>
-      <td class="px-2.5 py-2 text-slate-600 whitespace-nowrap">${escHtml(r.Zona || '')} <span class="text-[10px] text-slate-400">(${escHtml(r.Ubi || '')})</span></td>
-      <td class="px-2.5 py-2 text-center">${badgeEstatus(r.Estado_Asesor)}</td>
-      <td class="px-2.5 py-2 text-right">${fmtInt(r.Cotizaciones)}</td>
-      <td class="px-2.5 py-2 text-right whitespace-nowrap">${fmtUSD0(r.Monto_Cotizado_USD)}</td>
-      <td class="px-2.5 py-2 text-right font-semibold">${r.Conv_Cot_USD_Pct}%</td>
-      <td class="px-2.5 py-2 text-right font-semibold">${fmtInt(r.Pedidos)}</td>
-      <td class="px-2.5 py-2 text-right text-amber-700 font-semibold">${fmtInt(r.Ped_Pendientes)}</td>
-      <td class="px-2.5 py-2 text-right text-emerald-700 font-semibold whitespace-nowrap">${fmtUSD0(r.Neto_Post_NC_USD)}</td><td class="px-2.5 py-2 text-right text-slate-600 whitespace-nowrap">${r.Meta_Mes_USD > 0 ? fmtUSD0(r.Meta_Mes_USD) : "-"}</td><td class="px-2.5 py-2 text-right font-bold ${(r.Dif_Esperada_USD || 0) >= 0 ? "text-emerald-700" : "text-rose-700"}">${r.Meta_Mes_USD > 0 ? (r.Avance_Meta_Pct || 0).toFixed(1) + "%" : "-"}</td></tr>`).join('') || '<tr><td colspan="12" class="p-4 text-center text-slate-500">Sin datos.</td></tr>';
+    const rawRows = Array.isArray(lastData.resumen_asesores) ? lastData.resumen_asesores : [];
+    const rows = rawRows.filter(r => String(r.Estado_Asesor || '').trim().toUpperCase() !== 'INACTIVO');
+    const usaOficial = rows.some(r => Math.abs(Number(r.Oficial_Venta_Neta_USD || 0)) > 0.01);
+
+    thead.innerHTML = `
+      <tr class="text-[11px] uppercase tracking-wide">
+        <th class="px-2.5 py-2.5">Cod</th>
+        <th class="px-2.5 py-2.5">Asesor Comercial</th>
+        <th class="px-2.5 py-2.5">Sede</th>
+        <th class="px-2.5 py-2.5 text-right">Cotiz.</th>
+        <th class="px-2.5 py-2.5 text-right">Monto Cotiz.</th>
+        <th class="px-2.5 py-2.5 text-right">Conv.</th>
+        <th class="px-2.5 py-2.5 text-right">Pedidos</th>
+        <th class="px-2.5 py-2.5 text-right">Pend.</th>
+        <th class="px-2.5 py-2.5 text-right">Facturas</th>
+        <th class="px-2.5 py-2.5 text-right">Notas Credito</th>
+        <th class="px-2.5 py-2.5 text-right">Facturado Neto</th>
+        <th class="px-2.5 py-2.5 text-right">Meta</th>
+        <th class="px-2.5 py-2.5 text-right min-w-[115px]">% Avance</th>
+      </tr>`;
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="13" class="p-4 text-center text-slate-500">Sin datos.</td></tr>';
+      return;
+    }
+
+    const getNeto = r => usaOficial ? Number(r.Oficial_Venta_Neta_USD || 0) : Number(r.Neto_Post_NC_USD || 0);
+    const getNcUsd = r => {
+      const v = usaOficial ? Number(r.Oficial_NC_USD || 0) : Number(r.Monto_NC_USD || 0);
+      return v > 0 ? -v : v;
+    };
+    const esOficina = r => String(r.Asesor || '').trim().toUpperCase().startsWith('OFICINA');
+
+    const badgeAvance = (pct, metaVal) => {
+      if (metaVal <= 0) return '<span class="text-slate-400 font-normal">-</span>';
+      const w = Math.max(0, Math.min(100, pct));
+      let pillCls = 'bg-rose-50 text-rose-700 border-rose-200';
+      let barCls = 'bg-rose-400';
+      if (pct >= 100) {
+        pillCls = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        barCls = 'bg-emerald-500';
+      } else if (pct >= 80) {
+        pillCls = 'bg-amber-50 text-amber-700 border-amber-200';
+        barCls = 'bg-amber-400';
+      }
+      return `
+        <div class="flex items-center justify-end gap-2">
+          <div class="w-12 h-1.5 bg-slate-200 rounded-full overflow-hidden hidden sm:block">
+            <div class="h-full ${barCls} rounded-full" style="width:${w.toFixed(0)}%"></div>
+          </div>
+          <span class="inline-block min-w-[52px] text-center px-1.5 py-0.5 rounded border text-[11px] font-bold tabular-nums ${pillCls}">${pct.toFixed(1)}%</span>
+        </div>`;
+    };
+
+    const ordenUbi = ['CENTRO', 'NORTE', 'SUR'];
+    const grupos = {};
+    rows.forEach(r => {
+      const u = String(r.Ubi || 'OTROS').trim().toUpperCase() || 'OTROS';
+      if (!grupos[u]) grupos[u] = [];
+      grupos[u].push(r);
+    });
+
+    const clavesUbi = [
+      ...ordenUbi.filter(u => grupos[u] && grupos[u].length),
+      ...Object.keys(grupos).filter(u => !ordenUbi.includes(u)).sort()
+    ];
+
+    let gCot = 0, gMontoCot = 0, gMontoCotFac = 0, gPed = 0, gPend = 0, gFac = 0, gNcDocs = 0, gNcUsd = 0, gNeto = 0, gMeta = 0;
+    const chunks = [];
+
+    clavesUbi.forEach(ubi => {
+      const lista = grupos[ubi].sort((a, b) => {
+        const ofA = esOficina(a) ? 1 : 0;
+        const ofB = esOficina(b) ? 1 : 0;
+        if (ofA !== ofB) return ofA - ofB;
+        return getNeto(b) - getNeto(a);
+      });
+
+      chunks.push(`
+        <tr class="bg-slate-100/90 border-y border-slate-200">
+          <td colspan="13" class="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-dark">
+            ZONA ${escHtml(ubi)} <span class="font-normal text-slate-500">(${lista.length} asesores)</span>
+          </td>
+        </tr>`);
+
+      let sCot = 0, sMontoCot = 0, sMontoCotFac = 0, sPed = 0, sPend = 0, sFac = 0, sNcDocs = 0, sNcUsd = 0, sNeto = 0, sMeta = 0;
+
+      lista.forEach(r => {
+        const netoVal = getNeto(r);
+        const ncUsd = getNcUsd(r);
+        const metaVal = Number(r.Meta_Mes_USD || 0);
+        const avancePct = metaVal > 0 ? (netoVal / metaVal * 100) : 0;
+        const cotCnt = Number(r.Cotizaciones || 0);
+        const mCot = Number(r.Monto_Cotizado_USD || 0);
+        const mCotFac = Number(r.Monto_Cot_Fact_USD || 0);
+        const pedCnt = Number(r.Pedidos || 0);
+        const pendCnt = Number(r.Ped_Pendientes || 0);
+        const facCnt = Number(r.Facturas_Mes || 0);
+        const ncCnt = Number(r.NC_Docs || 0);
+
+        sCot += cotCnt; sMontoCot += mCot; sMontoCotFac += mCotFac;
+        sPed += pedCnt; sPend += pendCnt; sFac += facCnt;
+        sNcDocs += ncCnt; sNcUsd += ncUsd; sNeto += netoVal; sMeta += metaVal;
+
+        const recPeds = Number(r.Reasig_Recib_Peds || 0);
+        const recUsd = Number(r.Reasig_Recib_USD || 0);
+        const recDet = String(r.Reasig_Recib_Detalle || '');
+        const cedPeds = Number(r.Reasig_Ced_Peds || 0);
+        const cedUsd = Number(r.Reasig_Ced_USD || 0);
+        const cedDet = String(r.Reasig_Ced_Detalle || '');
+
+        const cotReasigTag = cedPeds > 0
+          ? `<span title="Cotizaciones cerradas por otro asesor: ${cedPeds} (${fmtUSD0(cedUsd)}) hacia ${escHtml(cedDet)}" class="block text-[9.5px] font-semibold text-indigo-700">(${fmtInt(cedPeds)} ced.)</span>`
+          : '';
+        const pedReasigTag = recPeds > 0
+          ? `<span title="Pedidos recibidos por reasignacion: ${recPeds} (${fmtUSD0(recUsd)}) de ${escHtml(recDet)}" class="block text-[9.5px] font-semibold text-amber-700">(${fmtInt(recPeds)} reasig.)</span>`
+          : '';
+
+        const ncCell = (ncCnt > 0 || Math.abs(ncUsd) >= 1)
+          ? `<div class="leading-tight"><span class="text-rose-700 font-semibold">${fmtUSD0(ncUsd)}</span><span class="block text-[10px] text-slate-400">${fmtInt(ncCnt)} doc.</span></div>`
+          : `<span class="text-slate-300">-</span>`;
+
+        chunks.push(`
+          <tr data-val="${escHtml(r.Asesor)}" onclick="seleccionarAsesor(this.dataset.val)" class="cursor-pointer hover:bg-sky-50/80 transition-colors ${asesorSel === r.Asesor ? 'bg-sky-100 font-semibold' : ''}">
+            <td class="px-2.5 py-2 font-mono text-[11px] text-slate-400 tabular-nums">${escHtml(r.Cod_Asesor_Norm || '')}</td>
+            <td class="px-2.5 py-2 font-semibold text-brand-dark whitespace-nowrap">${escHtml(r.Asesor)}</td>
+            <td class="px-2.5 py-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">${escHtml(r.Zona || '')}</span></td>
+            <td class="px-2.5 py-2 text-right tabular-nums text-slate-700 leading-tight">${fmtInt(cotCnt)}${cotReasigTag}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums text-slate-700 whitespace-nowrap">${fmtUSD0(mCot)}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums font-medium text-slate-600">${r.Conv_Cot_USD_Pct}%</td>
+            <td class="px-2.5 py-2 text-right tabular-nums font-semibold text-slate-800 leading-tight">${fmtInt(pedCnt)}${pedReasigTag}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums ${pendCnt > 0 ? 'text-amber-700 font-semibold' : 'text-slate-300'}">${pendCnt > 0 ? fmtInt(pendCnt) : '-'}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums font-semibold text-slate-800">${fmtInt(facCnt)}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums whitespace-nowrap">${ncCell}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums text-emerald-700 font-bold whitespace-nowrap">${fmtUSD0(netoVal)}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums text-slate-500 whitespace-nowrap">${metaVal > 0 ? fmtUSD0(metaVal) : '-'}</td>
+            <td class="px-2.5 py-2 text-right whitespace-nowrap">${badgeAvance(avancePct, metaVal)}</td>
+          </tr>`);
+      });
+
+      gCot += sCot; gMontoCot += sMontoCot; gMontoCotFac += sMontoCotFac;
+      gPed += sPed; gPend += sPend; gFac += sFac;
+      gNcDocs += sNcDocs; gNcUsd += sNcUsd; gNeto += sNeto; gMeta += sMeta;
+
+      const sConv = sMontoCot > 0 ? (sMontoCotFac / sMontoCot * 100) : 0;
+      const sAvance = sMeta > 0 ? (sNeto / sMeta * 100) : 0;
+
+      if (clavesUbi.length > 1) {
+        chunks.push(`
+          <tr class="bg-slate-50 border-t border-slate-200 font-bold text-slate-800 text-[11px]">
+            <td class="px-2.5 py-2" colspan="3">SUBTOTAL ZONA ${escHtml(ubi)}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums">${fmtInt(sCot)}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums whitespace-nowrap">${fmtUSD0(sMontoCot)}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums">${sConv.toFixed(1)}%</td>
+            <td class="px-2.5 py-2 text-right tabular-nums">${fmtInt(sPed)}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums text-amber-700">${fmtInt(sPend)}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums">${fmtInt(sFac)}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums text-rose-700 whitespace-nowrap">${fmtUSD0(sNcUsd)} <span class="text-[10px] font-normal text-slate-500">(${fmtInt(sNcDocs)})</span></td>
+            <td class="px-2.5 py-2 text-right tabular-nums text-emerald-800 whitespace-nowrap">${fmtUSD0(sNeto)}</td>
+            <td class="px-2.5 py-2 text-right tabular-nums whitespace-nowrap">${sMeta > 0 ? fmtUSD0(sMeta) : '-'}</td>
+            <td class="px-2.5 py-2 text-right whitespace-nowrap">${badgeAvance(sAvance, sMeta)}</td>
+          </tr>`);
+      }
+    });
+
+    const gConv = gMontoCot > 0 ? (gMontoCotFac / gMontoCot * 100) : 0;
+    const gAvance = gMeta > 0 ? (gNeto / gMeta * 100) : 0;
+
+    chunks.push(`
+      <tr class="bg-slate-200/80 border-t-2 border-slate-400 font-bold text-slate-900">
+        <td class="px-2.5 py-2.5" colspan="3">TOTAL GENERAL (${rows.length} asesores)</td>
+        <td class="px-2.5 py-2.5 text-right tabular-nums">${fmtInt(gCot)}</td>
+        <td class="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">${fmtUSD0(gMontoCot)}</td>
+        <td class="px-2.5 py-2.5 text-right tabular-nums">${gConv.toFixed(1)}%</td>
+        <td class="px-2.5 py-2.5 text-right tabular-nums">${fmtInt(gPed)}</td>
+        <td class="px-2.5 py-2.5 text-right tabular-nums text-amber-800">${fmtInt(gPend)}</td>
+        <td class="px-2.5 py-2.5 text-right tabular-nums">${fmtInt(gFac)}</td>
+        <td class="px-2.5 py-2.5 text-right tabular-nums text-rose-800 whitespace-nowrap">${fmtUSD0(gNcUsd)} <span class="text-[10px] font-normal text-slate-600">(${fmtInt(gNcDocs)})</span></td>
+        <td class="px-2.5 py-2.5 text-right tabular-nums text-emerald-900 whitespace-nowrap">${fmtUSD0(gNeto)}</td>
+        <td class="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">${gMeta > 0 ? fmtUSD0(gMeta) : '-'}</td>
+        <td class="px-2.5 py-2.5 text-right whitespace-nowrap">${badgeAvance(gAvance, gMeta)}</td>
+      </tr>`);
+
+    tbody.innerHTML = chunks.join('');
   } else {
-    thead.innerHTML = `<tr><th class="px-2.5 py-2">Cotizador</th><th class="px-2.5 py-2">Usuario ERP</th><th class="px-2.5 py-2">Asesores Atendidos</th><th class="px-2.5 py-2 text-right">Cotizaciones</th><th class="px-2.5 py-2 text-right">Monto Cotizado</th><th class="px-2.5 py-2 text-right">Conv Cot USD</th><th class="px-2.5 py-2 text-right">Pedidos</th><th class="px-2.5 py-2 text-right">Ped. Pend.</th><th class="px-2.5 py-2 text-right">Facturado Neto</th><th class="px-2.5 py-2 text-right">Meta</th><th class="px-2.5 py-2 text-right">% Avance</th></tr>`;
-    tbody.innerHTML = lastData.resumen_usuarios.map(r => `<tr data-val="${escHtml(r.Usuario)}" onclick="seleccionarUsuario(this.dataset.val)" class="cursor-pointer hover:bg-sky-50 ${usuarioSel === r.Usuario ? 'bg-sky-100 font-semibold' : ''}">
-      <td class="px-2.5 py-2 font-medium text-brand-teal whitespace-nowrap">${escHtml(r.Cotizador_Nombre || r.Usuario)}</td>
-      <td class="px-2.5 py-2 font-mono text-slate-600">${escHtml(r.Usuario)}</td>
-      <td class="px-2.5 py-2 text-slate-600 truncate max-w-[260px]" title="${escHtml(r.Asesores_Ref)}">${escHtml(r.Asesores_Ref)}</td>
-      <td class="px-2.5 py-2 text-right">${fmtInt(r.Cotizaciones)}</td>
-      <td class="px-2.5 py-2 text-right whitespace-nowrap">${fmtUSD0(r.Monto_Cotizado_USD)}</td>
-      <td class="px-2.5 py-2 text-right font-semibold">${r.Conv_Cot_USD_Pct}%</td>
-      <td class="px-2.5 py-2 text-right font-semibold">${fmtInt(r.Pedidos)}</td>
-      <td class="px-2.5 py-2 text-right text-amber-700 font-semibold">${fmtInt(r.Ped_Pendientes)}</td>
-      <td class="px-2.5 py-2 text-right text-emerald-700 font-semibold whitespace-nowrap">${fmtUSD0(r.Neto_Post_NC_USD)}</td></tr>`).join('') || '<tr><td colspan="9" class="p-4 text-center text-slate-500">Sin datos.</td></tr>';
+    const rows = Array.isArray(lastData.resumen_usuarios) ? lastData.resumen_usuarios : [];
+    let totCot = 0, totMontoCot = 0, totMontoCotFac = 0, totPed = 0, totPend = 0, totNeto = 0;
+
+    thead.innerHTML = `<tr class="text-[11px] uppercase tracking-wide"><th class="px-2.5 py-2.5">Cotizador</th><th class="px-2.5 py-2.5">Usuario ERP</th><th class="px-2.5 py-2.5">Asesores Atendidos</th><th class="px-2.5 py-2.5 text-right">Cotizaciones</th><th class="px-2.5 py-2.5 text-right">Monto Cotizado</th><th class="px-2.5 py-2.5 text-right">Conv Cot USD</th><th class="px-2.5 py-2.5 text-right">Pedidos</th><th class="px-2.5 py-2.5 text-right">Ped. Pend.</th><th class="px-2.5 py-2.5 text-right">Facturado Neto</th></tr>`;
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="9" class="p-4 text-center text-slate-500">Sin datos.</td></tr>';
+      return;
+    }
+
+    const htmlRows = rows.map(r => {
+      totCot += Number(r.Cotizaciones || 0);
+      totMontoCot += Number(r.Monto_Cotizado_USD || 0);
+      totMontoCotFac += Number(r.Monto_Cot_Fact_USD || 0);
+      totPed += Number(r.Pedidos || 0);
+      totPend += Number(r.Ped_Pendientes || 0);
+      totNeto += Number(r.Neto_Post_NC_USD || 0);
+
+      return `<tr data-val="${escHtml(r.Usuario)}" onclick="seleccionarUsuario(this.dataset.val)" class="cursor-pointer hover:bg-sky-50 ${usuarioSel === r.Usuario ? 'bg-sky-100 font-semibold' : ''}">
+        <td class="px-2.5 py-2 font-medium text-brand-teal whitespace-nowrap">${escHtml(r.Cotizador_Nombre || r.Usuario)}</td>
+        <td class="px-2.5 py-2 font-mono text-slate-600">${escHtml(r.Usuario)}</td>
+        <td class="px-2.5 py-2 text-slate-600 truncate max-w-[260px]" title="${escHtml(r.Asesores_Ref)}">${escHtml(r.Asesores_Ref)}</td>
+        <td class="px-2.5 py-2 text-right tabular-nums">${fmtInt(r.Cotizaciones)}</td>
+        <td class="px-2.5 py-2 text-right tabular-nums whitespace-nowrap">${fmtUSD0(r.Monto_Cotizado_USD)}</td>
+        <td class="px-2.5 py-2 text-right tabular-nums font-semibold">${r.Conv_Cot_USD_Pct}%</td>
+        <td class="px-2.5 py-2 text-right tabular-nums font-semibold">${fmtInt(r.Pedidos)}</td>
+        <td class="px-2.5 py-2 text-right tabular-nums text-amber-700 font-semibold">${fmtInt(r.Ped_Pendientes)}</td>
+        <td class="px-2.5 py-2 text-right tabular-nums text-emerald-700 font-semibold whitespace-nowrap">${fmtUSD0(r.Neto_Post_NC_USD)}</td>
+      </tr>`;
+    }).join('');
+
+    const convTot = totMontoCot > 0 ? (totMontoCotFac / totMontoCot * 100) : 0;
+    const totalRow = `<tr class="bg-slate-200/80 border-t-2 border-slate-400 font-bold text-slate-900">
+      <td class="px-2.5 py-2.5" colspan="3">TOTAL GENERAL (${rows.length} cotizadores)</td>
+      <td class="px-2.5 py-2.5 text-right tabular-nums">${fmtInt(totCot)}</td>
+      <td class="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">${fmtUSD0(totMontoCot)}</td>
+      <td class="px-2.5 py-2.5 text-right tabular-nums">${convTot.toFixed(1)}%</td>
+      <td class="px-2.5 py-2.5 text-right tabular-nums">${fmtInt(totPed)}</td>
+      <td class="px-2.5 py-2.5 text-right tabular-nums text-amber-800">${fmtInt(totPend)}</td>
+      <td class="px-2.5 py-2.5 text-right tabular-nums text-emerald-900 whitespace-nowrap">${fmtUSD0(totNeto)}</td>
+    </tr>`;
+
+    tbody.innerHTML = htmlRows + totalRow;
   }
 }
 
@@ -693,7 +898,7 @@ function renderTablaDocs() {
       <td class="px-2.5 py-2 text-right">${fmtInt(r.Items)}</td><td class="px-2.5 py-2 text-right">${fmtInt(r.Cant_Total)}</td>
       <td class="px-2.5 py-2 text-right font-bold whitespace-nowrap">${fmtUSD(r.Monto_Cot_USD)}</td>
       <td class="px-2.5 py-2 font-mono text-slate-600 whitespace-nowrap">${escHtml(r.Nro_Pedido_Ref || '')}</td>
-      <td class="px-2.5 py-2 font-mono text-slate-600 whitespace-nowrap">${escHtml(r.Nro_Factura_Ref || '')}</td>
+      <td class="px-2.5 py-2 font-mono text-slate-600 whitespace-nowrap">${escHtml(r.Nro_Factura_Ref || '')}${r.Nro_Factura_Ref ? ` <button type="button" onclick="event.stopPropagation(); descargarFacturaPDF('${escHtml(r.Nro_Factura_Ref)}', 0)" title="Ver PDF" class="ml-1 px-1.5 py-0.5 text-[10px] font-sans font-semibold rounded bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-600 hover:text-white transition">PDF</button>` : ''}</td>
       <td class="px-2.5 py-2 text-center">${badgeEstatus(r.Estatus)}</td>
       <td class="px-2.5 py-2 text-center sticky-col-r bg-white group-hover:bg-sky-50 whitespace-nowrap"><button onclick="abrirCotizacionComoDocumento('${escHtml(r.Nro_Cotizacion)}')" class="bg-brand-teal text-white px-2.5 py-1 rounded text-[11px] font-semibold">Ver doc</button></td></tr>`).join('') || '<tr><td colspan="13" class="p-4 text-center text-slate-500">Sin cotizaciones.</td></tr>';
   } else {
@@ -702,7 +907,7 @@ function renderTablaDocs() {
     thead.innerHTML = `<tr><th class="px-2.5 py-2">Nro Factura</th><th class="px-2.5 py-2">Fecha</th><th class="px-2.5 py-2">Pedido Ref</th><th class="px-2.5 py-2">Cotiz. Ref</th><th class="px-2.5 py-2">Asesor</th><th class="px-2.5 py-2">Zona</th><th class="px-2.5 py-2">Cliente</th><th class="px-2.5 py-2 text-right">Items</th><th class="px-2.5 py-2 text-right">Facturado</th><th class="px-2.5 py-2 text-right">NC</th><th class="px-2.5 py-2 text-right">Neto Post-NC</th><th class="px-2.5 py-2 text-center">Estatus</th><th class="px-2.5 py-2 text-center sticky-col-r bg-brand-dark">Detalle</th></tr>`;
     const rows = listaFac.filter(r => (!estF || r.Estatus === estF) && (!q || `${r.Nro_Factura} ${r.Nro_Pedido_Origen || ''} ${r.Cliente || ''} ${r.Asesor || ''}`.toLowerCase().includes(q)));
     tbody.innerHTML = rows.map(r => `<tr class="group hover:bg-sky-50/70">
-      <td class="px-2.5 py-2 font-mono font-semibold whitespace-nowrap">${escHtml(r.Nro_Factura)}</td>
+      <td class="px-2.5 py-2 font-mono font-semibold whitespace-nowrap">${escHtml(r.Nro_Factura)}${r.Nro_Factura ? ` <button type="button" onclick="event.stopPropagation(); descargarFacturaPDF('${escHtml(r.Nro_Factura)}', 0)" title="Ver PDF de factura" class="ml-1.5 px-1.5 py-0.5 text-[10px] font-sans font-semibold rounded bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-600 hover:text-white transition">PDF</button>` : ''}</td>
       <td class="px-2.5 py-2 text-slate-600 whitespace-nowrap">${escHtml((r.Fecha_Factura || '').toString().slice(0, 16))}</td>
       <td class="px-2.5 py-2 font-mono text-slate-600">${escHtml(r.Nro_Pedido_Origen || '')}</td>
       <td class="px-2.5 py-2 font-mono text-slate-600">${escHtml(r.Nro_Cot_Origen || '')}</td>

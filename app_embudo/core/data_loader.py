@@ -5,17 +5,29 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-from app_embudo.config import ASESORES_REPUESTOS, COTIZADORES_NOMBRES, DB_CACHE
+from app_embudo.config import ASESORES_REPUESTOS, COTIZADORES_NOMBRES
 from app_embudo.core.db import get_cache_conn
+from app_embudo.core.settings import settings
 
 DATA_CACHE = {}
+MONTH_CACHE = {}
 CACHE_LOCK = threading.Lock()
 SYNC_LOCK = threading.Lock()
 
 
-def limpiar_cache_ram():
+def _db_wal_signature(path: str):
+    mt_main = round(os.path.getmtime(path), 3) if os.path.exists(path) else 0.0
+    wal = f"{path}-wal"
+    if os.path.exists(wal):
+        return (mt_main, round(os.path.getmtime(wal), 3), os.path.getsize(wal))
+    return (mt_main, 0.0, 0)
+
+
+def limpiar_cache_ram(solo_vistas: bool = False):
     with CACHE_LOCK:
         DATA_CACHE.clear()
+        if not solo_vistas:
+            MONTH_CACHE.clear()
 
 
 def tabla_existe(conn, table_name):
@@ -102,7 +114,7 @@ def obtener_ultima_sync(conn, periodo):
     fechas_validas = [f for f in fechas if re.match(r"^\d{4}-\d{2}-\d{2}", f)]
     if fechas_validas:
         return max(fechas_validas)
-    return datetime.fromtimestamp(os.path.getmtime(DB_CACHE)).strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.fromtimestamp(os.path.getmtime(settings.db_cache)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def normalizar_cod_vendedor(val):
@@ -288,6 +300,7 @@ def preprocesar_dataframes(df_cot, df_ped, df_fac, df_nc, meta_global):
         df_cot["Monto_Fact_Cot_Helper"] = np.where(df_cot["Tiene_Factura"] == "SI", df_cot["Monto_Cotizado_Neto_USD"], 0.0)
         if meta_global["tiene_stock"] and not meta_global["df_st"].empty:
             df_cot = df_cot.merge(meta_global["df_st"], on=["Codigo_Repuesto", "Almacen"], how="left")
+            df_cot["Stock_Disponible"] = df_cot["Stock_Disponible"].fillna(0)
         else:
             df_cot["Stock_Disponible"] = None
 
@@ -322,6 +335,7 @@ def preprocesar_dataframes(df_cot, df_ped, df_fac, df_nc, meta_global):
             df_ped["Monto_Neto_Efectivo_USD"] = df_ped["Monto_Facturado_Pedido_USD"]
         if meta_global["tiene_stock"] and not meta_global["df_st"].empty:
             df_ped = df_ped.merge(meta_global["df_st"], on=["Codigo_Repuesto", "Almacen"], how="left")
+            df_ped["Stock_Disponible"] = df_ped["Stock_Disponible"].fillna(0)
         else:
             df_ped["Stock_Disponible"] = None
 
@@ -353,6 +367,7 @@ def preprocesar_dataframes(df_cot, df_ped, df_fac, df_nc, meta_global):
         df_fac["Monto_Neto_Post_NC_Fac_USD"] = df_fac["Monto_Facturado_Neto_USD"] - df_fac["Monto_NC_USD"].abs()
         if meta_global["tiene_stock"] and not meta_global["df_st"].empty:
             df_fac = df_fac.merge(meta_global["df_st"], on=["Codigo_Repuesto", "Almacen"], how="left")
+            df_fac["Stock_Disponible"] = df_fac["Stock_Disponible"].fillna(0)
         else:
             df_fac["Stock_Disponible"] = None
 
@@ -372,27 +387,56 @@ def preprocesar_dataframes(df_cot, df_ped, df_fac, df_nc, meta_global):
     return df_cot, df_ped, df_fac, df_nc
 
 
+def _firma_particion_mes(conn, periodo: str) -> tuple:
+    """Firma liviana (<1ms con indices) para detectar si un mes especifico cambio en SQLite."""
+    partes = []
+    specs = (
+        (f"cotizaciones_{periodo}", "Fecha_Cotizacion"),
+        (f"pedidos_{periodo}", "Fecha_Pedido"),
+        (f"facturas_{periodo}", "Fecha_Factura"),
+        (f"notas_credito_{periodo}", "Fecha_NC"),
+    )
+    for tbl, col_f in specs:
+        if tabla_existe(conn, tbl):
+            try:
+                r = conn.execute(f'SELECT COUNT(*), MAX("{col_f}") FROM "{tbl}"').fetchone()
+                partes.append((tbl, int(r[0] or 0), str(r[1] or "")))
+            except Exception:
+                r = conn.execute(f'SELECT COUNT(*) FROM "{tbl}"').fetchone()
+                partes.append((tbl, int(r[0] or 0), ""))
+    return tuple(partes)
+
+
 def _asegurar_meta_locked():
-    if not os.path.exists(DB_CACHE):
-        raise FileNotFoundError(f"No existe {DB_CACHE}.")
-    mtime = os.path.getmtime(DB_CACHE)
+    db_path = settings.db_cache
+    if not os.path.exists(db_path):
+        raise FileNotFoundError(f"No existe {db_path}.")
+    db_sig = _db_wal_signature(db_path)
     meta_global = DATA_CACHE.get("__meta__")
-    if not meta_global or meta_global["mtime"] != mtime:
+    if not meta_global or meta_global["db_sig"] != db_sig:
+        # Invalidar vistas compuestas, pero conservar MONTH_CACHE para meses cuyas tablas no cambiaron
         DATA_CACHE.clear()
         conn = get_cache_conn()
-        periodos_mes = listar_periodos(conn)
-        opciones_periodo = construir_opciones_periodo(periodos_mes)
-        tiene_stock = tabla_existe(conn, "stock_actual")
-        df_st = (
-            pd.read_sql("SELECT Codigo_Repuesto, Almacen, Stock_Disponible FROM stock_actual", conn)
-            if tiene_stock
-            else pd.DataFrame()
-        )
-        conn.close()
+        try:
+            periodos_mes = listar_periodos(conn)
+            opciones_periodo = construir_opciones_periodo(periodos_mes)
+            tiene_stock = tabla_existe(conn, "stock_actual")
+            df_st = (
+                pd.read_sql("SELECT Codigo_Repuesto, Almacen, Stock_Disponible FROM stock_actual", conn)
+                if tiene_stock
+                else pd.DataFrame()
+            )
+            firmas_mes = {p: _firma_particion_mes(conn, p) for p in periodos_mes}
+        finally:
+            conn.close()
         if not df_st.empty:
             limpiar_columnas_texto(df_st, ["Codigo_Repuesto", "Almacen"], id_cols=["Codigo_Repuesto"])
+        stock_sig = (len(df_st), round(float(df_st["Stock_Disponible"].sum()), 2)) if not df_st.empty else (0, 0.0)
         meta_global = {
-            "mtime": mtime,
+            "db_sig": db_sig,
+            "mtime": db_sig[0],
+            "stock_sig": stock_sig,
+            "firmas_mes": firmas_mes,
             "periodos_mes": periodos_mes,
             "opciones_periodo": opciones_periodo,
             "tiene_stock": tiene_stock,
@@ -402,15 +446,77 @@ def _asegurar_meta_locked():
     return meta_global
 
 
+def _obtener_mes_preprocesado_locked(conn_opt, periodo: str, meta_global: dict):
+    """Devuelve DataFrames preprocesados de un mes individual reutilizando MONTH_CACHE si no cambio."""
+    firma_actual = (meta_global["firmas_mes"].get(periodo), meta_global["stock_sig"])
+    entry = MONTH_CACHE.get(periodo)
+    if entry is not None and entry["firma"] == firma_actual:
+        return entry, conn_opt
+
+    if conn_opt is None:
+        conn_opt = get_cache_conn()
+    raw = leer_tablas_periodo_raw(conn_opt, [periodo])
+    ultima_sync = obtener_ultima_sync(conn_opt, periodo)
+    df_cot, df_ped, df_fac, df_nc = preprocesar_dataframes(*raw, meta_global)
+    entry = {
+        "firma": firma_actual,
+        "ultima_sync": ultima_sync,
+        "df_cot": df_cot,
+        "df_ped": df_ped,
+        "df_fac": df_fac,
+        "df_nc": df_nc,
+    }
+    MONTH_CACHE[periodo] = entry
+    return entry, conn_opt
+
+
+def _concatenar_meses_locked(periodos_lista: list[str], meta_global: dict, label_sync: str):
+    if not periodos_lista:
+        conn = get_cache_conn()
+        try:
+            raw = leer_tablas_periodo_raw(conn, [])
+            ultima_sync = obtener_ultima_sync(conn, label_sync)
+        finally:
+            conn.close()
+        df_cot, df_ped, df_fac, df_nc = preprocesar_dataframes(*raw, meta_global)
+        return ultima_sync, df_cot, df_ped, df_fac, df_nc
+
+    conn_lazy = None
+    cots, peds, facs, ncs, syncs = [], [], [], [], []
+    try:
+        for p in periodos_lista:
+            entry, conn_lazy = _obtener_mes_preprocesado_locked(conn_lazy, p, meta_global)
+            if not entry["df_cot"].empty:
+                cots.append(entry["df_cot"])
+            if not entry["df_ped"].empty:
+                peds.append(entry["df_ped"])
+            if not entry["df_fac"].empty:
+                facs.append(entry["df_fac"])
+            if not entry["df_nc"].empty:
+                ncs.append(entry["df_nc"])
+            if entry["ultima_sync"]:
+                syncs.append(entry["ultima_sync"])
+    finally:
+        if conn_lazy is not None:
+            conn_lazy.close()
+
+    ultima_sync = max(syncs) if syncs else datetime.fromtimestamp(os.path.getmtime(settings.db_cache)).strftime("%Y-%m-%d %H:%M:%S")
+    return (
+        ultima_sync,
+        pd.concat(cots, ignore_index=True) if cots else pd.DataFrame(),
+        pd.concat(peds, ignore_index=True) if peds else pd.DataFrame(),
+        pd.concat(facs, ignore_index=True) if facs else pd.DataFrame(),
+        pd.concat(ncs, ignore_index=True) if ncs else pd.DataFrame(),
+    )
+
+
 def _cargar_historico_locked(meta_global):
     cached_hist = DATA_CACHE.get("__HISTORICO__")
     if cached_hist is not None:
         return cached_hist
-    conn = get_cache_conn()
-    df_cot_raw, df_ped_raw, df_fac_raw, df_nc_raw = leer_tablas_periodo_raw(conn, meta_global["periodos_mes"])
-    ultima_sync = obtener_ultima_sync(conn, "HISTORICO")
-    conn.close()
-    df_cot, df_ped, df_fac, df_nc = preprocesar_dataframes(df_cot_raw, df_ped_raw, df_fac_raw, df_nc_raw, meta_global)
+    ultima_sync, df_cot, df_ped, df_fac, df_nc = _concatenar_meses_locked(
+        meta_global["periodos_mes"], meta_global, "HISTORICO"
+    )
     hist_pack = {"ultima_sync": ultima_sync, "df_cot": df_cot, "df_ped": df_ped, "df_fac": df_fac, "df_nc": df_nc}
     DATA_CACHE["__HISTORICO__"] = hist_pack
     return hist_pack
@@ -421,6 +527,15 @@ def obtener_historico_seguro():
         meta_global = _asegurar_meta_locked()
         hist = _cargar_historico_locked(meta_global)
         return meta_global, hist
+
+
+def get_ram_cache_stats() -> dict:
+    with CACHE_LOCK:
+        return {
+            "months_cached_in_ram": sorted(MONTH_CACHE.keys()),
+            "months_cached_count": len(MONTH_CACHE),
+            "view_packs_cached": [k for k in DATA_CACHE.keys() if not str(k).startswith("__")],
+        }
 
 
 def _construir_pack_vista(periodo_label, es_multimes, ultima_sync, meta_global, df_cot, df_ped, df_fac, df_nc):
@@ -503,20 +618,26 @@ def cargar_periodo_en_memoria(periodo_solicitado=None):
         if periodo.startswith("ANIO_"):
             anio = periodo.replace("ANIO_", "")
             meses_anio = [p for p in periodos_mes if p.startswith(f"{anio}_")]
-            conn = get_cache_conn()
-            raw = leer_tablas_periodo_raw(conn, meses_anio)
-            ultima_sync = obtener_ultima_sync(conn, periodo)
-            conn.close()
-            proc = preprocesar_dataframes(*raw, meta_global)
-            pack = _construir_pack_vista(periodo, True, ultima_sync, meta_global, *proc)
+            ultima_sync, df_cot, df_ped, df_fac, df_nc = _concatenar_meses_locked(meses_anio, meta_global, periodo)
+            pack = _construir_pack_vista(periodo, True, ultima_sync, meta_global, df_cot, df_ped, df_fac, df_nc)
             DATA_CACHE[periodo] = pack
             return pack
 
-        conn = get_cache_conn()
-        raw = leer_tablas_periodo_raw(conn, [periodo])
-        ultima_sync = obtener_ultima_sync(conn, periodo)
-        conn.close()
-        proc = preprocesar_dataframes(*raw, meta_global)
-        pack = _construir_pack_vista(periodo, False, ultima_sync, meta_global, *proc)
+        conn_lazy = None
+        try:
+            entry, conn_lazy = _obtener_mes_preprocesado_locked(conn_lazy, periodo, meta_global)
+        finally:
+            if conn_lazy is not None:
+                conn_lazy.close()
+        pack = _construir_pack_vista(
+            periodo,
+            False,
+            entry["ultima_sync"],
+            meta_global,
+            entry["df_cot"],
+            entry["df_ped"],
+            entry["df_fac"],
+            entry["df_nc"],
+        )
         DATA_CACHE[periodo] = pack
         return pack

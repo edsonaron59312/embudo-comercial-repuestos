@@ -1,29 +1,506 @@
 :root {
-  --brand-dark: #1A2334;
+  --brand-dark: #0f172a;
+  --brand-dark-elev: #162134;
   --brand-teal: #074F69;
   --brand-teal-hover: #0A6585;
+  --brand-accent: #0284c7;
+  --surface-canvas: #f8fafc;
+  --surface-card: #ffffff;
+  --border-subtle: rgba(226, 232, 240, 0.85);
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  background-color: var(--surface-canvas) !important;
+  color: #0f172a;
+  letter-spacing: -0.006em;
+}
+
+h1, h2, h3, #kpi-cot-u, #kpi-m-cot, #kpi-ped-u, #kpi-m-neto, #kpi-nc-usd {
+  letter-spacing: -0.025em;
+}
+
+code, pre, .font-mono {
+  font-family: var(--font-mono);
+}
+
 .bg-brand-dark { background-color: var(--brand-dark); }
 .bg-brand-teal { background-color: var(--brand-teal); }
 .bg-brand-teal:hover { background-color: var(--brand-teal-hover); }
 .text-brand-teal { color: var(--brand-teal); }
 .border-brand-teal { border-color: var(--brand-teal); }
 
-.thin-scroll::-webkit-scrollbar { height: 7px; width: 7px; }
-.thin-scroll::-webkit-scrollbar-track { background: #f1f5f9; }
-.thin-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
-.thin-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+/* ==========================================================================
+   1. SIDEBAR REFINADO (Linear / Dark Slate Minimal)
+   ========================================================================== */
+#sidebar {
+  background: #0b1120;
+  border-right: 1px solid rgba(255, 255, 255, 0.06) !important;
+}
+#sidebar .sb-item {
+  position: relative;
+  border-radius: 9px;
+  font-weight: 500;
+  color: #94a3b8;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+#sidebar .sb-item:hover:not(.bg-brand-teal) {
+  background-color: rgba(255, 255, 255, 0.05);
+  color: #f1f5f9;
+}
+#sidebar .sb-item.bg-brand-teal {
+  background: rgba(56, 189, 248, 0.13) !important;
+  color: #f8fafc !important;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.24);
+}
+#sidebar .sb-item.bg-brand-teal svg {
+  color: #38bdf8;
+}
+#sidebar .sb-item.bg-brand-teal::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 4px 4px 0;
+  background: #38bdf8;
+}
+
+/* ==========================================================================
+   2. TOPBAR & PILDORAS DE FILTRO (Glassmorphism + Clean Inputs)
+   ========================================================================== */
+#topbar {
+  background-color: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.85) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02) !important;
+}
+html.dark-mode #topbar {
+  background-color: rgba(15, 23, 42, 0.86) !important;
+  border-bottom-color: rgba(51, 65, 85, 0.7) !important;
+}
+
+#topbar select,
+#ui-filter-shell select,
+main select,
+main input[type="text"],
+main input[type="date"],
+main input[type="number"] {
+  border-radius: 8px !important;
+  border-color: #e2e8f0 !important;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+#topbar select:hover,
+#ui-filter-shell select:hover {
+  border-color: #cbd5e1 !important;
+}
+#topbar select:focus,
+#ui-filter-shell select:focus,
+main select:focus,
+main input:focus {
+  outline: none !important;
+  border-color: #0284c7 !important;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12) !important;
+}
+#f-periodo {
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+  border-color: #0f172a !important;
+}
+#topbar select.tc-filter-active {
+  border-color: #0284c7 !important;
+  background-color: #f0f9ff !important;
+  color: #075985 !important;
+  font-weight: 600;
+}
+
+#ui-pacing-bar {
+  border-top-color: rgba(226, 232, 240, 0.65) !important;
+}
+#ui-pacing-bar .bg-slate-200 {
+  height: 5px !important;
+  background-color: #e2e8f0 !important;
+}
+#ui-pacing-fill {
+  background: linear-gradient(90deg, #074F69 0%, #0ea5e9 100%) !important;
+}
+
+/* ==========================================================================
+   3. SUPERFICIES Y TARJETAS KPI MINIMALISTAS (Estilo Stripe)
+   ========================================================================== */
+main .bg-white.rounded-xl,
+main .bg-white.rounded-2xl,
+main .bg-white.rounded-lg {
+  border-radius: 14px !important;
+  border: 1px solid rgba(226, 232, 240, 0.85) !important;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.025),
+    0 8px 24px -8px rgba(15, 23, 42, 0.045) !important;
+}
+
+.tc-kpi-card {
+  position: relative;
+  overflow: hidden;
+  padding: 1.1rem 1.15rem !important;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, border-color 180ms ease;
+}
+.tc-kpi-card:hover {
+  transform: translateY(-1.5px);
+  border-color: #cbd5e1 !important;
+  box-shadow:
+    0 2px 4px rgba(15, 23, 42, 0.03),
+    0 14px 28px -10px rgba(15, 23, 42, 0.08) !important;
+}
+.tc-kpi-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   4. CONTROLES SEGMENTADOS TIPO CAPSULA (Apple / Linear Pill Switchers)
+   ========================================================================== */
+.tc-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 3.5px;
+  border-radius: 10px;
+  background-color: #f1f5f9;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+}
+.tc-segmented > button {
+  border-radius: 7px !important;
+  padding: 5px 12px !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  border: none !important;
+  transition: all 150ms cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+.tc-segmented > button.bg-slate-100,
+.tc-segmented > button:not(.bg-brand-dark):not(.bg-brand-teal) {
+  background: transparent !important;
+  color: #64748b !important;
+  box-shadow: none !important;
+}
+.tc-segmented > button:not(.bg-brand-dark):hover {
+  color: #0f172a !important;
+  background: rgba(255, 255, 255, 0.55) !important;
+}
+html:not(.dark-mode) .tc-segmented > button.bg-brand-dark,
+html:not(.dark-mode) .tc-segmented > button.bg-brand-teal {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.10),
+    0 1px 2px rgba(15, 23, 42, 0.06),
+    0 0 0 1px rgba(15, 23, 42, 0.04) !important;
+}
+html.dark-mode .tc-segmented {
+  background-color: #0b1324 !important;
+  border-color: #1e293b !important;
+}
+html.dark-mode .tc-segmented > button.bg-brand-dark,
+html.dark-mode .tc-segmented > button.bg-brand-teal {
+  background: #1e293b !important;
+  color: #f8fafc !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+
+/* ==========================================================================
+   5. TABLAS "AIRY ENTERPRISE" (Adios cabeceras negras pesadas y hover neon)
+   ========================================================================== */
+html:not(.dark-mode) table thead.bg-brand-dark,
+html:not(.dark-mode) table thead.bg-slate-900,
+html:not(.dark-mode) table thead.bg-slate-800,
+html:not(.dark-mode) table thead tr.bg-brand-dark,
+html:not(.dark-mode) table thead tr.bg-slate-900 {
+  background-color: #e6f0f5 !important;
+  color: #1e3a5f !important;
+  border-bottom: 1.5px solid #c5d9e6 !important;
+}
+html:not(.dark-mode) table thead.bg-brand-dark th,
+html:not(.dark-mode) table thead.bg-slate-900 th,
+html:not(.dark-mode) table thead.bg-slate-800 th,
+html:not(.dark-mode) table thead th {
+  background-color: #e6f0f5 !important;
+  color: #1e3a5f !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  padding-top: 0.65rem !important;
+  padding-bottom: 0.65rem !important;
+  border-bottom: 1.5px solid #c5d9e6 !important;
+}
+html.dark-mode table thead th {
+  background-color: #17253b !important;
+  color: #cbd5e1 !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  border-bottom: 1.5px solid #334155 !important;
+}
+
+table tbody td {
+  padding-top: 0.58rem;
+  padding-bottom: 0.58rem;
+}
+
+/* Hover sutil de alta gama en lugar del turquesa saturado */
+html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not([class*="bg-slate-100"]):hover > td {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+  transition: background-color 100ms ease;
+}
+html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not([class*="bg-slate-100"]):hover > td:first-child {
+  box-shadow: inset 3px 0 0 #0284c7;
+}
+html.dark-mode table tbody tr:hover > td {
+  background-color: rgba(30, 41, 59, 0.65) !important;
+}
+html.dark-mode table tbody tr:hover > td:first-child {
+  box-shadow: inset 3px 0 0 #38bdf8;
+}
+
+/* Contenedores de tabla con esquinas suaves */
+main .overflow-x-auto.border {
+  border-radius: 10px !important;
+  border-color: rgba(226, 232, 240, 0.85) !important;
+}
+
+/* ==========================================================================
+   6. COMPONENTES INTERACTIVOS Y ESTADOS
+   ========================================================================== */
+#tc-top-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 2px;
+  width: 0%;
+  z-index: 99999;
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  transition: width 220ms ease, opacity 260ms ease;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes tcViewFade {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.tc-view-enter {
+  animation: tcViewFade 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Paleta de comandos Ctrl+K */
+#tc-cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 13vh;
+}
+#tc-cmd-box {
+  width: min(560px, 92vw);
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  box-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+html.dark-mode #tc-cmd-box {
+  background: #0f172a;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+.tc-cmd-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 13px;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  border-radius: 8px;
+  transition: background-color 100ms ease;
+}
+.tc-cmd-item:hover,
+.tc-cmd-item.tc-cmd-active {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+html.dark-mode .tc-cmd-item:hover,
+html.dark-mode .tc-cmd-item.tc-cmd-active {
+  background: rgba(56, 189, 248, 0.16);
+  color: #e0f2fe;
+}
+
+/* Badges comparativos MoM % en KPIs */
+.tc-mom-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 6.5px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tc-mom-up { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.tc-mom-down { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
+.tc-mom-flat { background: #f8fafc; color: #475569; border: 1px solid #e2e8f0; }
+html.dark-mode .tc-mom-up { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.28); }
+html.dark-mode .tc-mom-down { background: rgba(244, 63, 94, 0.14); color: #fda4af; border-color: rgba(244, 63, 94, 0.28); }
+html.dark-mode .tc-mom-flat { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.24); }
+
+/* Skeleton Shimmer Loading */
+@keyframes tcShimmerPulse {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.tc-skeleton-loading {
+  color: transparent !important;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%) !important;
+  background-size: 200% 100% !important;
+  animation: tcShimmerPulse 1.3s ease-in-out infinite;
+  user-select: none;
+}
+html.dark-mode .tc-skeleton-loading {
+  background: linear-gradient(90deg, #1e293b 25%, #334155 50%, #1e293b 75%) !important;
+  background-size: 200% 100% !important;
+}
+
+/* Ordenamiento interactivo en tablas */
+table thead th[data-tc-sortable="1"] {
+  cursor: pointer;
+  user-select: none;
+  position: relative;
+  padding-right: 18px !important;
+}
+table thead th[data-tc-sortable="1"]::after {
+  content: "↕";
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 9px;
+  opacity: 0.35;
+}
+table thead th[data-tc-sort="asc"]::after {
+  content: "▲";
+  opacity: 0.95;
+  color: #0284c7;
+}
+table thead th[data-tc-sort="desc"]::after {
+  content: "▼";
+  opacity: 0.95;
+  color: #0284c7;
+}
+
+/* Modo Densidad Compacta */
+html.tc-density-compact table td,
+html.tc-density-compact table th {
+  padding-top: 0.3rem !important;
+  padding-bottom: 0.3rem !important;
+  font-size: 11px !important;
+  line-height: 1.25 !important;
+}
+
+/* Modo Presentacion Gerencial */
+html.tc-presentation-mode #sidebar,
+html.tc-presentation-mode #sidebar-overlay,
+html.tc-presentation-mode #topbar {
+  display: none !important;
+}
+html.tc-presentation-mode main {
+  max-width: 1560px;
+  margin: 0 auto;
+  padding-top: 4.25rem !important;
+}
+#tc-presentation-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: rgba(15, 23, 42, 0.95);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+html.tc-auth-locked body > *:not(#tc-login-overlay) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+[data-always-hidden="1"] {
+  display: none !important;
+}
+
+.thin-scroll::-webkit-scrollbar { height: 6px; width: 6px; }
+.thin-scroll::-webkit-scrollbar-track { background: transparent; }
+.thin-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 999px; }
+.thin-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.65); }
 
 .sticky-col-r {
   position: sticky;
   right: 0;
-  box-shadow: -4px 0 6px -2px rgba(15, 23, 42, 0.08);
+  box-shadow: -4px 0 8px -4px rgba(15, 23, 42, 0.06);
 }
 
 .sidebar-collapsed .sb-label { display: none; }
+.sidebar-collapsed #tc-user-badge {
+  margin: 0 0.5rem 0.75rem 0.5rem !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+.sidebar-collapsed #tc-user-badge .tc-logout-btn {
+  margin-top: 0 !important;
+  padding: 0.5rem !important;
+  width: 100% !important;
+}
 .sidebar-collapsed .sb-item { justify-content: center; padding-left: 0; padding-right: 0; }
 
+.tc-sync-toast {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 9999;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+  color: #f8fafc;
+}
+
 @media print {
+  #tc-presentation-bar { display: none !important; }
+  html.tc-presentation-mode main { padding-top: 0.5rem !important; }
   #sidebar, #sidebar-overlay, #topbar, #vista-general, #vista-estado15d,
   #vista-historico, #vista-calendario, #vista-promociones, #vista-admin,
   #cot-panel-lista, #cot-kpis-bar, .no-print { display: none !important; }

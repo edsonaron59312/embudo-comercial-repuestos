@@ -23,8 +23,13 @@ function _aplicarCuotaNuevoVel(lista, all) {
     const cod = String(r.Cod_Asesor_Norm || '').trim();
     const perCuota = String((lastData && lastData.periodo) || (document.getElementById('f-periodo') || {}).value || '2026-11').replace('_', '-');
     if (cod === '999' && perCuota >= '2026-11') {
-      const mMes = Number(r.Meta_Mes_USD || 0) > 0 ? Number(r.Meta_Mes_USD) : 25000;
-      const mEsp = Number(r.Meta_Esperada_USD || 0) > 0 ? Number(r.Meta_Esperada_USD) : Number((mMes * factor).toFixed(2));
+      const hayDia = Boolean((document.getElementById('f-dia') || {}).value);
+      const fTot = (lastData && lastData.meta_factor_tot !== undefined) ? Number(lastData.meta_factor_tot) : 1;
+      const fEsp = (lastData && lastData.meta_factor_esp !== undefined) ? Number(lastData.meta_factor_esp) : factor;
+      const baseMes = Number((25000 * (hayDia ? fTot : 1)).toFixed(2));
+      const baseEsp = Number((25000 * fEsp).toFixed(2));
+      const mMes = Number(r.Meta_Mes_USD || 0) > 0 ? Number(r.Meta_Mes_USD) : baseMes;
+      const mEsp = Number(r.Meta_Esperada_USD || 0) > 0 ? Number(r.Meta_Esperada_USD) : (hayDia ? baseMes : baseEsp);
       return Object.assign({}, r, {
         Asesor: 'Asesor Nuevo',
         Ubi: 'NORTE',
@@ -40,8 +45,11 @@ function _aplicarCuotaNuevoVel(lista, all) {
 function _velMgInfo(r, fac) {
   const cod = String(r.Cod_Asesor_Norm || '').trim();
   const metaMg = (Number(r.Meta_Mg_Pct || 0) > 0) ? Number(r.Meta_Mg_Pct) : (META_MG_INDIV_VEL[cod] !== undefined ? META_MG_INDIV_VEL[cod] : 40.0);
-  const tieneMg = r.Margen_Pct !== undefined && r.Margen_Pct !== null && fac > 0;
-  const mgVal = tieneMg ? Number(r.Margen_Pct) : null;
+  const _mgRaw = (r.Oficial_Margen_Pct !== undefined && r.Oficial_Margen_Pct !== null && Number(r.Oficial_Margen_Pct) !== 0)
+    ? r.Oficial_Margen_Pct
+    : r.Margen_Pct;
+  const tieneMg = _mgRaw !== undefined && _mgRaw !== null && fac > 0;
+  const mgVal = tieneMg ? Number(_mgRaw) : null;
 
   let colorCls = 'text-slate-400';
   let iconoSvg = '';
@@ -370,7 +378,7 @@ function renderVelocimetros() {
     : 'px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50';
 
   const toolbarHtml = `
-    <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl border border-slate-200/90 px-3.5 py-2.5 shadow-sm">
+    <div class="hidden flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl border border-slate-200/90 px-3.5 py-2.5 shadow-sm">
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mr-1">Foco:</span>
         <button type="button" onclick="cambiarVelFiltroEstado('todos')" class="${pillCls(velFiltroEstado === 'todos')}">Todos (${fmtInt(enriquecida.length)})</button>
@@ -401,8 +409,19 @@ function renderVelocimetros() {
 
   const grupos = {};
   lista.forEach(r => {
-    const key = `${r.Ubi || 'OTRA'} | ${r.Zona || 'SIN ZONA'}`;
-    if (!grupos[key]) grupos[key] = { ubi: r.Ubi || 'OTRA', zona: r.Zona || 'SIN ZONA', items: [] };
+    const ubiNorm = String(r.Ubi || 'OTRA').toUpperCase();
+    const fac = Number(r.Neto_Post_NC_USD || 0);
+    const esNorteSinVenta = (ubiNorm === 'NORTE') && (fac <= 0);
+    const zonaFinal = esNorteSinVenta ? 'SIN FACTURACION / CUOTA PENDIENTE' : (r.Zona || 'SIN ZONA');
+    const key = `${r.Ubi || 'OTRA'} | ${zonaFinal}`;
+    if (!grupos[key]) {
+      grupos[key] = {
+        ubi: r.Ubi || 'OTRA',
+        zona: zonaFinal,
+        items: [],
+        _alFinal: esNorteSinVenta,
+      };
+    }
     grupos[key].items.push(r);
   });
 
@@ -410,6 +429,7 @@ function renderVelocimetros() {
     const oa = VEL_ORDEN_UBI[String(a.ubi || '').toUpperCase()] || 99;
     const ob = VEL_ORDEN_UBI[String(b.ubi || '').toUpperCase()] || 99;
     if (oa !== ob) return oa - ob;
+    if (Boolean(a._alFinal) !== Boolean(b._alFinal)) return a._alFinal ? 1 : -1;
     const totA = a.items.reduce((s, x) => s + (x.Neto_Post_NC_USD || 0), 0);
     const totB = b.items.reduce((s, x) => s + (x.Neto_Post_NC_USD || 0), 0);
     return totB - totA;

@@ -1,0 +1,41 @@
+<!-- VISTA 4: CALENDARIO Y HORAS -->
+        <div id="vista-calendario" class="hidden space-y-5">
+          <section class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 id="cal-titulo" class="text-base font-bold text-slate-900">Calendario de Cotizaciones</h2><p class="text-xs text-slate-500">Haz clic en cualquier dia para filtrar las horas y documentos de esa fecha.</p></div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="cal-mes-picker" onchange="renderCalendario()" class="hidden border border-slate-300 text-xs rounded-md px-2.5 py-1.5 bg-white font-semibold"></select>
+                <span id="cal-dia-badge" class="text-xs font-semibold text-sky-900 bg-sky-50 border border-sky-200 px-2.5 py-1 rounded">Periodo completo</span>
+                <button onclick="seleccionarDiaCalendario('')" class="bg-brand-dark text-white text-xs font-semibold px-3 py-1.5 rounded-lg">Ver todo el periodo</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold uppercase text-slate-500">
+              <div class="py-1 bg-slate-100 rounded">Lun</div><div class="py-1 bg-slate-100 rounded">Mar</div><div class="py-1 bg-slate-100 rounded">Mie</div><div class="py-1 bg-slate-100 rounded">Jue</div><div class="py-1 bg-slate-100 rounded">Vie</div><div class="py-1 bg-slate-100 rounded">Sab</div><div class="py-1 bg-slate-100 rounded text-rose-600">Dom</div>
+            </div>
+            <div id="cal-grid" class="grid grid-cols-7 gap-1.5"></div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <div class="tc-segmented">
+                  <button id="cal-dim-asesor" onclick="cambiarCalDim('asesor')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Comparar Asesores</button>
+                  <button id="cal-dim-usuario" onclick="cambiarCalDim('usuario')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Comparar Cotizadores</button>
+                </div>
+                <div class="tc-segmented">
+                  <button id="cal-met-cots" onclick="cambiarCalMetrica('cots')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-teal text-white">Cant. Cotizaciones</button>
+                  <button id="cal-met-usd" onclick="cambiarCalMetrica('usd')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Monto USD</button>
+                </div>
+              </div>
+              <input id="cal-buscar-persona" oninput="renderMatricesCalendario()" type="text" placeholder="Filtrar nombre..." class="border border-slate-300 text-xs rounded-md px-3 py-1.5 w-64 bg-white" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+ </div>
+ <div class="space-y-2">
+ <div class="flex items-center justify-between"><h3 id="titulo-matriz-horas" class="text-sm font-bold text-slate-800">Cotizaciones por Hora</h3><span class="text-[11px] text-slate-500">Clic en cualquier fila para filtrar</span></div>
+ <div class="overflow-x-auto border border-slate-200 rounded-lg"><table class="w-full text-[11px] text-left border-collapse"><thead id="thead-matriz-horas" class="bg-brand-dark text-white sticky top-0 z-10"></thead><tbody id="tbody-matriz-horas" class="divide-y divide-slate-200"></tbody></table></div>
+ </div>
+ <div class="space-y-2 pt-2">
+ <div class="flex items-center justify-between"><h3 id="titulo-matriz-dias" class="text-sm font-bold text-slate-800">Cotizaciones por Dia / Mes</h3><span class="text-[11px] text-slate-500">Clic en un dia o mes para filtrar</span></div>
+ <div class="overflow-x-auto border border-slate-200 rounded-lg"><table class="w-full text-[11px] text-left border-collapse"><thead id="thead-matriz-dias" class="bg-brand-dark text-white sticky top-0 z-10"></thead><tbody id="tbody-matriz-dias" class="divide-y divide-slate-200"></tbody></table></div>
+ </div>
+ </section>
+ </div>

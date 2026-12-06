@@ -1,0 +1,231 @@
+<!-- VISTA 5: COTIZACIONES (DOC) -->
+        <div id="vista-cotizaciones" class="hidden space-y-4">
+          <section id="cot-kpis-bar" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Cotizaciones Generadas</p><p id="vc-kpi-total" class="text-xl font-bold text-slate-900 mt-0.5">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Monto Total Cotizado</p><p id="vc-kpi-monto" class="text-xl font-bold text-brand-teal mt-0.5">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Ticket Promedio</p><p id="vc-kpi-ticket" class="text-xl font-bold text-slate-800 mt-0.5">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Con Pedido / Facturadas</p><p id="vc-kpi-cerradas" class="text-xl font-bold text-emerald-700 mt-0.5">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3 col-span-2 sm:col-span-1"><p class="text-[11px] font-bold text-slate-500 uppercase">Conversion USD</p><p id="vc-kpi-conv" class="text-xl font-bold text-slate-900 mt-0.5">-</p></div>
+          </section>
+          <section class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+            <div id="cot-panel-lista" class="xl:col-span-4 bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col max-h-[78vh]">
+              <div class="p-3 border-b border-slate-200 space-y-2 bg-slate-50 rounded-t-xl">
+                <div class="flex items-center justify-between"><h2 class="text-xs font-bold uppercase text-slate-700">Listado (<span id="vc-count-list">0</span>)</h2><select id="vc-orden" onchange="renderListaCotizacionesDoc()" class="border border-slate-300 text-xs rounded px-2 py-1 bg-white"><option value="fecha_desc">Mas recientes</option><option value="monto_desc">Mayor monto USD</option><option value="monto_asc">Menor monto USD</option></select></div>
+                <div class="flex gap-2"><input id="vc-buscar" oninput="renderListaCotizacionesDoc()" type="text" placeholder="Buscar Nro, cotizador, cliente..." class="border border-slate-300 text-xs rounded px-2.5 py-1.5 flex-1 bg-white" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')"><select id="vc-estatus" onchange="renderListaCotizacionesDoc()" class="border border-slate-300 text-xs rounded px-2 py-1.5 bg-white"><option value="">Todos</option></select></div>
+              </div>
+              <div id="vc-lista-cards" class="divide-y divide-slate-200 overflow-y-auto thin-scroll flex-1"></div>
+            </div>
+            <div id="cot-panel-doc" class="xl:col-span-8 bg-white rounded-xl shadow-sm border border-slate-200 min-h-[78vh]">
+              <div id="doc-placeholder" class="p-12 text-center text-slate-400"><p class="text-sm font-semibold text-slate-600">Selecciona una cotizacion del panel izquierdo</p></div>
+              <div id="doc-render" class="hidden"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- VISTA 6: PROMOCIONES Y REGALOS (PANETONES, ETC.) -->
+        <div id="vista-promociones" class="hidden space-y-5">
+          <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Unidades Cotizadas</p><p id="pr-und-cot" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="pr-usd-cot" class="text-xs text-slate-500 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Unidades Pedidas</p><p id="pr-und-ped" class="text-2xl font-bold text-brand-teal mt-1">-</p><p id="pr-usd-ped" class="text-xs text-slate-500 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Unidades Entregadas / Fact.</p><p id="pr-und-fac" class="text-2xl font-bold text-emerald-700 mt-1">-</p><p id="pr-usd-fac" class="text-xs text-slate-500 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Clientes Beneficiados</p><p id="pr-clientes" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="pr-pedidos-tot" class="text-xs text-slate-500 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 col-span-2 sm:col-span-1"><p class="text-[11px] font-bold text-slate-500 uppercase">Control vs Compra Aceite</p><p id="pr-con-aceite" class="text-2xl font-bold text-emerald-700 mt-1">-</p><p id="pr-sin-aceite" class="text-xs text-rose-700 font-semibold mt-1">-</p></div>
+          </section>
+
+          <section class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 min-w-0 overflow-hidden">
+              <h2 class="text-sm font-bold text-slate-900 mb-3">Unidades Entregadas por Dia (Productos en Campaña)</h2>
+              <div class="h-64"><canvas id="chartPromosDia"></canvas></div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+              <h2 class="text-sm font-bold text-slate-900 mb-3">Entregas por Asesor Comercial</h2>
+              <div class="overflow-x-auto max-h-64 overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+                <table class="w-full text-xs text-left border-collapse">
+                  <thead class="bg-brand-dark text-white sticky top-0">
+                    <tr><th class="px-2.5 py-2">Asesor</th><th class="px-2.5 py-2">Zona</th><th class="px-2.5 py-2 text-right">Pedidos</th><th class="px-2.5 py-2 text-right">Clientes</th><th class="px-2.5 py-2 text-right">Und. Ped.</th><th class="px-2.5 py-2 text-right">Und. Fact.</th><th class="px-2.5 py-2 text-right">Valor Contable</th></tr>
+                  </thead>
+                  <tbody id="tbody-promo-asesor" class="divide-y divide-slate-200"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Detalle de Pedidos con Articulos de Regalo / Promocion</h2>
+                <p class="text-xs text-slate-500">Se alimenta de los articulos con "Rastrear en Promos" activo en la vista Administrador (ej. PANETON).</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="f-promo-aceite" onchange="renderDetallePromos()" class="border border-slate-300 text-xs rounded-md px-2.5 py-1.5 bg-white">
+                  <option value="">Todos los Pedidos</option>
+                  <option value="SI">Solo Con Aceite / Lubricante</option>
+                  <option value="NO">Solo Sin Aceite (Auditoria)</option>
+                </select>
+                <input id="f-promo-buscar" oninput="renderDetallePromos()" type="text" placeholder="Buscar pedido, cliente, producto..." class="border border-slate-300 text-xs rounded-md px-3 py-1.5 w-64" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              </div>
+            </div>
+            <div class="overflow-x-auto max-h-[420px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                  <tr>
+                    <th class="px-2.5 py-2">Nro Pedido</th><th class="px-2.5 py-2">Fecha</th><th class="px-2.5 py-2">Campaña</th>
+                    <th class="px-2.5 py-2">Asesor</th><th class="px-2.5 py-2">Cliente</th><th class="px-2.5 py-2">Producto</th>
+                    <th class="px-2.5 py-2 text-right">Und. Ped.</th><th class="px-2.5 py-2 text-right">Und. Fact.</th>
+                    <th class="px-2.5 py-2 text-right">Valor USD</th><th class="px-2.5 py-2 text-center">Con Aceite</th>
+                    <th class="px-2.5 py-2 text-center sticky-col-r bg-brand-dark">Detalle</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-promo-docs" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+<!-- VISTA: LISTADO DE COMPROBANTES ELECTRONICOS -->
+      <section id="vista-comprobantes" class="hidden space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-[11px] font-semibold uppercase text-slate-500">Comprobantes Listados</p>
+              <span id="comp-kpi-contexto" class="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-slate-700">Tracto USA | Mostrador</span>
+            </div>
+            <p id="comp-kpi-docs" class="text-xl font-extrabold text-slate-900 mt-1">0</p>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+            <p class="text-[11px] font-semibold uppercase text-slate-500">Facturas / Boletas (Sin IGV)</p>
+            <p id="comp-kpi-ventas" class="text-xl font-extrabold text-emerald-700 mt-1">$0.00</p>
+            <p id="comp-kpi-ventas-pen" class="hidden text-[11px] font-semibold text-slate-500 mt-0.5"></p>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+            <p class="text-[11px] font-semibold uppercase text-slate-500">Notas de Credito (Sin IGV)</p>
+            <p id="comp-kpi-nc" class="text-xl font-extrabold text-rose-700 mt-1">$0.00</p>
+            <p id="comp-kpi-nc-pen" class="hidden text-[11px] font-semibold text-rose-600 mt-0.5"></p>
+          </div>
+          <div class="bg-white border border-sky-200 rounded-xl p-3.5 shadow-sm">
+            <p class="text-[11px] font-semibold uppercase text-sky-800">Facturado Neto (Sin IGV)</p>
+            <p id="comp-kpi-neto" class="text-xl font-extrabold text-sky-900 mt-1">$0.00</p>
+            <p id="comp-kpi-neto-pen" class="hidden text-[11px] font-semibold text-sky-700 mt-0.5"></p>
+          </div>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-slate-100">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mr-1">Empresa:</span>
+              <button type="button" data-comp-emp="00000000" onclick="seleccionarEmpresaComprobantes('00000000')"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white shadow-sm transition">
+                Tracto Camiones USA
+              </button>
+              <button type="button" data-comp-emp="00000400" onclick="seleccionarEmpresaComprobantes('00000400')"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+                TRACUSA
+              </button>
+              <button type="button" data-comp-emp="00000100" onclick="seleccionarEmpresaComprobantes('00000100')"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+                GLOBAL BUS
+              </button>
+              <button type="button" data-comp-emp="TODAS" onclick="seleccionarEmpresaComprobantes('TODAS')"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+                Todas
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mr-1">Canal:</span>
+              <button type="button" data-comp-canal="MOSTRADOR" onclick="seleccionarCanalComprobantes('MOSTRADOR')"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white shadow-sm transition">
+                Repuestos Mostrador <span id="comp-cnt-MOSTRADOR" class="ml-1 px-1.5 py-0.5 rounded bg-white/20 text-[10px]">0</span>
+              </button>
+              <button type="button" data-comp-canal="TALLER" onclick="seleccionarCanalComprobantes('TALLER')"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+                Taller <span id="comp-cnt-TALLER" class="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">0</span>
+              </button>
+              <button type="button" data-comp-canal="SINIESTROS" onclick="seleccionarCanalComprobantes('SINIESTROS')"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+                Siniestros <span id="comp-cnt-SINIESTROS" class="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">0</span>
+              </button>
+              <button type="button" data-comp-canal="INTERCOMPANY" onclick="seleccionarCanalComprobantes('INTERCOMPANY')"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+                Intercompany <span id="comp-cnt-INTERCOMPANY" class="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">0</span>
+              </button>
+              <button type="button" data-comp-canal="TODOS" onclick="seleccionarCanalComprobantes('TODOS')"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+                Todos <span id="comp-cnt-TODOS" class="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">0</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="comp-subfiltro-inter" class="hidden flex-wrap items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200">
+            <span class="text-[11px] font-bold text-amber-900 mr-1">Destino Intercompany:</span>
+            <button type="button" data-comp-vinc="TODAS" onclick="seleccionarVinculadaIntercompany('TODAS')"
+              class="px-2.5 py-1 rounded text-[11px] font-bold bg-amber-800 text-white">Todas Vinculadas</button>
+            <button type="button" data-comp-vinc="TRACUSA" onclick="seleccionarVinculadaIntercompany('TRACUSA')"
+              class="px-2.5 py-1 rounded text-[11px] font-semibold bg-white text-amber-900 border border-amber-300 hover:bg-amber-100">Hacia TRACUSA</button>
+            <button type="button" data-comp-vinc="GLOBAL_BUS" onclick="seleccionarVinculadaIntercompany('GLOBAL_BUS')"
+              class="px-2.5 py-1 rounded text-[11px] font-semibold bg-white text-amber-900 border border-amber-300 hover:bg-amber-100">Hacia GLOBAL BUS</button>
+            <button type="button" data-comp-vinc="OTRA_VINCULADA" onclick="seleccionarVinculadaIntercompany('OTRA_VINCULADA')"
+              class="px-2.5 py-1 rounded text-[11px] font-semibold bg-white text-amber-900 border border-amber-300 hover:bg-amber-100">Otras del Grupo</button>
+          </div>
+
+          <div class="flex flex-wrap items-end gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Desde</label>
+              <input id="comp-f-desde" type="date" class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-sky-600">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Hasta</label>
+              <input id="comp-f-hasta" type="date" class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-sky-600">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tipo</label>
+              <select id="comp-f-tipo" onchange="cargarComprobantesElectronicos()" class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-sky-600">
+                <option value="">Todos (FA, BV, NC, ND)</option>
+                <option value="FA">Facturas (FA)</option>
+                <option value="BV">Boletas (BV)</option>
+                <option value="NC">Notas de Credito (NC)</option>
+                <option value="ND">Notas de Debito (ND)</option>
+              </select>
+            </div>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+              <input id="comp-f-solo-repuestos" type="checkbox" checked onchange="cargarComprobantesElectronicos()" class="rounded border-slate-300 text-sky-700 focus:ring-0">
+              <span>Solo Repuestos</span>
+            </label>
+            <button type="button" id="comp-badge-reglas" onclick="if(typeof toggleReglasNegocio==='function') toggleReglasNegocio()" title="Sincronizado con Administrador de Reglas (Clientes y Productos)" class="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 transition">Reglas Admin: ON</button>
+            <div class="flex-1 min-w-[220px]">
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Buscar (Serie-Numero, RUC, Cliente o Pedido)</label>
+              <input id="comp-f-buscar" name="filtro_comprobante_busqueda" type="search"
+                autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                data-lpignore="true" data-form-type="other"
+                readonly onpointerdown="this.removeAttribute('readonly');" onfocus="this.removeAttribute('readonly');"
+                placeholder="Ej. FF03-106332, 20100814162, PRISMA..."
+                onkeydown="if(event.key==='Enter') cargarComprobantesElectronicos()"
+                class="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-sky-600">
+            </div>
+            <button type="button" onclick="cargarComprobantesElectronicos()"
+              class="px-4 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90 transition">
+              Buscar
+            </button>
+          </div>
+
+          <div class="overflow-x-auto border border-slate-200 rounded-lg">
+            <table data-export-name="Comprobantes_Electronicos" class="w-full text-left border-collapse">
+              <thead class="bg-slate-900 text-white text-[11px] uppercase">
+                <tr>
+                  <th class="p-2.5 text-center">Tipo</th>
+                  <th class="p-2.5">Comprobante</th>
+                  <th class="p-2.5">Fecha Emision</th>
+                  <th class="p-2.5">RUC / DNI</th>
+                  <th class="p-2.5">Cliente</th>
+                  <th class="p-2.5">Vendedor / Canal</th>
+                  <th class="p-2.5">Pedido</th>
+                  <th class="p-2.5 text-right">Valor Venta (Sin IGV)</th>
+                  <th class="p-2.5 text-center">PDF</th>
+                </tr>
+              </thead>
+              <tbody id="comp-tbody" class="bg-white divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="comp-paginacion" class="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-600"></div>
+        </div>
+      </section>

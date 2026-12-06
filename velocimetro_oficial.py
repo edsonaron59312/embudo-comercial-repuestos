@@ -1,3 +1,4 @@
+import argparse
 from datetime import date, datetime, timedelta
 import json
 import os
@@ -61,8 +62,9 @@ Movimientos AS (
         END AS notas_credito_usd,
         (CD.MontoBrutoExt - CD.MontoDescuentoExt) *
             CASE WHEN CR.TipoComprobante = 'NC' THEN -1 ELSE 1 END AS venta_neta_usd,
-        IM.PrecioUnitarioDolares * CD.Cantidad *
-            CASE WHEN CR.TipoComprobante = 'NC' THEN -1 ELSE 1 END AS costo_usd
+        IM.Item AS item_raw,
+        COALESCE(IM.PrecioUnitarioDolares, 0) AS costo_mast_usd,
+        CD.Cantidad * CASE WHEN CR.TipoComprobante = 'NC' THEN -1 ELSE 1 END AS cantidad
     FROM IN_ComprobanteDetalle CD WITH (NOLOCK)
     INNER JOIN CR_inComprobanteAcum CR WITH (NOLOCK)
         ON CD.UnidadReplicacion = CR.UnidadReplicacion
@@ -131,8 +133,9 @@ Movimientos AS (
         END AS notas_credito_usd,
         (CD.MontoBrutoExt - CD.MontoDescuentoExt) *
             CASE WHEN IC.TipoComprobante = 'NC' THEN -1 ELSE 1 END AS venta_neta_usd,
-        IM.PrecioUnitarioDolares * CD.Cantidad *
-            CASE WHEN IC.TipoComprobante = 'NC' THEN -1 ELSE 1 END AS costo_usd
+        IM.Item AS item_raw,
+        COALESCE(IM.PrecioUnitarioDolares, 0) AS costo_mast_usd,
+        CD.Cantidad * CASE WHEN IC.TipoComprobante = 'NC' THEN -1 ELSE 1 END AS cantidad
     FROM IN_Comprobante IC WITH (NOLOCK)
     INNER JOIN IN_ComprobanteDetalle CD WITH (NOLOCK)
         ON CD.UnidadReplicacion = IC.UnidadReplicacion
@@ -169,45 +172,71 @@ Movimientos AS (
         AND IC.TipoComprobante IN ('FA', 'BV', 'NC', 'DR', 'LD')
         AND IC.FechaEmision >= ?
         AND IC.FechaEmision < ?
-        AND CAST(IC.FechaEmision AS DATE) > COALESCE(
-            (
-                SELECT MAX(CAST(CR2.FechaEmision AS DATE))
-                FROM CR_inComprobanteAcum CR2 WITH (NOLOCK)
-                WHERE CR2.FechaEmision >= ?
-                  AND CR2.FechaEmision < ?
-            ),
-            '1900-01-01'
+        AND NOT EXISTS (
+            SELECT 1
+            FROM CR_inComprobanteAcum CR2 WITH (NOLOCK)
+            WHERE CR2.UnidadReplicacion = IC.UnidadReplicacion
+              AND CR2.companyowner = IC.companyowner
+              AND CR2.Comprobante = IC.Comprobante
+              AND CR2.FechaEmision >= ?
+              AND CR2.FechaEmision < ?
         )
+),
+SkusFecha AS (
+    SELECT DISTINCT item_raw, fecha
+    FROM Movimientos
+),
+CostoKardexFecha AS (
+    SELECT
+        SF.item_raw,
+        SF.fecha,
+        K.PrecioUnitarioDolares AS costo_kardex_usd
+    FROM SkusFecha SF
+    OUTER APPLY (
+        SELECT TOP 1
+            K1.PrecioUnitarioDolares
+        FROM WH_Kardex K1 WITH (NOLOCK)
+        WHERE K1.Item = SF.item_raw
+          AND K1.Periodo >= CONVERT(VARCHAR(6), DATEADD(MONTH, -24, CAST(SF.fecha AS DATE)), 112)
+          AND K1.Fecha < DATEADD(DAY, 1, CAST(SF.fecha AS DATE))
+          AND ISNULL(K1.PrecioUnitarioDolares, 0) > 0
+        ORDER BY K1.Periodo DESC, K1.Fecha DESC
+    ) K
 )
 SELECT
-    fecha,
-    MAX(fecha_hora) AS fecha_hora,
-    comprobante,
-    tipo_comprobante,
-    id_vendedor,
-    MAX(vendedor) AS vendedor,
-    sucursal,
-    region_mayor,
-    cliente_nombre,
-    cliente_ruc,
-    codigo_repuesto,
-    descripcion_repuesto,
-    CAST(SUM(venta_bruta_usd) AS DECIMAL(18, 2)) AS venta_bruta_usd,
-    CAST(SUM(notas_credito_usd) AS DECIMAL(18, 2)) AS notas_credito_usd,
-    CAST(SUM(venta_neta_usd) AS DECIMAL(18, 2)) AS venta_neta_usd,
-    CAST(SUM(costo_usd) AS DECIMAL(18, 2)) AS costo_usd
-FROM Movimientos
+    M.fecha,
+    MAX(M.fecha_hora) AS fecha_hora,
+    M.comprobante,
+    M.tipo_comprobante,
+    M.id_vendedor,
+    MAX(M.vendedor) AS vendedor,
+    M.sucursal,
+    M.region_mayor,
+    M.cliente_nombre,
+    M.cliente_ruc,
+    M.codigo_repuesto,
+    M.descripcion_repuesto,
+    CAST(SUM(M.venta_bruta_usd) AS DECIMAL(18, 2)) AS venta_bruta_usd,
+    CAST(SUM(M.notas_credito_usd) AS DECIMAL(18, 2)) AS notas_credito_usd,
+    CAST(SUM(M.venta_neta_usd) AS DECIMAL(18, 2)) AS venta_neta_usd,
+    CAST(SUM(COALESCE(NULLIF(CK.costo_kardex_usd, 0), M.costo_mast_usd, 0) * M.cantidad) AS DECIMAL(18, 2)) AS costo_usd,
+    CAST(SUM(COALESCE(M.costo_mast_usd, 0) * M.cantidad) AS DECIMAL(18, 2)) AS costo_maestro_usd,
+    CAST(SUM(M.cantidad) AS DECIMAL(18, 2)) AS cantidad
+FROM Movimientos M
+LEFT JOIN CostoKardexFecha CK
+    ON CK.item_raw = M.item_raw
+   AND CK.fecha = M.fecha
 GROUP BY
-    fecha,
-    comprobante,
-    tipo_comprobante,
-    id_vendedor,
-    sucursal,
-    region_mayor,
-    cliente_nombre,
-    cliente_ruc,
-    codigo_repuesto,
-    descripcion_repuesto;
+    M.fecha,
+    M.comprobante,
+    M.tipo_comprobante,
+    M.id_vendedor,
+    M.sucursal,
+    M.region_mayor,
+    M.cliente_nombre,
+    M.cliente_ruc,
+    M.codigo_repuesto,
+    M.descripcion_repuesto
 """
 
 
@@ -271,6 +300,8 @@ CREATE TABLE IF NOT EXISTS velocimetro_oficial_detalle (
     notas_credito_usd    REAL    NOT NULL DEFAULT 0,
     venta_neta_usd       REAL    NOT NULL DEFAULT 0,
     costo_usd            REAL    NOT NULL DEFAULT 0,
+    costo_maestro_usd    REAL    NOT NULL DEFAULT 0,
+    cantidad             REAL    NOT NULL DEFAULT 1,
     actualizado_en       TEXT    NOT NULL
 );
 """
@@ -367,7 +398,7 @@ def obtener_velocimetro_diario_raw(anno: int, mes: int) -> pd.DataFrame:
     if df.empty:
         return df
 
-    for col in ["venta_bruta_usd", "notas_credito_usd", "venta_neta_usd", "costo_usd"]:
+    for col in ["venta_bruta_usd", "notas_credito_usd", "venta_neta_usd", "costo_usd", "costo_maestro_usd"]:
         df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0).round(2)
 
     for col in [
@@ -394,7 +425,7 @@ def consolidar_mensual_desde_diario(df_raw: pd.DataFrame) -> pd.DataFrame:
         venta_bruta_usd=("venta_bruta_usd", "sum"),
         notas_credito_usd=("notas_credito_usd", "sum"),
         venta_neta_usd=("venta_neta_usd", "sum"),
-        costo_usd=("costo_usd", "sum"),
+        costo_usd=("costo_maestro_usd", "sum"),
     )
 
     df = pd.merge(
@@ -471,7 +502,7 @@ def construir_payload_diario(df_raw: pd.DataFrame, anno: int, mes: int) -> List[
         venta_bruta_usd=("venta_bruta_usd", "sum"),
         notas_credito_usd=("notas_credito_usd", "sum"),
         venta_neta_usd=("venta_neta_usd", "sum"),
-        costo_usd=("costo_usd", "sum"),
+        costo_usd=("costo_maestro_usd", "sum"),
     )
     records: List[Dict[str, Any]] = []
     for row in g.to_dict(orient="records"):
@@ -487,6 +518,7 @@ def construir_payload_diario(df_raw: pd.DataFrame, anno: int, mes: int) -> List[
             "notas_credito_usd": round(float(row["notas_credito_usd"]), 2),
             "venta_neta_usd": round(float(row["venta_neta_usd"]), 2),
             "costo_usd": round(float(row["costo_usd"]), 2),
+            "cantidad": round(float(row.get("cantidad", 1) or 1), 2),
             "actualizado_en": timestamp,
         })
     return records
@@ -517,6 +549,8 @@ def construir_payload_detalle(df_raw: pd.DataFrame, anno: int, mes: int) -> List
             "notas_credito_usd": round(float(row["notas_credito_usd"]), 2),
             "venta_neta_usd": round(float(row["venta_neta_usd"]), 2),
             "costo_usd": round(float(row["costo_usd"]), 2),
+            "costo_maestro_usd": round(float(row["costo_maestro_usd"]), 2),
+            "cantidad": round(float(row.get("cantidad", 1) or 1), 2),
             "actualizado_en": timestamp,
         })
     return records
@@ -586,16 +620,17 @@ def guardar_en_sqlite(
     INSERT INTO velocimetro_oficial_detalle (
         anno, mes, fecha, fecha_hora, comprobante, tipo_comprobante, id_vendedor, vendedor, sucursal, region_mayor,
         cliente_nombre, cliente_ruc, codigo_repuesto, descripcion_repuesto,
-        venta_bruta_usd, notas_credito_usd, venta_neta_usd, costo_usd, actualizado_en
+        venta_bruta_usd, notas_credito_usd, venta_neta_usd, costo_usd, costo_maestro_usd, cantidad, actualizado_en
     )
     VALUES (
         :anno, :mes, :fecha, :fecha_hora, :comprobante, :tipo_comprobante, :id_vendedor, :vendedor, :sucursal, :region_mayor,
         :cliente_nombre, :cliente_ruc, :codigo_repuesto, :descripcion_repuesto,
-        :venta_bruta_usd, :notas_credito_usd, :venta_neta_usd, :costo_usd, :actualizado_en
+        :venta_bruta_usd, :notas_credito_usd, :venta_neta_usd, :costo_usd, :costo_maestro_usd, :cantidad, :actualizado_en
     );
     """
 
-    with sqlite3.connect(db_path) as conn:
+    with sqlite3.connect(db_path, timeout=60) as conn:
+        conn.execute("PRAGMA busy_timeout = 60000")
         conn.execute(DDL_SQLITE_VELOCIMETRO)
         conn.execute(DDL_SQLITE_VELOCIMETRO_DIARIO)
         _cols_det = [r[1] for r in conn.execute("PRAGMA table_info(velocimetro_oficial_detalle)").fetchall()]
@@ -671,8 +706,18 @@ def sincronizar_mes(
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Sincroniza el velocimetro oficial y detalle de ventas.")
+    parser.add_argument("--mes", type=str, default=None, help="Periodo en formato YYYY-MM (por defecto: mes actual).")
+    args = parser.parse_args()
+
     hoy = datetime.now()
-    print(f"Driver seleccionado: {obtener_driver_sqlserver()}")
-    registros = sincronizar_mes(hoy.year, hoy.month, cuotas_por_id=None, exportar_json=True)
+    if args.mes:
+        partes = args.mes.strip().replace("_", "-").split("-")
+        anno_obj, mes_obj = int(partes[0]), int(partes[1])
+    else:
+        anno_obj, mes_obj = hoy.year, hoy.month
+
+    print(f"Driver seleccionado: {obtener_driver_sqlserver()} | Periodo: {anno_obj}-{mes_obj:02d}")
+    registros = sincronizar_mes(anno_obj, mes_obj, cuotas_por_id=None, exportar_json=True)
     tot_neto = sum(r["venta_neta_usd"] for r in registros)
-    print(f"Registros sincronizados en {SQLITE_DB_PATH}: {len(registros)} | Total neto mes (sin gratuitas/excluidos): ${tot_neto:,.2f}")
+    print(f"Registros sincronizados ({anno_obj}-{mes_obj:02d}) en {SQLITE_DB_PATH}: {len(registros)} | Total neto mes (sin gratuitas/excluidos): ${tot_neto:,.2f}")

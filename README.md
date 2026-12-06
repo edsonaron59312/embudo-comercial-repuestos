@@ -1,29 +1,65 @@
-# Sistema de Flujo de Ventas para TRACTOCAMIONES
+# Sistema de Flujo de Ventas para TRACTOCAMIONES (Arquitectura v5)
 
-Plataforma analitica comercial y de rentabilidad desarrollada para el seguimiento del embudo de repuestos, cumplimiento de cuotas por zona y auditoria de margenes con costos reales de Spring ERP.
+Plataforma analítica comercial y de rentabilidad desarrollada para el seguimiento en tiempo real del embudo de repuestos, cumplimiento de cuotas por zona y auditoría de márgenes con costos reales de Spring ERP.
 
-**Autoria:** Edson Aron Velasquez Aguado
+**Autoría:** Edson Aron Velasquez Aguado
 
-## Arquitectura y Stack Tecnologico
+---
 
-- **Backend:** Python, FastAPI, Uvicorn, Pandas, NumPy.
-- **Almacenamiento Local:**
-  - `cache_embudo_spring.db` (SQLite): cache incremental sincronizado desde Spring ERP por periodo.
-  - `config_negocio.db` (SQLite): reglas de exclusion de clientes, productos especiales y metas versionadas por periodo.
-- **Frontend:** HTML5, Tailwind CSS, Chart.js y JavaScript modular.
-- **Exposicion segura:** Cloudflare Tunnel + autenticacion Basic Auth.
+## Arquitectura Modular (v5)
 
-## Modulos Principales
+```text
+app_embudo/
+├── main.py                  # Servidor Web FastAPI puro (lifespan, middlewares ASGI, healthchecks)
+├── worker.py                # Proceso ETL dedicado (sync incremental, indexación, backups WAL, heartbeat)
+├── core/
+│   ├── settings.py          # Configuración tipada desde .env (Pydantic)
+│   ├── security.py          # Zero-Trust RBAC, cookies HttpOnly + Bearer, DataScope y rate-limiting
+│   ├── db.py                # Conexiones SQLite con busy_timeout y respaldos atómicos en caliente
+│   ├── analytics_engine.py  # 128 índices compuestos + vistas canónicas (vw_fact_*) + soporte DuckDB
+│   ├── data_loader.py       # Caché granular por mes (MONTH_CACHE) sensible a SQLite WAL
+│   ├── response_cache.py    # Caché LRU thread-safe reactivo a versión de sincronización
+│   ├── sync_tracker.py      # Bitácora persistente de corridas ETL (sync_runs y sync_metadata)
+│   ├── assets.py            # Versionado automático SHA-256 (?v=<hash>) y Cache-Control immutable
+│   └── logging_config.py    # Logs JSONL estructurados con rotación automática en logs/
+├── domains/                 # Dominios desacoplados de negocio
+│   ├── embudo/              # Tablero general, evolución histórica, detalle documento, sync
+│   ├── rentabilidad/        # Radiografía de asesor y exportación de rentabilidad
+│   ├── clientes/            # Pareto ABC, retención, clientes inactivos, radiografía 360
+│   ├── comprobantes/        # Comprobantes electrónicos FE, alertas en vivo y emisión PDF SUNAT
+│   ├── pricing_radar/       # Radar de margen diario y radar preventivo
+│   ├── promociones/         # Seguimiento de campañas y obsequios
+│   └── exportaciones/       # Exportador Excel corporativo multi-módulo
+├── integrations/
+│   └── spring_erp.py        # Adaptador resiliente de conexiones/cursores hacia SQL Server Spring ERP
+├── routers/                 # Autenticación RBAC, administración, velocímetro oficial y stock live
+├── templates/               # Layout modular Jinja2 (partials/ y views/ por módulo)
+└── static/                  # CSS corporativo y módulos JS con AppStore y auto-refresh inteligente
+```
 
-1. **Tablero General:** Embudo de cotizaciones, pedidos totales, pendientes por facturar, facturacion neta post-NC y notas de credito.
-2. **Velocimetros Zonas:** Tarjetas por sede y zona (`Centro`, `Norte`, `Sur`) con avance esperado al corte y `% Margen` real frente al objetivo individual.
-3. **Rentabilidad y Margen:** Consolidado por zona con costos reales de Spring ERP, metas de margen individual, meta global al 40%, semaforizacion, sparklines de 7 dias, exportacion a Excel, copia de resumen ejecutivo e impresion PDF.
-4. **Slide-Over Drawer:** Radiografia del asesor con Top 5 clientes, pedidos pendientes, tendencia diaria y radar de SKUs con menor margen.
-5. **Administrador:** Gestion persistente de exclusiones, regalos y metas/vigencias por periodo con clonacion mensual.
-6. **Automatizacion:** Auto-Sync cada 30 minutos (Lun-Sab 08:00-19:00) y respaldo diario de `config_negocio.db` en `backups/`.
+---
 
-## Ejecucion Local
+## Operación y Comandos Principales
 
-    python -m app_embudo.main
+### 1. Diagnóstico y Ejecución en Producción
+- **Consultar estado de salud en vivo y últimos logs estructurados (`web.log` y `worker.log`):**
+  ```powershell
+  python -m app_embudo.ops_cli status
+  ```
+- **Scripts auxiliares PowerShell en `ops/`:** `iniciar_produccion.ps1`, `estado_produccion.ps1`, `detener_produccion.ps1`.
 
-El servidor queda disponible en `http://127.0.0.1:5050`.
+### 2. Ejecución individual por consola
+- **Worker ETL e Indexador Analítico:** `python -m app_embudo.worker`
+- **Servidor Web (`http://127.0.0.1:5050`):** `python -m app_embudo.main`
+
+### 3. Observabilidad y Logs Rotativos
+- `logs/web.log`: Telemetría JSONL de peticiones HTTP (`req_id`, `duration_ms`, usuario, rol, alertas de lentitud `>1500 ms` y auditoría administrativa), rotación automática `5 MB × 5`.
+- `logs/worker.log`: Trazabilidad JSONL de ciclos de sincronización Spring ERP, vistas canónicas y respaldos diarios.
+- Endpoints de monitoreo: `/api/health`, `/api/health/deep?check_erp=1`, `/api/sync/status` y `/api/admin/logs`.
+
+### 4. Suite Oficial de Pruebas Automatizadas
+Ejecuta todas las pruebas de seguridad RBAC, reglas de negocio, backups SQLite WAL, motor analítico, plantillas modulares y logs en una base temporal aislada (sin tocar datos de producción):
+
+```powershell
+python -m unittest discover -s tests -v
+```

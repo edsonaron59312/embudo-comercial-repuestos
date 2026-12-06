@@ -1,0 +1,211 @@
+<!-- VISTA 2: CONTROL 15 DIAS Y BALAS -->
+        <div id="vista-estado15d" class="hidden space-y-5">
+          <section class="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            <div class="bg-white rounded-xl shadow-sm border-l-4 border-l-rose-600 border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-rose-700 uppercase">Criticas por Vencer (0 - 2 dias)</p>
+              <p id="sem-crit-docs" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="sem-crit-usd" class="text-xs font-semibold text-rose-700 mt-1">-</p>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border-l-4 border-l-amber-500 border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-amber-700 uppercase">Seguimiento Prioritario (3 - 7 dias)</p>
+              <p id="sem-prio-docs" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="sem-prio-usd" class="text-xs font-semibold text-amber-700 mt-1">-</p>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border-l-4 border-l-sky-600 border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-sky-700 uppercase">Vigentes Normales (8 - 15 dias)</p>
+              <p id="sem-norm-docs" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="sem-norm-usd" class="text-xs font-semibold text-sky-700 mt-1">-</p>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border-l-4 border-l-slate-700 border border-slate-200 p-4">
+              <p class="text-[11px] font-bold text-slate-600 uppercase">Vencidas / Canceladas (&gt; 15 dias)</p>
+              <p id="sem-venc-docs" class="text-2xl font-bold text-slate-900 mt-1">-</p>
+              <p id="sem-venc-usd" class="text-xs font-semibold text-slate-600 mt-1">-</p>
+            </div>
+          </section>
+
+          <section class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">1. Estado de Cotizaciones por Creacion (Avance 100% Cuadrado - Regla 15 Dias)</h2>
+                <p class="text-xs text-slate-500">Creadas = Aprob. Mismo Dia + Aprob. Dias Post. + Vigentes (&lt;=15d) + Vencidas (&gt;15d). Clic en una fila para filtrar.</p>
+              </div>
+              <span id="badge-corte-15d" class="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded"></span>
+            </div>
+            <div class="overflow-x-auto max-h-[360px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                  <tr>
+                    <th id="th-coh-tiempo" class="px-2.5 py-2 whitespace-nowrap">Dia Creacion</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Creadas</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Aprob. Mismo Dia</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Aprob. Dias Post.</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Facturadas (Univ.)</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Vigentes (&lt;=15d)</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Vencidas (&gt;15d)</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Monto Cotizado</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Fact. de esas Cotiz.</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">% Cierre D0</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">% Pedido</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">% Factura</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-cohorte" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Pedidos Aprobados: Cierre Mismo Dia vs Arrastre de Dias Pasados (Venta Real del Dia)</h2>
+              <p class="text-xs text-slate-500">Agrupado por Fecha de Pedido. Suma todos los pedidos del dia: cotizaciones del mismo dia + arrastre + directos.</p>
+            </div>
+            <div class="overflow-x-auto border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                  <tr>
+                    <th id="th-ges-tiempo" class="px-2.5 py-2 whitespace-nowrap">Dia Aprobacion</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Total Pedidos</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">De Cotiz. Mismo Dia</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">De Cotiz. Arrastre</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Pedidos Directos</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Ped. Facturados</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">USD Mismo Dia</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">USD Arrastre</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">USD Directos</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Total Pedido USD</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Neto Post-NC USD</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-gestion" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">3. Cartera Abierta en Riesgo de Cancelacion (Ordenada por Dias Restantes)</h2>
+                <p class="text-xs text-slate-500">Cotizaciones sin pedido dentro de la ventana de 15 dias.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="f-sem-cartera" onchange="renderTablaPorVencer()" class="border border-slate-300 text-xs rounded-md px-2.5 py-1.5 bg-white">
+                  <option value="">Todos los Semaforos</option>
+                  <option value="CRITICO_0_2D">Solo Criticas (0 - 2 dias)</option>
+                  <option value="PRIORITARIO_3_7D">Solo Prioritarias (3 - 7 dias)</option>
+                  <option value="NORMAL_8_15D">Solo Normales (8 - 15 dias)</option>
+                </select>
+                <input id="f-buscar-cartera" oninput="renderTablaPorVencer()" type="text" placeholder="Buscar Nro, asesor, cotizador o cliente..." class="border border-slate-300 text-xs rounded-md px-3 py-1.5 w-64" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+              </div>
+            </div>
+            <div class="overflow-x-auto max-h-[340px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                  <tr>
+                    <th class="px-2.5 py-2 whitespace-nowrap">Nro Cotizacion</th>
+                    <th class="px-2.5 py-2 whitespace-nowrap">Fecha Creacion</th>
+                    <th class="px-2.5 py-2 text-center whitespace-nowrap">Antiguedad</th>
+                    <th class="px-2.5 py-2 text-center whitespace-nowrap">Dias Rest.</th>
+                    <th class="px-2.5 py-2 text-center whitespace-nowrap">Semaforo</th>
+                    <th class="px-2.5 py-2 whitespace-nowrap">Asesor</th>
+                    <th class="px-2.5 py-2 whitespace-nowrap">Cotizador</th>
+                    <th class="px-2.5 py-2">Cliente</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Monto USD</th>
+                    <th class="px-2.5 py-2 text-center whitespace-nowrap sticky-col-r bg-brand-dark">Doc</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-por-vencer" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">4. Graficos de Balas: Cotizaciones vs Pedido vs Facturado</h2>
+                <p id="subtitulo-balas" class="text-xs text-slate-500">Modo Venta Real</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btn-balas-modo-op" onclick="cambiarModoBalas('operativo')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-700 text-white">Venta Real (Mismo Dia + Arrastre)</button>
+                <button id="btn-balas-modo-coh" onclick="cambiarModoBalas('cohorte')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Avance de Cotizaciones</button>
+                <span class="text-slate-300 px-1">|</span>
+                <button id="btn-balas-asesor" onclick="cambiarDimBalas('asesor')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Por Asesor</button>
+                <button id="btn-balas-usuario" onclick="cambiarDimBalas('usuario')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Por Cotizador</button>
+                <button id="btn-balas-tiempo" onclick="cambiarDimBalas('tiempo')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Por Dia / Mes</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs"><span class="font-bold text-slate-800 uppercase">Bala Global - Cantidad (Documentos)</span><span id="bala-glob-cant-pct" class="font-bold text-emerald-700">-</span></div>
+                <div class="relative h-7 bg-slate-300 rounded overflow-hidden">
+                  <div id="bala-glob-cant-ped" class="absolute inset-y-1 left-0 bg-blue-400 rounded-r transition-all" style="width:0%"></div>
+                  <div id="bala-glob-cant-fac" class="absolute inset-y-2 left-0 bg-emerald-600 rounded-r transition-all" style="width:0%"></div>
+                </div>
+                <div id="bala-glob-cant-det" class="flex flex-wrap justify-between text-[11px] text-slate-600"></div>
+              </div>
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs"><span class="font-bold text-slate-800 uppercase">Bala Global - Valorizado (USD)</span><span id="bala-glob-usd-pct" class="font-bold text-emerald-700">-</span></div>
+                <div class="relative h-7 bg-slate-300 rounded overflow-hidden">
+                  <div id="bala-glob-usd-ped" class="absolute inset-y-1 left-0 bg-blue-400 rounded-r transition-all" style="width:0%"></div>
+                  <div id="bala-glob-usd-fac" class="absolute inset-y-2 left-0 bg-emerald-600 rounded-r transition-all" style="width:0%"></div>
+                </div>
+                <div id="bala-glob-usd-det" class="flex flex-wrap justify-between text-[11px] text-slate-600"></div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-5 pt-1">
+              <div class="border border-slate-200 rounded-lg p-3.5 min-w-0 overflow-hidden">
+                <h3 id="titulo-bala-cant" class="text-sm font-bold text-slate-800 mb-2">Grafico de Balas - Cantidad</h3>
+                <div id="wrap-chart-balas-cant" class="relative w-full" style="height:420px;"><canvas id="chartBalasCant"></canvas></div>
+              </div>
+              <div class="border border-slate-200 rounded-lg p-3.5 min-w-0 overflow-hidden">
+                <h3 id="titulo-bala-usd" class="text-sm font-bold text-slate-800 mb-2">Grafico de Balas - Valorizado USD</h3>
+                <div id="wrap-chart-balas-usd" class="relative w-full" style="height:420px;"><canvas id="chartBalasUsd"></canvas></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- VISTA 3: EVOLUCION HISTORICA -->
+        <div id="vista-historico" class="hidden space-y-5">
+          <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Cotizado Historico</p><p id="hkpi-tot-cot" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="hkpi-prom-cot" class="text-xs text-slate-600 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Facturado Neto Historico</p><p id="hkpi-tot-neto" class="text-2xl font-bold text-emerald-700 mt-1">-</p><p id="hkpi-prom-neto" class="text-xs text-slate-600 mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Volumen Documentos</p><p id="hkpi-docs" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="hkpi-meses" class="text-xs text-brand-teal mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Mejor Mes Facturado</p><p id="hkpi-mejor-mes" class="text-2xl font-bold text-brand-teal mt-1">-</p><p id="hkpi-mejor-usd" class="text-xs text-emerald-700 font-semibold mt-1">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 col-span-2 sm:col-span-1"><p class="text-[11px] font-bold text-slate-500 uppercase">Variacion Ultimo Mes</p><p id="hkpi-var-mom" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="hkpi-ultimo-mes" class="text-xs text-slate-600 mt-1">-</p></div>
+          </section>
+
+          <section class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 min-w-0 overflow-hidden">
+              <h2 class="text-sm font-bold text-slate-800 mb-3">Evolucion Mensual: Cotizado vs Pedido vs Facturado Neto (USD)</h2>
+              <div class="h-72"><canvas id="chartHistMontos"></canvas></div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 min-w-0 overflow-hidden">
+              <h2 class="text-sm font-bold text-slate-800 mb-3">Evolucion Mensual: Cotizaciones vs Pedidos y % Conversion</h2>
+              <div class="h-72"><canvas id="chartHistDocs"></canvas></div>
+            </div>
+          </section>
+
+          <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+            <div class="mb-3">
+              <h2 class="text-sm font-bold text-slate-800">Comparativo Mensual Historico</h2>
+              <p class="text-xs text-slate-500">Haz clic en cualquier fila para abrir el Tablero General de ese mes.</p>
+            </div>
+            <div class="overflow-x-auto max-h-[460px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                  <tr>
+                    <th class="px-2.5 py-2 whitespace-nowrap">Mes</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Cotizaciones</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Monto Cotizado</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Ticket Prom.</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Conv. Cot USD</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Pedidos</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Monto Pedido</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Facturado Bruto</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Notas Credito</th><th class="px-2.5 py-2 text-right whitespace-nowrap">Neto Post-NC</th>
+                    <th class="px-2.5 py-2 text-right whitespace-nowrap">Var. MoM</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-historico" class="divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
