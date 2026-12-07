@@ -64,11 +64,19 @@ def obtener_alertas_facturacion(
             if "comprobante" not in cols:
                 return vacio
 
+            _ahora_al = datetime.now()
+            _es_periodo_actual = (int(anno_v), int(mes_v)) >= (_ahora_al.year, _ahora_al.month)
+            _param_dia_raw = str(locals().get("fecha") or locals().get("dia") or "").strip()
+            _tiene_dia_explicito = bool(re.match(r"^\d{4}-\d{2}-\d{2}$", _param_dia_raw))
+
+            if _es_periodo_actual and not _tiene_dia_explicito:
+                fecha_obj = _ahora_al.strftime("%Y-%m-%d")
+
             cnt_f = conn.execute(
                 "SELECT COUNT(*) FROM velocimetro_oficial_detalle WHERE anno = ? AND mes = ? AND fecha = ?",
                 (anno_v, mes_v, fecha_obj),
             ).fetchone()[0]
-            if cnt_f == 0:
+            if cnt_f == 0 and (not _es_periodo_actual) and (not _tiene_dia_explicito):
                 max_f = conn.execute(
                     "SELECT MAX(fecha) FROM velocimetro_oficial_detalle WHERE anno = ? AND mes = ?",
                     (anno_v, mes_v),

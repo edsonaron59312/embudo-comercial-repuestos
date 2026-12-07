@@ -573,6 +573,29 @@
     }
   }
 
+  function _radarRolPermitidoSync(userObj) {
+    let u = userObj;
+    if (!u) {
+      try { u = JSON.parse(localStorage.getItem('tc_auth_user') || 'null'); }
+      catch (_) { u = null; }
+    }
+    const r = String((u && u.rol) || '').trim().toUpperCase();
+    return r === 'ADMIN_MAESTRO' || r === 'GERENCIA_REPUESTOS';
+  }
+
+  function _limpiarRadarSiNoAutorizado(userObj) {
+    if (!_radarRolPermitidoSync(userObj)) {
+      const btn = document.getElementById('nav-radar-margen');
+      if (btn) btn.remove();
+      ['panel-radar-margen', 'vista-radar-margen'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+      return false;
+    }
+    return true;
+  }
+
   const ROLES_PERMITIDOS_RADAR = new Set(['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS']);
   let _accesoRadarPermitido = false;
 
@@ -614,6 +637,7 @@
       if (existente) existente.remove();
       return;
     }
+    if (!_limpiarRadarSiNoAutorizado()) return;
     if (document.getElementById('nav-radar-margen')) return;
     const refBtn = Array.from(document.querySelectorAll('aside button, aside a, nav button, nav a'))
       .find(el => /Cotizaciones \(Doc\)/i.test(el.textContent || ''));
@@ -684,4 +708,9 @@
   document.addEventListener('DOMContentLoaded', () => {
     _verificarRadarConReintento();
   });
+
+  window.__actualizarPermisoRadarMargen = function (userObj) {
+    if (!_limpiarRadarSiNoAutorizado(userObj)) return;
+  };
+  _limpiarRadarSiNoAutorizado();
 })();

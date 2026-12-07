@@ -1,0 +1,199 @@
+<!-- VISTA EXCLUSIVA ADMIN_MAESTRO: DISTRIBUCION VALORIZADA MULTIALMACEN -->
+<div id="vista-admin-almacenes" class="hidden space-y-5">
+  <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 class="text-base font-bold text-slate-900">Distribucion Valorizada Multialmacen - Sedes Peru</h2>
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 uppercase">Solo Admin Maestro</span>
+        </div>
+        <p class="text-xs text-slate-500 mt-0.5">Mapa valorizado de repuestos, lubricantes y neumaticos por sede y almacen ERP (ALMATER, Shacman Ate, Santa Clara, Arequipa, Trujillo, Piura, Chiclayo y Ayacucho).</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
+          <input id="aa-f-transito" type="checkbox" checked onchange="cargarMapaAlmacenesAdmin(false)" class="rounded border-slate-300" />
+          <span>Incluir Recep. / Transito</span>
+        </label>
+        <button type="button" onclick="cargarMapaAlmacenesAdmin(true)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90">Sincronizar Spring ERP</button>
+        <button type="button" onclick="exportarAlmacenesAdminCSV('matriz')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-700 text-white hover:bg-slate-800">CSV Matriz Sedes</button>
+        <button type="button" onclick="exportarAlmacenesAdminCSV('skus')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800">CSV 100% SKUs</button>
+      </div>
+    </div>
+
+    <!-- KPIs Ejecutivos -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+        <p class="text-[10px] font-bold text-slate-500 uppercase">Stock Repuestos Total</p>
+        <p id="aa-kpi-total" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+        <p id="aa-kpi-skus" class="text-[11px] text-slate-500 mt-0.5">-</p>
+      </div>
+      <div class="bg-sky-50 rounded-lg border border-sky-200 p-3">
+        <p class="text-[10px] font-bold text-sky-800 uppercase">Concentracion Lima</p>
+        <p id="aa-kpi-lima" class="text-lg font-bold text-sky-900 mt-0.5">-</p>
+        <p id="aa-kpi-lima-pct" class="text-[11px] font-semibold text-sky-700 mt-0.5">-</p>
+      </div>
+      <div class="bg-emerald-50 rounded-lg border border-emerald-200 p-3">
+        <p class="text-[10px] font-bold text-emerald-800 uppercase">Stock en Provincias</p>
+        <p id="aa-kpi-prov" class="text-lg font-bold text-emerald-800 mt-0.5">-</p>
+        <p id="aa-kpi-prov-pct" class="text-[11px] font-semibold text-emerald-700 mt-0.5">-</p>
+      </div>
+      <div class="bg-amber-50 rounded-lg border border-amber-200 p-3">
+        <p class="text-[10px] font-bold text-amber-800 uppercase">Recepcion / Transito</p>
+        <p id="aa-kpi-trans" class="text-lg font-bold text-amber-800 mt-0.5">-</p>
+        <p id="aa-kpi-trans-pct" class="text-[11px] text-amber-700 mt-0.5">-</p>
+      </div>
+      <div onclick="aplicarModoDistAdmin('REDISTRIBUIR')" class="cursor-pointer bg-rose-50 rounded-lg border border-rose-200 p-3 col-span-2 md:col-span-1 hover:opacity-90">
+        <p class="text-[10px] font-bold text-rose-800 uppercase">Redistribuible (Solo Lima)</p>
+        <p id="aa-kpi-red-usd" class="text-lg font-bold text-rose-700 mt-0.5">-</p>
+        <p id="aa-kpi-red-cnt" class="text-[11px] font-semibold text-rose-700 mt-0.5">-</p>
+      </div>
+    </div>
+
+    <!-- Atajos de Marca / Linea -->
+    <div class="flex flex-wrap items-center gap-1.5 pt-1">
+      <span class="text-[11px] font-bold text-slate-500 uppercase mr-1">Marca / Linea:</span>
+      <button type="button" id="aa-m-ALL" onclick="seleccionarMarcaAdmin('')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-brand-dark text-white">Todas</button>
+      <button type="button" id="aa-m-FOTON" onclick="seleccionarMarcaAdmin('FOTON')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Foton</button>
+      <button type="button" id="aa-m-SHACMAN" onclick="seleccionarMarcaAdmin('SHACMAN')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Shacman</button>
+      <button type="button" id="aa-m-GOLDEN" onclick="seleccionarMarcaAdmin('GOLDEN')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Golden Dragon</button>
+      <button type="button" id="aa-m-CUMMINS" onclick="seleccionarMarcaAdmin('CUMMINS')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Cummins</button>
+      <button type="button" id="aa-m-IMPORTADOS" onclick="seleccionarMarcaAdmin('IMPORTADOS')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Importados Otros</button>
+      <button type="button" id="aa-m-LOCAL" onclick="seleccionarMarcaAdmin('LOCAL')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Varios Local</button>
+      <button type="button" id="aa-m-VOLARE" onclick="seleccionarMarcaAdmin('VOLARE')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Volare</button>
+      <button type="button" id="aa-m-LUBRICANTES" onclick="seleccionarMarcaAdmin('LUBRICANTES')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Lubricantes</button>
+      <button type="button" id="aa-m-NEUMATICOS" onclick="seleccionarMarcaAdmin('NEUMATICOS')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Neumaticos</button>
+    </div>
+
+    <!-- Filtros Detallados -->
+    <div class="grid grid-cols-1 md:grid-cols-6 gap-2">
+      <select id="aa-f-sede" onchange="cargarMapaAlmacenesAdmin(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Todas las Sedes</option>
+      </select>
+      <select id="aa-f-almacen" onchange="cargarMapaAlmacenesAdmin(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Todos los Almacenes ERP</option>
+      </select>
+      <select id="aa-f-linea" onchange="cargarMapaAlmacenesAdmin(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Todas las Lineas ERP</option>
+      </select>
+      <select id="aa-f-dist" onchange="cargarMapaAlmacenesAdmin(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Toda la Distribucion</option>
+        <option value="REDISTRIBUIR">Redistribuible: Solo Lima (&gt;=3 und o $300)</option>
+        <option value="SOLO_LIMA">Solo en Lima (0 en Provincias)</option>
+        <option value="EN_PROVINCIAS">Presente en Provincias</option>
+        <option value="MULTI_ALMACEN">Distribuido en 2+ Almacenes</option>
+      </select>
+      <input id="aa-f-buscar" type="text" placeholder="Buscar SKU, descripcion o almacen..." oninput="_debouncedCargarAdminAlm()" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white" />
+      <button type="button" onclick="limpiarFiltrosAdminAlm()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-200 text-slate-700 hover:bg-slate-300">Limpiar Filtros</button>
+    </div>
+  </section>
+
+  <!-- SECCION 1: RESUMEN POR SEDE Y POR ALMACEN ERP -->
+  <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <h3 class="text-xs font-bold text-slate-800 uppercase">1A. Valorizado por Sede Operativa (Clic en una sede para filtrar)</h3>
+        <span id="aa-cnt-sedes" class="text-[11px] text-slate-500"></span>
+      </div>
+      <div class="overflow-x-auto max-h-[300px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-brand-dark text-white sticky top-0 z-10">
+            <tr>
+              <th class="px-2.5 py-2 whitespace-nowrap">Sede / Ciudad</th>
+              <th class="px-2.5 py-2 whitespace-nowrap">Almacenes</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">SKUs</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">Unidades</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">Valor USD</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">% Part.</th>
+            </tr>
+          </thead>
+          <tbody id="aa-tbody-sedes" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <h3 class="text-xs font-bold text-slate-800 uppercase">1B. Valorizado por Almacen ERP Exacto (Clic para filtrar)</h3>
+        <span id="aa-cnt-alms" class="text-[11px] text-slate-500"></span>
+      </div>
+      <div class="overflow-x-auto max-h-[300px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-brand-dark text-white sticky top-0 z-10">
+            <tr>
+              <th class="px-2.5 py-2 whitespace-nowrap">Almacen ERP</th>
+              <th class="px-2.5 py-2 whitespace-nowrap">Sede</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">SKUs</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">Unidades</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">Valor USD</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">% Part.</th>
+            </tr>
+          </thead>
+          <tbody id="aa-tbody-alms" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- SECCION 2: MATRIZ CRUZADA LINEA / MARCA X SEDE (USD) -->
+  <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+    <div class="flex items-center justify-between">
+      <h3 class="text-xs font-bold text-slate-800 uppercase">2. Matriz Valorizada: Linea / Marca x Sede en USD (Clic en una linea para ver sus SKUs)</h3>
+      <span id="aa-cnt-matriz" class="text-[11px] text-slate-500"></span>
+    </div>
+    <div class="overflow-x-auto max-h-[360px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+      <table class="w-full text-[11px] text-left border-collapse">
+        <thead class="bg-brand-dark text-white sticky top-0 z-10">
+          <tr>
+            <th class="px-2.5 py-2 whitespace-nowrap sticky left-0 bg-brand-dark z-20">Linea / Marca</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">SKUs</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap bg-slate-900">Total USD</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">ALMATER (Ate)</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Shacman Ate</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Santa Clara</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Arequipa</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Trujillo</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Piura</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Chiclayo</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Ayacucho</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-amber-300">Recep./Trans.</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Otros Lima</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">% Prov.</th>
+          </tr>
+        </thead>
+        <tbody id="aa-tbody-matriz" class="divide-y divide-slate-200"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECCION 3: DETALLE POR SKU Y CANTIDAD EN CADA SEDE / ALMACEN -->
+  <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+    <div class="flex items-center justify-between">
+      <h3 class="text-xs font-bold text-slate-800 uppercase">3. Distribucion Exacta por SKU (Unidades por Sede y Valorizado por Almacen)</h3>
+      <span id="aa-cnt-skus" class="text-[11px] font-semibold text-slate-600"></span>
+    </div>
+    <div class="overflow-x-auto max-h-[440px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+      <table class="w-full text-[11px] text-left border-collapse">
+        <thead class="bg-brand-dark text-white sticky top-0 z-10">
+          <tr>
+            <th class="px-2 py-2 whitespace-nowrap">SKU / Descripcion</th>
+            <th class="px-2 py-2 whitespace-nowrap">Linea</th>
+            <th class="px-2 py-2 text-center whitespace-nowrap">Cobertura</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Costo U.</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Valor Total</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">ALMATER</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Shacman</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Sta. Clara</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">AQP</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">TRU</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">PIU</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">CHIC</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">AYAC</th>
+            <th class="px-2 py-2 whitespace-nowrap">Desglose Exacto Almacenes (Und / USD)</th>
+          </tr>
+        </thead>
+        <tbody id="aa-tbody-skus" class="divide-y divide-slate-200"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<script src="/static/js/admin_almacenes.js?v=20261205"></script>

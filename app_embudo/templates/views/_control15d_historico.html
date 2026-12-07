@@ -168,6 +168,242 @@
 
         <!-- VISTA 3: EVOLUCION HISTORICA -->
         <div id="vista-historico" class="hidden space-y-5">
+<!-- [MODULO_HISTORICO_YOY_START] -->
+<section id="sec-comparativo-yoy" class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 class="text-base font-bold text-slate-900">Centro Comparativo Interanual 2025 vs. 2026 (YoY y MoM)</h2>
+                  <span id="yoy-badge-corte" class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Corte Comparable</span>
+                </div>
+                <p id="yoy-subtitulo" class="text-xs text-slate-500 mt-0.5">Compara ventas netas, margen bruto, clientes RUC, cotizaciones, sedes y vendedores año contra año (2026 vs 2025) y mes contra mes.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="yoy-f-corte" onchange="cargarComparativoYoY(true)" class="border border-slate-300 text-xs font-bold rounded-lg px-2.5 py-1.5 bg-white text-slate-800">
+                  <option value="comparable">Corte Justo (Meses Cerrados + Vivo al Mismo Dia)</option>
+                  <option value="completo">Anio Completo (2026 vs 12 Meses 2025)</option>
+                </select>
+                <select id="yoy-f-mes" onchange="cargarComparativoYoY(true)" class="border border-slate-300 text-xs font-bold rounded-lg px-2.5 py-1.5 bg-white text-slate-800">
+                  <option value="0">Periodo: Acumulado Anual (Ene - Dic)</option>
+                  <option value="1">Solo 01 - Enero (26 vs 25)</option>
+                  <option value="2">Solo 02 - Febrero (26 vs 25)</option>
+                  <option value="3">Solo 03 - Marzo (26 vs 25)</option>
+                  <option value="4">Solo 04 - Abril (26 vs 25)</option>
+                  <option value="5">Solo 05 - Mayo (26 vs 25)</option>
+                  <option value="6">Solo 06 - Junio (26 vs 25)</option>
+                  <option value="7">Solo 07 - Julio (26 vs 25)</option>
+                  <option value="8">Solo 08 - Agosto (26 vs 25)</option>
+                  <option value="9">Solo 09 - Septiembre (26 vs 25)</option>
+                  <option value="10">Solo 10 - Octubre (26 vs 25)</option>
+                  <option value="11">Solo 11 - Noviembre (26 vs 25)</option>
+                  <option value="12">Solo 12 - Diciembre (26 vs 25)</option>
+                </select>
+                <select id="yoy-f-alcance" onchange="cargarComparativoYoY(true)" class="border border-slate-300 text-xs font-bold rounded-lg px-2.5 py-1.5 bg-white text-slate-800">
+                  <option value="mostrador" selected>Canal: Mostrador Repuestos (Asesores)</option>
+                  <option value="talleres">Canal: Solo Talleres / Servicio (Repuestos)</option>
+                  <option value="repuestos_total">Canal: Mostrador + Talleres (Sin Vehiculos)</option>
+                </select>
+                <button type="button" onclick="exportarComparativoYoYCSV('meses')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-700 text-white hover:bg-slate-800">CSV Mensual YoY</button>
+                <button type="button" onclick="exportarComparativoYoYCSV('vendedores')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800">CSV Vendedores YoY</button>
+              </div>
+            </div>
+
+            <!-- 6 KPIs Interanuales -->
+            <div class="grid grid-cols-2 md:grid-cols-6 gap-3">
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+                <p class="text-[10px] font-bold text-slate-500 uppercase">Venta Neta 2026 vs 2025</p>
+                <p id="yoy-kpi-v26" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+                <p id="yoy-kpi-v25-diff" class="text-[11px] font-semibold text-slate-600 mt-0.5">-</p>
+              </div>
+              <div class="bg-emerald-50 rounded-lg border border-emerald-200 p-3">
+                <p class="text-[10px] font-bold text-emerald-800 uppercase">Variacion Interanual YoY</p>
+                <p id="yoy-kpi-pct" class="text-lg font-bold text-emerald-700 mt-0.5">-</p>
+                <p id="yoy-kpi-delta-usd" class="text-[11px] font-semibold text-emerald-800 mt-0.5">-</p>
+              </div>
+              <div class="bg-sky-50 rounded-lg border border-sky-200 p-3">
+                <p id="yoy-kpi-vivo-lbl" class="text-[10px] font-bold text-sky-800 uppercase">Mes en Curso (Mismo Dia)</p>
+                <p id="yoy-kpi-vivo-val" class="text-lg font-bold text-sky-900 mt-0.5">-</p>
+                <p id="yoy-kpi-vivo-sub" class="text-[11px] font-semibold text-sky-700 mt-0.5">-</p>
+              </div>
+              <div class="bg-amber-50 rounded-lg border border-amber-200 p-3">
+                <p class="text-[10px] font-bold text-amber-800 uppercase">Margen y Utilidad YoY</p>
+                <p id="yoy-kpi-mg" class="text-lg font-bold text-amber-900 mt-0.5">-</p>
+                <p id="yoy-kpi-util" class="text-[11px] font-semibold text-amber-800 mt-0.5">-</p>
+              </div>
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+                <p class="text-[10px] font-bold text-slate-500 uppercase">Clientes Activos (RUC)</p>
+                <p id="yoy-kpi-cli" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+                <p id="yoy-kpi-cot" class="text-[11px] text-slate-600 mt-0.5">-</p>
+              </div>
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+                <p class="text-[10px] font-bold text-slate-500 uppercase">Cierre Total 2025 (12M)</p>
+                <p id="yoy-kpi-full25" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+                <p id="yoy-kpi-alcance25" class="text-[11px] font-semibold text-brand-teal mt-0.5">-</p>
+              </div>
+            </div>
+
+            <!-- Grafico Comparativo 2025 vs 2026 -->
+            <div class="border border-slate-200 rounded-lg p-3.5 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-xs font-bold text-slate-800 uppercase">Curva Evolutiva Superpuesta: Enero a Diciembre (2025 vs. 2026)</h3>
+                  <p class="text-[11px] text-slate-500">Haz clic sobre cualquier barra mensual para filtrar el ranking de vendedores y sedes a ese mes exacto.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button type="button" id="yoy-m-venta" onclick="cambiarMetricaChartYoY('venta')" class="px-2.5 py-1 rounded text-[11px] font-bold bg-brand-dark text-white">Venta Neta USD</button>
+                  <button type="button" id="yoy-m-utilidad" onclick="cambiarMetricaChartYoY('utilidad')" class="px-2.5 py-1 rounded text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">Utilidad USD</button>
+                  <button type="button" id="yoy-m-margen" onclick="cambiarMetricaChartYoY('margen')" class="px-2.5 py-1 rounded text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">Margen %</button>
+                  <button type="button" id="yoy-m-clientes" onclick="cambiarMetricaChartYoY('clientes')" class="px-2.5 py-1 rounded text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">Clientes RUC</button>
+                  <button type="button" id="yoy-m-cotizado" onclick="cambiarMetricaChartYoY('cotizado')" class="px-2.5 py-1 rounded text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">Cotizado USD</button>
+                </div>
+              </div>
+              <div class="relative w-full" style="height: 310px;">
+                <canvas id="chartYoYComparativo"></canvas>
+              </div>
+            </div>
+
+            <!-- Tabla Mensual YoY + Tabla Sedes YoY -->
+            <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+              <div class="xl:col-span-2 border border-slate-200 rounded-lg p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-xs font-bold text-slate-800 uppercase">1. Evolutivo Mensual Comparativo (Clic en un mes para aislar)</h3>
+                  <button type="button" onclick="seleccionarMesTablaYoY(0)" class="text-[11px] font-bold text-brand-teal hover:underline">Ver Todos los Meses</button>
+                </div>
+                <div class="overflow-x-auto max-h-[360px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+                  <table class="w-full text-[11px] text-left border-collapse">
+                    <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                      <tr>
+                        <th class="px-2 py-2 whitespace-nowrap">Mes</th>
+                        <th class="px-2 py-2 text-right whitespace-nowrap">Venta 2025</th>
+                        <th class="px-2 py-2 text-right whitespace-nowrap">Mg% 25</th>
+                        <th class="px-2 py-2 text-right whitespace-nowrap bg-slate-900">Venta 2026</th>
+                        <th class="px-2 py-2 text-right whitespace-nowrap bg-slate-900">Mg% 26</th>
+                        <th class="px-2 py-2 text-right whitespace-nowrap">Dif. YoY ($)</th>
+                        <th class="px-2 py-2 text-right whitespace-nowrap">% YoY</th>
+                        <th class="px-2 py-2 text-right whitespace-nowrap">% MoM</th>
+                        <th class="px-2 py-2 text-right whitespace-nowrap">RUC 25/26</th>
+                      </tr>
+                    </thead>
+                    <tbody id="yoy-tbody-meses" class="divide-y divide-slate-200"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="border border-slate-200 rounded-lg p-3 space-y-2">
+                <h3 class="text-xs font-bold text-slate-800 uppercase">2. Desempeno por Sede / Sucursal (2025 vs 2026)</h3>
+                <div class="overflow-x-auto max-h-[360px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+                  <table class="w-full text-[11px] text-left border-collapse">
+                    <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                      <tr>
+                        <th class="px-2 py-2">Sede</th>
+                        <th class="px-2 py-2 text-right">2025</th>
+                        <th class="px-2 py-2 text-right">2026</th>
+                        <th class="px-2 py-2 text-right">% YoY</th>
+                        <th class="px-2 py-2 text-right">Mg% 26</th>
+                      </tr>
+                    </thead>
+                    <tbody id="yoy-tbody-sedes" class="divide-y divide-slate-200"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Matriz Interanual de Vendedores -->
+            <div class="border border-slate-200 rounded-lg p-3.5 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 id="yoy-titulo-vendedores" class="text-xs font-bold text-slate-800 uppercase">3. Matriz Comparativa de Vendedores: 2025 vs. 2026 (Clic en un asesor para ver sus 12 meses y cartera RUC)</h3>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="yoy-f-sit-vend" onchange="renderTablaVendedoresYoY()" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1 bg-white">
+                    <option value="">Todos los Vendedores</option>
+                    <option value="CRECIENDO">Creciendo YoY (&gt;=0%)</option>
+                    <option value="CAYENDO">Cayendo YoY (&lt;0%)</option>
+                    <option value="NUEVO_2026">Nuevos en 2026</option>
+                    <option value="SIN_VENTA_2026">Solo en 2025 (Cesados/Inact.)</option>
+                  </select>
+                  <input id="yoy-f-busc-vend" type="text" placeholder="Buscar vendedor o sede..." oninput="renderTablaVendedoresYoY()" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1 bg-white" />
+                  <span id="yoy-cnt-vend" class="text-[11px] font-semibold text-slate-500"></span>
+                </div>
+              </div>
+
+              <div class="overflow-x-auto max-h-[460px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+                <table class="w-full text-[11px] text-left border-collapse">
+                  <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                    <tr>
+                      <th class="px-2.5 py-2">Vendedor / Codigo</th>
+                      <th class="px-2 py-2">Sede</th>
+                      <th class="px-2 py-2 text-right">Venta 2025</th>
+                      <th class="px-2 py-2 text-right bg-slate-900">Venta 2026</th>
+                      <th class="px-2 py-2 text-right">Dif. YoY ($)</th>
+                      <th class="px-2 py-2 text-right">% YoY</th>
+                      <th id="yoy-th-mom" class="px-2 py-2 text-right">% MoM</th>
+                      <th class="px-2 py-2 text-right">Mg% 25 &rarr; 26</th>
+                      <th class="px-2 py-2 text-right">Clientes 25 &rarr; 26</th>
+                    </tr>
+                  </thead>
+                  <tbody id="yoy-tbody-vendedores" class="divide-y divide-slate-200"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- MODAL FICHA INTERANUAL DE VENDEDOR (12 MESES + CLIENTES GANADOS/CAIDOS) -->
+          <div id="yoy-modal-vend" class="hidden fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+            <div class="bg-white rounded-xl shadow-xl border border-slate-200 max-w-5xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+              <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <div>
+                  <h3 id="yoy-mod-titulo" class="text-sm font-bold text-slate-900">Evolucion Interanual del Vendedor</h3>
+                  <p id="yoy-mod-sub" class="text-[11px] text-slate-500"></p>
+                </div>
+                <button type="button" onclick="cerrarModalVendedorYoY()" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-200 text-slate-800 hover:bg-slate-300">Cerrar</button>
+              </div>
+              <div class="p-4 overflow-y-auto space-y-4 thin-scroll">
+                <div class="border border-slate-200 rounded-lg p-3">
+                  <div class="relative w-full" style="height: 220px;"><canvas id="chartYoYVendedorModal"></canvas></div>
+                </div>
+                <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                  <div>
+                    <h4 class="text-xs font-bold text-slate-800 uppercase mb-1.5">Desglose Mes a Mes (2025 vs 2026)</h4>
+                    <div class="overflow-x-auto max-h-[320px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+                      <table class="w-full text-[11px] text-left border-collapse">
+                        <thead class="bg-brand-dark text-white sticky top-0">
+                          <tr>
+                            <th class="px-2 py-1.5">Mes</th>
+                            <th class="px-2 py-1.5 text-right">2025</th>
+                            <th class="px-2 py-1.5 text-right">2026</th>
+                            <th class="px-2 py-1.5 text-right">% YoY</th>
+                            <th class="px-2 py-1.5 text-right">% MoM</th>
+                            <th class="px-2 py-1.5 text-right">Mg% 26</th>
+                          </tr>
+                        </thead>
+                        <tbody id="yoy-mod-tbody-meses" class="divide-y divide-slate-200"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div>
+                    <h4 class="text-xs font-bold text-slate-800 uppercase mb-1.5">Principales Clientes del Vendedor (2025 vs 2026)</h4>
+                    <div class="overflow-x-auto max-h-[320px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+                      <table class="w-full text-[11px] text-left border-collapse">
+                        <thead class="bg-brand-dark text-white sticky top-0">
+                          <tr>
+                            <th class="px-2 py-1.5">Cliente / RUC</th>
+                            <th class="px-2 py-1.5 text-right">2025</th>
+                            <th class="px-2 py-1.5 text-right">2026</th>
+                            <th class="px-2 py-1.5 text-right">Dif. ($)</th>
+                          </tr>
+                        </thead>
+                        <tbody id="yoy-mod-tbody-clientes" class="divide-y divide-slate-200"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <script src="/static/js/historico_yoy.js?v=202612071028"></script>
+<!-- [MODULO_HISTORICO_YOY_END] -->
+
           <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
             <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Cotizado Historico</p><p id="hkpi-tot-cot" class="text-2xl font-bold text-slate-900 mt-1">-</p><p id="hkpi-prom-cot" class="text-xs text-slate-600 mt-1">-</p></div>
             <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4"><p class="text-[11px] font-bold text-slate-500 uppercase">Facturado Neto Historico</p><p id="hkpi-tot-neto" class="text-2xl font-bold text-emerald-700 mt-1">-</p><p id="hkpi-prom-neto" class="text-xs text-slate-600 mt-1">-</p></div>
@@ -208,4 +444,74 @@
               </table>
             </div>
           </section>
-        </div>
+        
+<!-- [MODULO_MATRIZ_ANUAL_2026_START] -->
+<section id="sec-matriz-anual-mostrador" class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <h2 id="m26-titulo-sec" class="text-base font-bold text-slate-900">Matriz Anual 2026 - Mostrador (Metas vs Facturacion Neta sin IGV + Diciembre en Vivo)</h2>
+                <p id="m26-subtitulo-sec" class="text-xs text-slate-500">Ene-Nov semaforizado vs meta cerrada (&gt;=100% Verde, 85-99% Ambar, &lt;85% Rojo). Mes en vivo semaforizado contra el ritmo esperado al corte.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <!-- Selector de Anio / Modo de la Matriz -->
+                <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs font-bold">
+                  <button type="button" id="m26-modo-2026" onclick="cambiarModoMatrizAnual('2026')" class="px-3 py-1.5 bg-brand-teal text-white">Anio 2026</button>
+                  <button type="button" id="m26-modo-2025" onclick="cambiarModoMatrizAnual('2025')" class="px-3 py-1.5 bg-white text-slate-700 hover:bg-slate-100 border-l border-slate-300">Anio 2025</button>
+                  <button type="button" id="m26-modo-YOY" onclick="cambiarModoMatrizAnual('YOY')" class="px-3 py-1.5 bg-white text-slate-700 hover:bg-slate-100 border-l border-slate-300">26 vs 25 (YoY)</button>
+                </div>
+                <!-- Filtro de Region -->
+                <div class="inline-flex rounded-lg border border-slate-200 overflow-hidden text-xs font-bold">
+                  <button type="button" onclick="filtrarZonaMatriz2026('')" id="m26-z-ALL" class="px-2.5 py-1.5 bg-brand-dark text-white">Todas</button>
+                  <button type="button" onclick="filtrarZonaMatriz2026('CENTRO')" id="m26-z-CENTRO" class="px-2.5 py-1.5 bg-white text-slate-700 hover:bg-slate-100">Centro</button>
+                  <button type="button" onclick="filtrarZonaMatriz2026('NORTE')" id="m26-z-NORTE" class="px-2.5 py-1.5 bg-white text-slate-700 hover:bg-slate-100">Norte</button>
+                  <button type="button" onclick="filtrarZonaMatriz2026('SUR')" id="m26-z-SUR" class="px-2.5 py-1.5 bg-white text-slate-700 hover:bg-slate-100">Sur</button>
+                </div>
+                <!-- Filtro Estado -->
+                <div class="inline-flex rounded-lg border border-slate-200 overflow-hidden text-xs font-bold">
+                  <button type="button" onclick="filtrarEstadoMatriz2026('')" id="m26-e-ALL" class="px-2.5 py-1.5 bg-brand-dark text-white">Todos</button>
+                  <button type="button" onclick="filtrarEstadoMatriz2026('ACTIVO')" id="m26-e-ACTIVO" class="px-2.5 py-1.5 bg-white text-slate-700 hover:bg-slate-100">Activos</button>
+                  <button type="button" onclick="filtrarEstadoMatriz2026('INACTIVO')" id="m26-e-INACTIVO" class="px-2.5 py-1.5 bg-white text-slate-700 hover:bg-slate-100">Inactivos</button>
+                </div>
+                <button type="button" onclick="exportarMatriz2026CSV()" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800">Exportar CSV</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+                <p id="m26-lbl-kpi1" class="text-[10px] font-bold text-slate-500 uppercase">Facturado YTD 2026</p>
+                <p id="m26-kpi-ytd" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+                <p id="m26-kpi-mg" class="text-[11px] text-emerald-700 font-semibold mt-0.5">-</p>
+              </div>
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+                <p id="m26-lbl-kpi2" class="text-[10px] font-bold text-slate-500 uppercase">Meta Acumulada 2026</p>
+                <p id="m26-kpi-meta" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+                <p id="m26-kpi-cumpl" class="text-[11px] font-semibold text-brand-teal mt-0.5">-</p>
+              </div>
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+                <p id="m26-lbl-kpi3" class="text-[10px] font-bold text-slate-500 uppercase">Falta Cerrar Anio</p>
+                <p id="m26-kpi-falta-anio" class="text-lg font-bold text-rose-700 mt-0.5">-</p>
+                <p id="m26-kpi-asesores" class="text-[11px] text-slate-500 mt-0.5">-</p>
+              </div>
+              <div class="bg-sky-50 rounded-lg border border-sky-200 p-3">
+                <p id="m26-lbl-kpi4" class="text-[10px] font-bold text-sky-800 uppercase">Diciembre en Vivo</p>
+                <p id="m26-kpi-vivo-venta" class="text-lg font-bold text-sky-900 mt-0.5">-</p>
+                <p id="m26-kpi-vivo-meta" class="text-[11px] text-sky-700 font-semibold mt-0.5">-</p>
+              </div>
+              <div class="bg-slate-50 rounded-lg border border-slate-200 p-3 col-span-2 md:col-span-1">
+                <p id="m26-lbl-kpi5" class="text-[10px] font-bold text-slate-500 uppercase">Ritmo vs Esperado Hoy</p>
+                <p id="m26-kpi-vivo-brecha" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+                <p id="m26-kpi-vivo-corte" class="text-[11px] text-slate-500 mt-0.5">-</p>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto max-h-[560px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+              <table class="w-full text-[11px] text-left border-collapse">
+                <thead id="thead-matriz-2026" class="bg-brand-dark text-white sticky top-0 z-20"></thead>
+                <tbody id="tbody-matriz-2026" class="divide-y divide-slate-200">
+                  <tr><td class="p-4 text-center text-slate-500">Cargando matriz mensual de asesores...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+<!-- [MODULO_MATRIZ_ANUAL_2026_END] -->
+</div>

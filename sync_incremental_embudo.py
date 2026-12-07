@@ -313,7 +313,7 @@ WITH Dim_Vendedor AS (
         LTRIM(RTRIM(Vendedor)) AS Vendedor,
         MAX(NULLIF(LTRIM(RTRIM(Nvendedor)), '')) AS NombreAsesor
     FROM dbo.CR_InComprobanteAcum WITH(NOLOCK)
-    WHERE FechaEmision >= '2026-01-01'
+    WHERE FechaEmision >= '2025-01-01'
       AND Vendedor IS NOT NULL
       AND Nvendedor IS NOT NULL
     GROUP BY LTRIM(RTRIM(Vendedor))
@@ -625,7 +625,7 @@ WITH Dim_Vendedor AS (
         LTRIM(RTRIM(Vendedor)) AS Vendedor,
         MAX(NULLIF(LTRIM(RTRIM(Nvendedor)), '')) AS NombreAsesor
     FROM dbo.CR_InComprobanteAcum WITH(NOLOCK)
-    WHERE FechaEmision >= '2026-01-01'
+    WHERE FechaEmision >= '2025-01-01'
       AND Vendedor IS NOT NULL
       AND Nvendedor IS NOT NULL
     GROUP BY LTRIM(RTRIM(Vendedor))
@@ -1024,7 +1024,7 @@ WITH Dim_Vendedor AS (
         LTRIM(RTRIM(Vendedor)) AS Vendedor,
         MAX(NULLIF(LTRIM(RTRIM(Nvendedor)), '')) AS NombreAsesor
     FROM dbo.CR_InComprobanteAcum WITH(NOLOCK)
-    WHERE FechaEmision >= '2026-01-01'
+    WHERE FechaEmision >= '2025-01-01'
       AND Vendedor IS NOT NULL
       AND Nvendedor IS NOT NULL
     GROUP BY LTRIM(RTRIM(Vendedor))
@@ -1959,14 +1959,14 @@ def main():
     df_nc_total = pd.read_sql(f"SELECT * FROM {tabla_nc}", conn_sq)
     conn_sq.close()
 
-    if n_cot > 0 or n_ped > 0 or n_nc > 0 or not os.path.exists(out_file) or full_cot or full_ped or full_nc:
+    if os.environ.get("EMBUDO_SKIP_EXCEL") != "1" and (n_cot > 0 or n_ped > 0 or n_nc > 0 or not os.path.exists(out_file) or full_cot or full_ped or full_nc):
         exportar_excel_completo(df_cot_total, df_ped_total, df_nc_total, out_file, periodo_lbl, sql_now)
     else:
         print("  Sin cambios nuevos en Cotizaciones, Pedidos ni NC. Excel ya estaba al dia.", flush=True)
 
     try:
         try:
-            sincronizar_stock_actual()
+            (sincronizar_stock_actual() if os.environ.get("EMBUDO_SKIP_STOCK") != "1" else None)
         except Exception as exc_st:
             print(f'[SYNC] Aviso stock_actual: {exc_st}')
         from velocimetro_oficial import sincronizar_mes as sincronizar_velocimetro_oficial

@@ -59,7 +59,7 @@ def get_ml_pricing_realtime(
     asesor: Optional[str] = Query(default=""),
     dia: Optional[str] = Query(default=""),
     reglas: int = Query(default=1),
-    _user: dict = Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS", "JEFE_COMERCIAL", "JEFE_ZONA")),
+    _user: dict = Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS")),
 ):
     t0 = time.perf_counter()
     con = sqlite3.connect(settings.db_cache, timeout=30)
@@ -317,7 +317,7 @@ def get_ml_pricing_realtime(
 def buscar_sku_simulador(
     q: str = Query(default="", min_length=1),
     limit: int = Query(default=15, ge=1, le=40),
-    _user: dict = Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS", "JEFE_COMERCIAL", "JEFE_ZONA")),
+    _user: dict = Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS")),
 ):
     q_clean = f"%{q.strip()}%"
     con = sqlite3.connect(settings.db_cache, timeout=20)
@@ -343,7 +343,7 @@ def buscar_sku_simulador(
 def buscar_cliente_simulador(
     q: str = Query(default="", min_length=1),
     limit: int = Query(default=15, ge=1, le=40),
-    _user: dict = Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS", "JEFE_COMERCIAL", "JEFE_ZONA")),
+    _user: dict = Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS")),
 ):
     q_clean = f"%{q.strip()}%"
     con = sqlite3.connect(settings.db_cache, timeout=20)
@@ -367,7 +367,7 @@ def buscar_cliente_simulador(
 @router.post("/simular")
 def simular_cotizacion_lote(
     req: SimulacionRequest,
-    _user: dict = Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS", "JEFE_COMERCIAL", "JEFE_ZONA")),
+    _user: dict = Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS")),
 ):
     t0 = time.perf_counter()
     cod = (req.codigo_repuesto or "").strip()
@@ -544,3 +544,1048 @@ def simular_cotizacion_lote(
         }
     finally:
         con.close()
+
+# === [MODULO_STOCK_ML_START] ===
+import csv
+import io
+import re
+from fastapi.responses import StreamingResponse
+
+ALMACENES_VEHICULOS = {
+    "LIMAC", "CAMTRACUSA", "TRANSITC", "TRANCTRACU", "LIMAB", "BUSHIGER",
+    "ALMSERESP", "TRANSITB", "BUSMART", "PDISHACMAN", "ALMCABINA",
+    "ALMATOLVAS",
+}
+
+ALMACENES_LOGISTICA = {
+    "UTILES", "ALMBARINSU", "ALMATOLINS", "OBSOLETOS", "ALMAINDU",
+}
+
+ALMACENES_NO_REPUESTOS = ALMACENES_VEHICULOS | ALMACENES_LOGISTICA
+
+LINEAS_NO_REPUESTOS = {
+    "04",    # UNIDADES ESPECIALES
+    "05",    # SUMINISTROS Y UTILES
+    "07",    # HERRAMIENTAS / ACTIVO FIJO
+    "22",    # SUMINISTROS DIVERSOS
+    "RFI",   # REPUESTOS FLOTA INTERNA
+    "MCNA",  # UNASSIGNED ITEM CODE
+}
+
+LINEAS_LUBRICANTES_NEUM = {"ACH", "NEU"}
+
+FAMILIAS_VEHICULOS_KW = (
+    "PESADOS", "MEDIANOS", "LIVIANOS", "BUSES", "CAMIONETAS",
+    "CHASIS DE BUS", "UNIDADES ESPECIALES",
+)
+
+FAMILIAS_NO_REPUESTOS_KW = FAMILIAS_VEHICULOS_KW + (
+    "ACTIVO FIJO", "HERRAMIENTA", "UTILES DE ESCRITORIO",
+    "UTILES DE LIMPIEZA", "SUMINISTRO", "INSUMO", "PINTURA", "PAPELERIA",
+    "MERCHANDISING", "UNIFORME", "SEATS & CHEMICALS",
+)
+
+REGEX_PINTURAS_CINTAS = re.compile(
+    r"("
+    r"\b(THINNER|THINER|TINER|PINTURA|PINTURAS|ESMALTE|BARNIZ|LACA|MASILLA|"
+    r"LIJA|LIJAS|IMPRIMANTE|PRIMER|CATALIZADOR|SOLVENTE|DISOLVENTE|DILUYENTE|"
+    r"AGUARRAS|BROCHA|RODILLO|HARDENER|ANTICORROSIVO|ZINCROMATO|SIKAFLEX|"
+    r"SPRAY\s+PINTURA|BASE\s+COAT|CLEAR\s+COAT)\b"
+    r"|\bCINTA\s+(MASKING|AISLANTE|EMBALAJE|DE\s+EMBALAJE|TEFLON|ADHESIVA|"
+    r"DOBLE\s+CONTACTO|PINTOR|DUCT|ENMASCARAR|DE\s+ENMASCARAR|SCOTCH|EMPAQUE)\b"
+    r"|\b(MASKING\s+TAPE|CINTA\s+TEFLON|TEFLON\s+EN\s+CINTA)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+REGEX_UTILES_OFICINA = re.compile(
+    r"\b(PAPEL\s+BOND|TONER|LAPICERO|CUADERNO|ARCHIVADOR|FOLDER|GRAPA|"
+    r"ENGRAMPADOR|RESALTADOR|PLUMON|CORRECTOR|ESCOBA|RECOGEDOR|DETERGENTE|"
+    r"LEJIA|JABON\s+LIQUIDO|BOLSA\s+PLASTICA|MERCHANDISING|POLO\s+PUBLICITARIO|"
+    r"STRETCH\s+FILM|PAPEL\s+HIGIENICO|PAPEL\s+TOALLA|TINTA\s+IMPRESORA)\b",
+    re.IGNORECASE,
+)
+
+REGEX_HERRAMIENTAS_AF = re.compile(
+    r"\b(ACTIVO\s+FIJO|HERRAMIENTA|HERRAMIENTAS|TALADRO|AMOLADORA|ESMERIL|"
+    r"COMPRESORA|LLAVE\s+MIXTA|LLAVE\s+STILSON|ALICATE|DESTORNILLADOR|"
+    r"MARTILLO|WINCHA|FLEXOMETRO|CANDADO|TORQUIMETRO|MULTIMETRO|GATA\s+HIDRAULICA)\b",
+    re.IGNORECASE,
+)
+
+REGEX_INSUMOS_TALLER = re.compile(
+    r"("
+    r"\b(TRAPO\s+INDUSTRIAL|WAYPE|WAIPE|GUANTE|GUANTES|MASCARILLA|RESPIRADOR|"
+    r"OVEROL|UNIFORME|EPP|DESENGRASANTE|ELECTRODO|SOLDADURA|DISCO\s+DE\s+CORTE|"
+    r"DISCO\s+CORTE|DISCO\s+DESBASTE|HOJA\s+DE\s+SIERRA|SILICONA\s+SPRAY)\b"
+    r"|\b(CASCO\s+DE\s+SEGURIDAD|LENTE\s+DE\s+SEGURIDAD|ZAPATO\s+DE\s+SEGURIDAD|"
+    r"BOTA\s+DE\s+SEGURIDAD|CHALECO\s+REFLECTIVO)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+REGEX_INSUMO_NO_REPUESTO = re.compile(
+    f"({REGEX_PINTURAS_CINTAS.pattern}|{REGEX_UTILES_OFICINA.pattern}|{REGEX_HERRAMIENTAS_AF.pattern}|{REGEX_INSUMOS_TALLER.pattern})",
+    re.IGNORECASE,
+)
+
+LOGISTICA_CAT_LABELS = {
+    "PINTURAS_THINNER_CINTAS": "Pinturas, Thinner y Cintas",
+    "UTILES_OFICINA_LIMPIEZA": "Utiles de Oficina y Limpieza",
+    "INSUMOS_TALLER_EPP": "Insumos de Taller y EPP",
+    "HERRAMIENTAS_ACTIVO_FIJO": "Herramientas y Activo Fijo",
+    "OBSOLETOS_FLOTA_INT": "Obsoletos y Flota Interna",
+}
+
+
+def _es_almacen_vehiculo(alm_upper: str) -> bool:
+    return alm_upper in ALMACENES_VEHICULOS
+
+
+def _es_almacen_logistica(alm_upper: str) -> bool:
+    if not alm_upper:
+        return False
+    return (alm_upper in ALMACENES_LOGISTICA) or alm_upper.startswith("HERR")
+
+
+def _es_almacen_no_repuesto(alm_upper: str) -> bool:
+    if not alm_upper:
+        return True
+    return _es_almacen_vehiculo(alm_upper) or _es_almacen_logistica(alm_upper)
+
+
+def _es_item_vehiculo(lcod: str, ldesc: str, fdesc: str) -> bool:
+    if lcod == "04":
+        return True
+    txt = f"{ldesc} {fdesc}".upper()
+    return any(kw in txt for kw in FAMILIAS_VEHICULOS_KW)
+
+
+def _motivo_exclusion_no_repuesto(lcod: str, ldesc: str, fdesc: str, desc: str, incluir_lub_neu: bool) -> str:
+    if "PANETON PROM" in str(ldesc or "").upper() or "OBSEQUIO PROM" in str(ldesc or "").upper():
+        return "OBSEQUIO_PROMOCIONAL"
+    if _es_item_vehiculo(lcod, ldesc, fdesc):
+        return "vehiculos"
+    if lcod in LINEAS_NO_REPUESTOS:
+        if lcod == "07":
+            return "activo_fijo"
+        return "insumos"
+    if not incluir_lub_neu and lcod in LINEAS_LUBRICANTES_NEUM:
+        return "lubricantes_neum"
+    fam_lin_txt = f"{ldesc} {fdesc}".upper()
+    for kw in FAMILIAS_NO_REPUESTOS_KW:
+        if kw in fam_lin_txt:
+            if kw in ("ACTIVO FIJO", "HERRAMIENTA"):
+                return "activo_fijo"
+            return "insumos"
+    if desc and REGEX_INSUMO_NO_REPUESTO.search(desc):
+        return "insumos"
+    return ""
+
+
+def _clasificar_categoria_logistica(alm_upper: str, lcod: str, ldesc: str, fdesc: str, desc: str) -> str:
+    fam_lin = f"{ldesc} {fdesc}".upper()
+    full_txt = f"{fam_lin} {desc}".upper()
+
+    if REGEX_PINTURAS_CINTAS.search(full_txt) or "PINTURA" in fam_lin:
+        return "PINTURAS_THINNER_CINTAS"
+    if (
+        lcod == "05"
+        or alm_upper == "UTILES"
+        or "UTILES" in fam_lin
+        or "PAPELERIA" in fam_lin
+        or "LIMPIEZA" in fam_lin
+        or REGEX_UTILES_OFICINA.search(full_txt)
+    ):
+        return "UTILES_OFICINA_LIMPIEZA"
+    if (
+        lcod == "07"
+        or alm_upper.startswith("HERR")
+        or "ACTIVO FIJO" in fam_lin
+        or "HERRAMIENTA" in fam_lin
+        or REGEX_HERRAMIENTAS_AF.search(full_txt)
+    ):
+        return "HERRAMIENTAS_ACTIVO_FIJO"
+    if (
+        alm_upper in ("ALMBARINSU", "ALMATOLINS", "ALMAINDU")
+        or lcod == "22"
+        or "INSUMO" in fam_lin
+        or "SUMINISTRO" in fam_lin
+        or "SEATS & CHEMICALS" in fam_lin
+        or REGEX_INSUMOS_TALLER.search(full_txt)
+    ):
+        return "INSUMOS_TALLER_EPP"
+    if alm_upper == "OBSOLETOS" or lcod in ("RFI", "MCNA"):
+        return "OBSOLETOS_FLOTA_INT"
+    return "INSUMOS_TALLER_EPP"
+
+
+def _asegurar_cache_maestro_stock_erp(con: sqlite3.Connection, forzar: bool = False) -> dict:
+    from datetime import datetime as _dt
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS cache_maestro_stock_erp (
+            codigo TEXT PRIMARY KEY,
+            descripcion TEXT,
+            linea_cod TEXT,
+            linea_desc TEXT,
+            familia_cod TEXT,
+            familia_desc TEXT,
+            costo_usd REAL,
+            actualizado_en TEXT
+        )
+        """
+    )
+    cnt_actual = int(con.execute("SELECT COUNT(*) FROM cache_maestro_stock_erp").fetchone()[0])
+    if cnt_actual > 0 and not forzar:
+        ult = con.execute("SELECT MAX(actualizado_en) FROM cache_maestro_stock_erp").fetchone()[0]
+        return {"origen": "cache_sqlite", "filas": cnt_actual, "actualizado_en": ult}
+
+    try:
+        from app_embudo.integrations.spring_erp import open_spring_connection
+        conn_sp = open_spring_connection()
+        cur = conn_sp.cursor()
+
+        mapa_lin = {}
+        try:
+            cur.execute("SELECT LTRIM(RTRIM(Linea)), LTRIM(RTRIM(DescripcionLocal)) FROM WH_ClaseLinea WITH (NOLOCK)")
+            for r in cur.fetchall():
+                if r[0]:
+                    mapa_lin[str(r[0]).strip().upper()] = str(r[1] or r[0]).strip()
+        except Exception:
+            pass
+
+        mapa_fam = {}
+        try:
+            cur.execute("SELECT LTRIM(RTRIM(Linea)), LTRIM(RTRIM(Familia)), LTRIM(RTRIM(DescripcionLocal)) FROM WH_ClaseFamilia WITH (NOLOCK)")
+            for r in cur.fetchall():
+                if r[1]:
+                    mapa_fam[(str(r[0] or "").strip().upper(), str(r[1]).strip().upper())] = str(r[2] or r[1]).strip()
+        except Exception:
+            try:
+                cur.execute("SELECT LTRIM(RTRIM(Familia)), LTRIM(RTRIM(DescripcionLocal)) FROM WH_ClaseFamilia WITH (NOLOCK)")
+                for r in cur.fetchall():
+                    if r[0]:
+                        mapa_fam[("", str(r[0]).strip().upper())] = str(r[1] or r[0]).strip()
+            except Exception:
+                pass
+
+        cur.execute(
+            """
+            SELECT
+                LTRIM(RTRIM(m.Item)) AS Codigo,
+                LTRIM(RTRIM(ISNULL(m.DescripcionLocal, ''))) AS Descripcion,
+                LTRIM(RTRIM(ISNULL(m.Linea, ''))) AS Linea,
+                LTRIM(RTRIM(ISNULL(m.Familia, ''))) AS Familia,
+                ISNULL(m.PrecioUnitarioDolares, 0) AS CostoUSD
+            FROM WH_ItemMast m WITH (NOLOCK)
+            WHERE EXISTS (
+                SELECT 1
+                FROM WH_ItemAlmacenLote l WITH (NOLOCK)
+                WHERE l.Item = m.Item AND ISNULL(l.StockActual, 0) > 0
+            )
+            """
+        )
+        ahora = _dt.now().strftime("%Y-%m-%d %H:%M:%S")
+        lote = []
+        for row in cur.fetchall():
+            cod = str(row[0] or "").strip().upper()
+            if not cod:
+                continue
+            desc = str(row[1] or "").strip()
+            lin_c = str(row[2] or "").strip().upper()
+            fam_c = str(row[3] or "").strip().upper()
+            lin_d = mapa_lin.get(lin_c, lin_c or "SIN LINEA")
+            fam_d = mapa_fam.get((lin_c, fam_c)) or mapa_fam.get(("", fam_c)) or fam_c or lin_d
+            costo = float(row[4] or 0.0)
+            lote.append((cod, desc, lin_c, lin_d, fam_c, fam_d, costo, ahora))
+        conn_sp.close()
+
+        if lote:
+            con.execute("DELETE FROM cache_maestro_stock_erp")
+            con.executemany(
+                """
+                INSERT OR REPLACE INTO cache_maestro_stock_erp
+                (codigo, descripcion, linea_cod, linea_desc, familia_cod, familia_desc, costo_usd, actualizado_en)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                lote,
+            )
+            con.commit()
+            return {"origen": "spring_erp_live", "filas": len(lote), "actualizado_en": ahora}
+    except Exception as exc:
+        return {"origen": "solo_ml_fallback", "filas": cnt_actual, "error": str(exc)[:180]}
+
+    return {"origen": "cache_sqlite", "filas": cnt_actual, "actualizado_en": None}
+
+
+@router.get("/stock-valorizado")
+def get_stock_valorizado_optimizador(
+    familia: str = "",
+    almacen: str = "",
+    diagnostico: str = "",
+    tramo: str = "",
+    buscar: str = "",
+    piso_mg_pct: float = 30.0,
+    solo_repuestos: int = 1,
+    incluir_lub_neu: int = 1,
+    agrupar_por: str = "linea",
+    refrescar_erp: int = 0,
+    limit: int = 250,
+):
+    from datetime import datetime as _dt
+    from app_embudo.config import DB_CACHE
+
+    piso_mg = max(0.10, min(0.65, float(piso_mg_pct or 30.0) / 100.0))
+    es_solo_rep = (int(solo_repuestos) == 1)
+    inc_lub_neu = (int(incluir_lub_neu) == 1)
+    modo_grupo = "familia" if str(agrupar_por or "").strip().lower() == "familia" else "linea"
+
+    with sqlite3.connect(DB_CACHE) as con:
+        con.row_factory = sqlite3.Row
+        erp_sync_info = _asegurar_cache_maestro_stock_erp(con, forzar=(int(refrescar_erp) == 1))
+
+        all_alm = [
+            str(r[0]).strip().upper()
+            for r in con.execute(
+                "SELECT DISTINCT TRIM(Almacen) FROM stock_actual WHERE Stock_Actual > 0 AND TRIM(Almacen) <> '' ORDER BY 1"
+            ).fetchall()
+        ]
+        almacenes_disp = [a for a in all_alm if (not es_solo_rep or not _es_almacen_no_repuesto(a))]
+
+        ref_row = con.execute(
+            "SELECT MAX(substr(CAST(fecha AS TEXT), 1, 10)) FROM velocimetro_oficial_detalle"
+        ).fetchone()
+        fecha_ref_str = str(ref_row[0] or _dt.now().strftime("%Y-%m-%d"))[:10]
+        try:
+            fecha_ref_dt = _dt.strptime(fecha_ref_str, "%Y-%m-%d")
+        except Exception:
+            fecha_ref_dt = _dt.now()
+            fecha_ref_str = fecha_ref_dt.strftime("%Y-%m-%d")
+
+        meses_transcurridos = max(1.0, fecha_ref_dt.month - 1 + (fecha_ref_dt.day / 30.0))
+
+        raw_stock = con.execute(
+            """
+            SELECT
+                UPPER(TRIM(Codigo_Repuesto)) AS sku,
+                UPPER(TRIM(Almacen)) AS alm,
+                COALESCE(Stock_Actual, 0.0) AS st_act,
+                COALESCE(Stock_Comprometido, 0.0) AS st_comp,
+                COALESCE(Stock_Disponible, 0.0) AS st_disp
+            FROM stock_actual
+            WHERE COALESCE(Stock_Actual, 0.0) > 0
+            """
+        ).fetchall()
+
+        erp_map = {}
+        for r in con.execute("SELECT * FROM cache_maestro_stock_erp").fetchall():
+            erp_map[str(r["codigo"]).strip().upper()] = dict(r)
+
+        ml_map = {}
+        if con.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ml_catalogo_skus'").fetchone()[0]:
+            for r in con.execute("SELECT * FROM ml_catalogo_skus").fetchall():
+                ml_map[str(r["Codigo_Repuesto"]).strip().upper()] = dict(r)
+
+        elas_map = {}
+        if con.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ml_elasticidad_lineas'").fetchone()[0]:
+            for r in con.execute("SELECT * FROM ml_elasticidad_lineas").fetchall():
+                elas_map[str(r["Linea_Producto"]).strip().upper()] = dict(r)
+
+        vel_map = {}
+        vel_rows = con.execute(
+            """
+            SELECT
+                UPPER(TRIM(codigo_repuesto)) AS sku,
+                MAX(substr(CAST(fecha AS TEXT), 1, 10)) AS ultima_venta,
+                SUM(CASE WHEN anno = 2026 THEN COALESCE(cantidad, 0.0) ELSE 0.0 END) AS und_2026,
+                SUM(CASE WHEN anno = 2026 THEN COALESCE(venta_neta_usd, 0.0) ELSE 0.0 END) AS venta_2026,
+                SUM(CASE WHEN substr(CAST(fecha AS TEXT), 1, 10) >= date(?, '-90 day') THEN COALESCE(cantidad, 0.0) ELSE 0.0 END) AS und_ult_90d,
+                SUM(CASE WHEN substr(CAST(fecha AS TEXT), 1, 10) >= date(?, '-180 day')
+                          AND substr(CAST(fecha AS TEXT), 1, 10) < date(?, '-90 day') THEN COALESCE(cantidad, 0.0) ELSE 0.0 END) AS und_prev_90d,
+                AVG(CASE
+                    WHEN COALESCE(costo_maestro_usd, 0.0) > 0 THEN costo_maestro_usd
+                    WHEN COALESCE(cantidad, 0.0) > 0 AND COALESCE(costo_usd, 0.0) > 0 THEN costo_usd / cantidad
+                    ELSE NULL
+                END) AS costo_vel_usd,
+                MAX(descripcion_repuesto) AS desc_vel
+            FROM velocimetro_oficial_detalle
+            WHERE TRIM(COALESCE(codigo_repuesto, '')) <> '' AND COALESCE(venta_neta_usd, 0.0) > 0
+            GROUP BY UPPER(TRIM(codigo_repuesto))
+            """,
+            (fecha_ref_str, fecha_ref_str, fecha_ref_str),
+        ).fetchall()
+        for r in vel_rows:
+            vel_map[str(r["sku"])] = dict(r)
+
+    alm_f = almacen.strip().upper()
+    stock_por_sku = {}
+    excl_stats = {
+        "almacenes_no_rep_usd": 0.0,
+        "almacenes_no_rep_skus": set(),
+        "vehiculos_usd": 0.0,
+        "activo_fijo_usd": 0.0,
+        "insumos_usd": 0.0,
+        "lubricantes_neum_usd": 0.0,
+        "skus_excluidos_regla": 0,
+    }
+
+    for r in raw_stock:
+        sku = str(r["sku"])
+        alm = str(r["alm"])
+        st_a = float(r["st_act"] or 0.0)
+        st_d = float(r["st_disp"] or 0.0)
+        if st_a <= 0:
+            continue
+
+        if alm_f and alm != alm_f:
+            continue
+
+        if es_solo_rep and not alm_f and _es_almacen_no_repuesto(alm):
+            erp_e = erp_map.get(sku)
+            ml_e = ml_map.get(sku)
+            c_e = (float(ml_e.get("Costo_Kardex_Ref") or 0.0) if ml_e else 0.0) or (float(erp_e.get("costo_usd") or 0.0) if erp_e else 0.0)
+            excl_stats["almacenes_no_rep_usd"] += st_a * c_e
+            excl_stats["almacenes_no_rep_skus"].add(sku)
+            continue
+
+        agg = stock_por_sku.get(sku)
+        if agg is None:
+            stock_por_sku[sku] = [st_a, st_d]
+        else:
+            agg[0] += st_a
+            agg[1] += st_d
+
+    fam_agg = {}
+    items_filtrados = []
+
+    fam_f = familia.strip().upper()
+    diag_f = diagnostico.strip().upper()
+    tramo_f = tramo.strip().upper()
+    busc_f = buscar.strip().upper()
+
+    tot_valor_usd = 0.0
+    tot_inmov_180_usd = 0.0
+    tot_skus = 0
+    tot_skus_friccion = 0
+    tot_skus_frenados = 0
+    tot_caja_liberable = 0.0
+    sum_mg_sug_pond = 0.0
+    sum_venta_sug_pond = 0.0
+
+    for sku, (st_act, st_disp) in stock_por_sku.items():
+        if st_act <= 0:
+            continue
+
+        ml = ml_map.get(sku)
+        erp = erp_map.get(sku)
+        vel = vel_map.get(sku)
+
+        desc = str(
+            (ml.get("Descripcion_Repuesto") if ml else None)
+            or (erp.get("descripcion") if erp else None)
+            or (vel.get("desc_vel") if vel else None)
+            or "SIN DESCRIPCION"
+        ).strip()
+
+        lcod = str(erp.get("linea_cod") or "").strip().upper() if erp else ""
+        ldesc_erp = str(erp.get("linea_desc") or "").strip().upper() if erp else ""
+        fdesc_erp = str(erp.get("familia_desc") or "").strip().upper() if erp else ""
+        linea_ml = str(ml.get("Linea_Producto") or "").strip().upper() if ml else ""
+
+        costo_ml = float(ml.get("Costo_Kardex_Ref") or 0.0) if ml else 0.0
+        costo_erp = float(erp.get("costo_usd") or 0.0) if erp else 0.0
+        costo_vel = float(vel.get("costo_vel_usd") or 0.0) if vel else 0.0
+        costo_unit = costo_ml if costo_ml > 0 else (costo_erp if costo_erp > 0 else costo_vel)
+        valor_stock = round(st_act * costo_unit, 2)
+
+        if es_solo_rep:
+            motivo = _motivo_exclusion_no_repuesto(lcod, ldesc_erp or linea_ml, fdesc_erp, desc, inc_lub_neu)
+            if motivo:
+                excl_stats[f"{motivo}_usd"] += valor_stock
+                excl_stats["skus_excluidos_regla"] += 1
+                continue
+
+        if modo_grupo == "familia":
+            familia_lbl = (fdesc_erp or ldesc_erp or linea_ml or "SIN FAMILIA").upper()
+        else:
+            familia_lbl = (ldesc_erp or linea_ml or fdesc_erp or "SIN LINEA").upper()
+
+        tot_valor_usd += valor_stock
+        tot_skus += 1
+
+        ult_venta = vel.get("ultima_venta") if vel else None
+        if ult_venta:
+            try:
+                dias_sv = max(0, (fecha_ref_dt - _dt.strptime(str(ult_venta)[:10], "%Y-%m-%d")).days)
+            except Exception:
+                dias_sv = 999
+        else:
+            dias_sv = 999
+
+        und_2026 = float(vel.get("und_2026") or 0.0) if vel else 0.0
+        und_u90 = float(vel.get("und_ult_90d") or 0.0) if vel else 0.0
+        und_p90 = float(vel.get("und_prev_90d") or 0.0) if vel else 0.0
+        prom_mensual_und = und_2026 / meses_transcurridos if und_2026 > 0 else 0.0
+        cobertura_m = round(st_act / prom_mensual_und, 1) if prom_mensual_und > 0 else 99.9
+
+        if dias_sv <= 90:
+            tramo_lbl = "0-90D"
+        elif dias_sv <= 180:
+            tramo_lbl = "91-180D"
+        elif dias_sv <= 365:
+            tramo_lbl = "181-365D"
+        else:
+            tramo_lbl = ">365D_SIN_VENTA"
+
+        if dias_sv > 180:
+            tot_inmov_180_usd += valor_stock
+
+        es_frenado = (und_p90 >= 2.0 and und_u90 <= 0.0)
+        if es_frenado:
+            tot_skus_frenados += 1
+
+        cots_hist = int(ml.get("cots_hist") or 0) if ml else 0
+        win_rate = float(ml.get("WinRate_Hist_Pct") or 0.0) if ml else 0.0
+        precio_lista = float(ml.get("Precio_Lista_Ref") or 0.0) if ml else 0.0
+        precio_cot = float(ml.get("Precio_Cot_Hist") or precio_lista) if ml else 0.0
+        piso_ml_13 = float(ml.get("Piso_ML_1_3") or 0.0) if ml else 0.0
+        piso_ml_49 = float(ml.get("Piso_ML_4_9") or 0.0) if ml else 0.0
+        beta_lin = float(ml.get("Beta_Linea") or 0.0) if ml else 0.0
+        if beta_lin == 0.0 and linea_ml in elas_map:
+            beta_lin = float(elas_map[linea_ml].get("Beta_LogP") or -1.5)
+        if beta_lin >= -0.2:
+            beta_lin = -1.5
+
+        sobrestock = (dias_sv > 180 or cobertura_m >= 6.0)
+        if sobrestock and cots_hist >= 3 and win_rate < 15.0:
+            diag_lbl = "FRICCION_PRECIO"
+        elif (dias_sv > 90 or cobertura_m >= 6.0) and cots_hist >= 2 and win_rate < 35.0:
+            diag_lbl = "OPORTUNIDAD_ML"
+        elif es_frenado:
+            diag_lbl = "SKU_FRENADO"
+        elif dias_sv > 180 or und_2026 <= 0:
+            diag_lbl = "INMOVILIZADO_SIN_DEMANDA"
+        else:
+            diag_lbl = "ROTACION_SALUDABLE"
+
+        precio_base = precio_cot if precio_cot > 0 else precio_lista
+        piso_protegido_mg = round(costo_unit / (1.0 - piso_mg), 2) if costo_unit > 0 else 0.0
+        piso_final = max(piso_protegido_mg, piso_ml_49 if piso_ml_49 > 0 else 0.0)
+
+        precio_sugerido = round(precio_base, 2)
+        delta_precio_pct = 0.0
+        mg_actual_pct = round(((precio_base - costo_unit) / precio_base) * 100.0, 1) if precio_base > 0 and costo_unit > 0 else 0.0
+        mg_sug_pct = mg_actual_pct
+        caja_liberable = 0.0
+
+        if diag_lbl in ("FRICCION_PRECIO", "OPORTUNIDAD_ML") and precio_base > 0 and costo_unit > 0:
+            factor_desc = 0.14 if diag_lbl == "FRICCION_PRECIO" else 0.08
+            if abs(beta_lin) >= 2.2:
+                factor_desc = min(0.16, factor_desc + 0.02)
+            cand_precio = round(precio_base * (1.0 - factor_desc), 2)
+            if piso_ml_13 > 0 and cand_precio < piso_ml_13 and piso_ml_13 < precio_base:
+                cand_precio = max(cand_precio, round(piso_ml_13, 2))
+            precio_sugerido = round(max(cand_precio, piso_final), 2)
+            if precio_sugerido < precio_base:
+                delta_precio_pct = round(((precio_sugerido / precio_base) - 1.0) * 100.0, 1)
+                mg_sug_pct = round(((precio_sugerido - costo_unit) / precio_sugerido) * 100.0, 1)
+                und_objetivo = max(1.0, round(st_disp * 0.35, 1))
+                caja_liberable = round(und_objetivo * precio_sugerido, 2)
+                tot_caja_liberable += caja_liberable
+                sum_mg_sug_pond += caja_liberable * (mg_sug_pct / 100.0)
+                sum_venta_sug_pond += caja_liberable
+
+        if diag_lbl == "FRICCION_PRECIO":
+            tot_skus_friccion += 1
+
+        fa = fam_agg.get(familia_lbl)
+        if fa is None:
+            fa = {
+                "familia": familia_lbl,
+                "skus": 0,
+                "stock_total": 0.0,
+                "valor_total_usd": 0.0,
+                "val_0_90": 0.0,
+                "val_91_180": 0.0,
+                "val_181_365": 0.0,
+                "val_gt_365": 0.0,
+                "skus_friccion": 0,
+                "skus_frenados": 0,
+                "caja_liberable_usd": 0.0,
+            }
+            fam_agg[familia_lbl] = fa
+        fa["skus"] += 1
+        fa["stock_total"] += st_act
+        fa["valor_total_usd"] += valor_stock
+        if tramo_lbl == "0-90D":
+            fa["val_0_90"] += valor_stock
+        elif tramo_lbl == "91-180D":
+            fa["val_91_180"] += valor_stock
+        elif tramo_lbl == "181-365D":
+            fa["val_181_365"] += valor_stock
+        else:
+            fa["val_gt_365"] += valor_stock
+        if diag_lbl in ("FRICCION_PRECIO", "OPORTUNIDAD_ML"):
+            fa["skus_friccion"] += 1
+            fa["caja_liberable_usd"] += caja_liberable
+        if es_frenado:
+            fa["skus_frenados"] += 1
+
+        if fam_f and familia_lbl != fam_f:
+            continue
+        if diag_f:
+            if diag_f == "OPORTUNIDADES_ALL":
+                if diag_lbl not in ("FRICCION_PRECIO", "OPORTUNIDAD_ML"):
+                    continue
+            elif diag_lbl != diag_f:
+                continue
+        if tramo_f and tramo_lbl != tramo_f:
+            continue
+        if busc_f and (busc_f not in sku and busc_f not in desc.upper() and busc_f not in familia_lbl):
+            continue
+
+        items_filtrados.append({
+            "sku": sku,
+            "descripcion": desc[:70],
+            "familia": familia_lbl,
+            "stock_actual": round(st_act, 1),
+            "stock_disp": round(st_disp, 1),
+            "costo_unit_usd": round(costo_unit, 2),
+            "valor_stock_usd": valor_stock,
+            "ultima_venta": ult_venta or "Sin venta 2026",
+            "dias_sin_venta": dias_sv if dias_sv < 999 else None,
+            "tramo": tramo_lbl,
+            "und_2026": round(und_2026, 1),
+            "cobertura_meses": cobertura_m,
+            "cots_hist": cots_hist,
+            "win_rate_pct": round(win_rate, 1),
+            "diagnostico": diag_lbl,
+            "es_frenado": es_frenado,
+            "precio_base_usd": round(precio_base, 2),
+            "piso_protegido_usd": round(piso_final, 2),
+            "precio_sugerido_usd": precio_sugerido,
+            "delta_precio_pct": delta_precio_pct,
+            "mg_actual_pct": mg_actual_pct,
+            "mg_sugerido_pct": mg_sug_pct,
+            "caja_liberable_usd": caja_liberable,
+        })
+
+    resumen_familias = []
+    for fa in fam_agg.values():
+        vt = round(fa["valor_total_usd"], 2)
+        inm = round(fa["val_181_365"] + fa["val_gt_365"], 2)
+        resumen_familias.append({
+            "familia": fa["familia"],
+            "skus": fa["skus"],
+            "stock_total": round(fa["stock_total"], 1),
+            "valor_total_usd": vt,
+            "val_0_90": round(fa["val_0_90"], 2),
+            "val_91_180": round(fa["val_91_180"], 2),
+            "val_181_365": round(fa["val_181_365"], 2),
+            "val_gt_365": round(fa["val_gt_365"], 2),
+            "inmov_180_usd": inm,
+            "pct_inmov_180": round((inm / vt) * 100.0, 1) if vt > 0 else 0.0,
+            "skus_friccion": fa["skus_friccion"],
+            "skus_frenados": fa["skus_frenados"],
+            "caja_liberable_usd": round(fa["caja_liberable_usd"], 2),
+        })
+    resumen_familias.sort(key=lambda x: -x["valor_total_usd"])
+
+    if diag_f in ("FRICCION_PRECIO", "OPORTUNIDAD_ML", "OPORTUNIDADES_ALL"):
+        items_filtrados.sort(key=lambda x: (-x["caja_liberable_usd"], -x["valor_stock_usd"]))
+    else:
+        items_filtrados.sort(key=lambda x: -x["valor_stock_usd"])
+
+    mg_prom_opt = round((sum_mg_sug_pond / sum_venta_sug_pond) * 100.0, 1) if sum_venta_sug_pond > 0 else round(piso_mg * 100.0, 1)
+    lim = max(20, min(1000, int(limit or 250)))
+
+    total_depurado_usd = round(
+        excl_stats["almacenes_no_rep_usd"]
+        + excl_stats["vehiculos_usd"]
+        + excl_stats["activo_fijo_usd"]
+        + excl_stats["insumos_usd"]
+        + excl_stats["lubricantes_neum_usd"],
+        2,
+    )
+
+    return {
+        "ok": True,
+        "fecha_referencia": fecha_ref_str,
+        "piso_mg_pct": round(piso_mg * 100.0, 1),
+        "solo_repuestos": es_solo_rep,
+        "incluir_lub_neu": inc_lub_neu,
+        "agrupar_por": modo_grupo,
+        "erp_sync": erp_sync_info,
+        "almacenes": almacenes_disp,
+        "exclusiones": {
+            "total_depurado_usd": total_depurado_usd,
+            "almacenes_no_rep_usd": round(excl_stats["almacenes_no_rep_usd"], 2),
+            "almacenes_no_rep_skus": len(excl_stats["almacenes_no_rep_skus"]),
+            "vehiculos_usd": round(excl_stats["vehiculos_usd"], 2),
+            "activo_fijo_usd": round(excl_stats["activo_fijo_usd"], 2),
+            "insumos_usd": round(excl_stats["insumos_usd"], 2),
+            "lubricantes_neum_usd": round(excl_stats["lubricantes_neum_usd"], 2),
+            "skus_excluidos_regla": excl_stats["skus_excluidos_regla"],
+        },
+        "kpis": {
+            "total_skus": tot_skus,
+            "valor_total_usd": round(tot_valor_usd, 2),
+            "inmovilizado_180_usd": round(tot_inmov_180_usd, 2),
+            "pct_inmovilizado_180": round((tot_inmov_180_usd / tot_valor_usd) * 100.0, 1) if tot_valor_usd > 0 else 0.0,
+            "skus_friccion_precio": tot_skus_friccion,
+            "skus_frenados": tot_skus_frenados,
+            "caja_liberable_usd": round(tot_caja_liberable, 2),
+            "margen_protegido_prom_pct": mg_prom_opt,
+            "skus_filtrados": len(items_filtrados),
+        },
+        "resumen_familias": resumen_familias,
+        "items": items_filtrados[:lim],
+    }
+
+
+def _construir_mapa_logistica_core(
+    categoria: str = "",
+    almacen: str = "",
+    solo_en_alm_repuestos: int = 0,
+    buscar: str = "",
+    refrescar_erp: int = 0,
+):
+    from app_embudo.config import DB_CACHE
+
+    with sqlite3.connect(DB_CACHE) as con:
+        con.row_factory = sqlite3.Row
+        erp_sync_info = _asegurar_cache_maestro_stock_erp(con, forzar=(int(refrescar_erp) == 1))
+
+        raw_stock = con.execute(
+            """
+            SELECT
+                UPPER(TRIM(Codigo_Repuesto)) AS sku,
+                UPPER(TRIM(Almacen)) AS alm,
+                COALESCE(Stock_Actual, 0.0) AS st_act,
+                COALESCE(Stock_Disponible, 0.0) AS st_disp
+            FROM stock_actual
+            WHERE COALESCE(Stock_Actual, 0.0) > 0
+            """
+        ).fetchall()
+
+        erp_map = {}
+        for r in con.execute("SELECT * FROM cache_maestro_stock_erp").fetchall():
+            erp_map[str(r["codigo"]).strip().upper()] = dict(r)
+
+        ml_map = {}
+        if con.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ml_catalogo_skus'").fetchone()[0]:
+            for r in con.execute("SELECT Codigo_Repuesto, Descripcion_Repuesto, Linea_Producto, Costo_Kardex_Ref FROM ml_catalogo_skus").fetchall():
+                ml_map[str(r["Codigo_Repuesto"]).strip().upper()] = dict(r)
+
+    # Agrupar por SKU unicamente las existencias que corresponden a Logistica/Insumos/Pinturas/Utiles/Herramientas
+    sku_buckets = {}
+    almacenes_set = set()
+
+    for r in raw_stock:
+        sku = str(r["sku"])
+        alm = str(r["alm"])
+        st_a = float(r["st_act"] or 0.0)
+        st_d = float(r["st_disp"] or 0.0)
+        if st_a <= 0 or _es_almacen_vehiculo(alm):
+            continue
+
+        erp = erp_map.get(sku)
+        ml = ml_map.get(sku)
+        lcod = str(erp.get("linea_cod") or "").strip().upper() if erp else ""
+        ldesc = str(erp.get("linea_desc") or "").strip().upper() if erp else ""
+        fdesc = str(erp.get("familia_desc") or "").strip().upper() if erp else ""
+        desc = str(
+            (erp.get("descripcion") if erp else None)
+            or (ml.get("Descripcion_Repuesto") if ml else None)
+            or "SIN DESCRIPCION"
+        ).strip()
+
+        if _es_item_vehiculo(lcod, ldesc, fdesc):
+            continue
+
+        es_alm_log = _es_almacen_logistica(alm)
+        motivo_regla = _motivo_exclusion_no_repuesto(lcod, ldesc, fdesc, desc, incluir_lub_neu=True)
+        es_item_log = bool(motivo_regla and motivo_regla != "vehiculos")
+
+        if not es_alm_log and not es_item_log:
+            continue
+
+        almacenes_set.add(alm)
+        cat_fila = _clasificar_categoria_logistica(alm, lcod, ldesc, fdesc, desc)
+
+        costo_erp = float(erp.get("costo_usd") or 0.0) if erp else 0.0
+        costo_ml = float(ml.get("Costo_Kardex_Ref") or 0.0) if ml else 0.0
+        costo_u = costo_ml if costo_ml > 0 else costo_erp
+
+        b = sku_buckets.get(sku)
+        if b is None:
+            b = {
+                "sku": sku,
+                "descripcion": desc,
+                "linea_cod": lcod or "-",
+                "linea_desc": ldesc or "SIN LINEA",
+                "familia_desc": fdesc or ldesc or "SIN FAMILIA",
+                "categoria": cat_fila,
+                "costo_unit_usd": round(costo_u, 2),
+                "stock_actual": 0.0,
+                "stock_disp": 0.0,
+                "almacenes_qty": {},
+                "en_alm_repuestos": False,
+                "en_alm_logistica": False,
+            }
+            sku_buckets[sku] = b
+        else:
+            # Priorizar categoria especifica sobre generica
+            prioridad_cat = {
+                "PINTURAS_THINNER_CINTAS": 1,
+                "UTILES_OFICINA_LIMPIEZA": 2,
+                "HERRAMIENTAS_ACTIVO_FIJO": 3,
+                "INSUMOS_TALLER_EPP": 4,
+                "OBSOLETOS_FLOTA_INT": 5,
+            }
+            if prioridad_cat.get(cat_fila, 9) < prioridad_cat.get(b["categoria"], 9):
+                b["categoria"] = cat_fila
+
+        b["stock_actual"] += st_a
+        b["stock_disp"] += st_d
+        b["almacenes_qty"][alm] = b["almacenes_qty"].get(alm, 0.0) + st_a
+        if es_alm_log:
+            b["en_alm_logistica"] = True
+        else:
+            b["en_alm_repuestos"] = True
+
+    cat_f = categoria.strip().upper()
+    alm_f = almacen.strip().upper()
+    solo_rep_f = (int(solo_en_alm_repuestos) == 1)
+    busc_f = buscar.strip().upper()
+
+    resumen_cat = {
+        k: {
+            "categoria": k,
+            "label": v,
+            "skus": 0,
+            "stock_total": 0.0,
+            "valor_total_usd": 0.0,
+            "skus_en_alm_rep": 0,
+            "valor_en_alm_rep_usd": 0.0,
+        }
+        for k, v in LOGISTICA_CAT_LABELS.items()
+    }
+    resumen_alm = {}
+
+    tot_skus = 0
+    tot_und = 0.0
+    tot_usd = 0.0
+    tot_en_rep_skus = 0
+    tot_en_rep_usd = 0.0
+
+    items_filtrados = []
+
+    for b in sku_buckets.values():
+        # Si hay filtro de almacen, calcular solo la cantidad de ese almacen
+        if alm_f:
+            if alm_f not in b["almacenes_qty"]:
+                continue
+            st_a_eff = float(b["almacenes_qty"][alm_f])
+            st_d_eff = min(float(b["stock_disp"]), st_a_eff)
+        else:
+            st_a_eff = float(b["stock_actual"])
+            st_d_eff = float(b["stock_disp"])
+
+        val_usd = round(st_a_eff * float(b["costo_unit_usd"]), 2)
+        cat_k = b["categoria"]
+        rc = resumen_cat[cat_k]
+        rc["skus"] += 1
+        rc["stock_total"] += st_a_eff
+        rc["valor_total_usd"] += val_usd
+        if b["en_alm_repuestos"]:
+            rc["skus_en_alm_rep"] += 1
+            rc["valor_en_alm_rep_usd"] += val_usd
+
+        tot_skus += 1
+        tot_und += st_a_eff
+        tot_usd += val_usd
+        if b["en_alm_repuestos"]:
+            tot_en_rep_skus += 1
+            tot_en_rep_usd += val_usd
+
+        for a_k, q_a in b["almacenes_qty"].items():
+            if alm_f and a_k != alm_f:
+                continue
+            ra = resumen_alm.get(a_k)
+            if ra is None:
+                ra = {
+                    "almacen": a_k,
+                    "tipo_almacen": "LOGISTICA" if _es_almacen_logistica(a_k) else "REPUESTOS (MEZCLADO)",
+                    "skus": 0,
+                    "stock_total": 0.0,
+                    "valor_total_usd": 0.0,
+                }
+                resumen_alm[a_k] = ra
+            ra["skus"] += 1
+            ra["stock_total"] += q_a
+            ra["valor_total_usd"] += round(q_a * float(b["costo_unit_usd"]), 2)
+
+        if cat_f and cat_k != cat_f:
+            continue
+        if solo_rep_f and not b["en_alm_repuestos"]:
+            continue
+        if busc_f:
+            hay = (
+                busc_f in b["sku"]
+                or busc_f in b["descripcion"].upper()
+                or busc_f in b["linea_desc"]
+                or busc_f in b["familia_desc"]
+                or any(busc_f in a_n for a_n in b["almacenes_qty"].keys())
+            )
+            if not hay:
+                continue
+
+        alm_det = ", ".join(
+            f"{a_k}: {int(q) if float(q).is_integer() else round(q, 1)}"
+            for a_k, q in sorted(b["almacenes_qty"].items(), key=lambda kv: -kv[1])
+        )
+        ubic_flag = "EN ALM. REPUESTOS" if (b["en_alm_repuestos"] and not b["en_alm_logistica"]) else (
+            "MIXTO (REP+LOG)" if (b["en_alm_repuestos"] and b["en_alm_logistica"]) else "ALM. LOGISTICA"
+        )
+
+        items_filtrados.append({
+            "sku": b["sku"],
+            "descripcion": b["descripcion"][:85],
+            "categoria": cat_k,
+            "categoria_label": LOGISTICA_CAT_LABELS.get(cat_k, cat_k),
+            "linea_cod": b["linea_cod"],
+            "linea_desc": b["linea_desc"],
+            "familia_desc": b["familia_desc"],
+            "almacenes_detalle": alm_det,
+            "n_almacenes": len(b["almacenes_qty"]),
+            "stock_actual": round(st_a_eff, 1),
+            "stock_disp": round(st_d_eff, 1),
+            "costo_unit_usd": round(float(b["costo_unit_usd"]), 2),
+            "valor_stock_usd": val_usd,
+            "ubicacion_tipo": ubic_flag,
+            "en_alm_repuestos": b["en_alm_repuestos"],
+        })
+
+    items_filtrados.sort(key=lambda x: (-x["valor_stock_usd"], -x["stock_actual"], x["sku"]))
+
+    lista_cats = []
+    for rc in resumen_cat.values():
+        lista_cats.append({
+            "categoria": rc["categoria"],
+            "label": rc["label"],
+            "skus": rc["skus"],
+            "stock_total": round(rc["stock_total"], 1),
+            "valor_total_usd": round(rc["valor_total_usd"], 2),
+            "skus_en_alm_rep": rc["skus_en_alm_rep"],
+            "valor_en_alm_rep_usd": round(rc["valor_en_alm_rep_usd"], 2),
+        })
+    lista_cats.sort(key=lambda x: -x["valor_total_usd"])
+
+    lista_alms = sorted(
+        [
+            {
+                "almacen": ra["almacen"],
+                "tipo_almacen": ra["tipo_almacen"],
+                "skus": ra["skus"],
+                "stock_total": round(ra["stock_total"], 1),
+                "valor_total_usd": round(ra["valor_total_usd"], 2),
+            }
+            for ra in resumen_alm.values()
+        ],
+        key=lambda x: -x["valor_total_usd"],
+    )
+
+    return {
+        "ok": True,
+        "erp_sync": erp_sync_info,
+        "almacenes": sorted(almacenes_set),
+        "kpis": {
+            "total_skus": tot_skus,
+            "total_unidades": round(tot_und, 1),
+            "valor_total_usd": round(tot_usd, 2),
+            "en_alm_rep_skus": tot_en_rep_skus,
+            "en_alm_rep_usd": round(tot_en_rep_usd, 2),
+            "skus_filtrados": len(items_filtrados),
+        },
+        "resumen_categorias": lista_cats,
+        "resumen_almacenes": lista_alms,
+        "items_all": items_filtrados,
+    }
+
+
+@router.get("/stock-logistica")
+def get_stock_mapa_logistica(
+    categoria: str = "",
+    almacen: str = "",
+    solo_en_alm_repuestos: int = 0,
+    buscar: str = "",
+    refrescar_erp: int = 0,
+    limit: int = 400,
+):
+    res = _construir_mapa_logistica_core(
+        categoria=categoria,
+        almacen=almacen,
+        solo_en_alm_repuestos=solo_en_alm_repuestos,
+        buscar=buscar,
+        refrescar_erp=refrescar_erp,
+    )
+    lim = max(50, min(2000, int(limit or 400)))
+    items = res.pop("items_all")
+    res["items"] = items[:lim]
+    return res
+
+
+@router.get("/stock-logistica/export-csv")
+def export_stock_mapa_logistica_csv(
+    categoria: str = "",
+    almacen: str = "",
+    solo_en_alm_repuestos: int = 0,
+    buscar: str = "",
+):
+    res = _construir_mapa_logistica_core(
+        categoria=categoria,
+        almacen=almacen,
+        solo_en_alm_repuestos=solo_en_alm_repuestos,
+        buscar=buscar,
+        refrescar_erp=0,
+    )
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "SKU",
+        "Descripcion",
+        "Categoria_Logistica",
+        "Linea_Cod",
+        "Linea_ERP",
+        "Familia_ERP",
+        "Ubicacion_Control",
+        "Almacenes_y_Cantidades",
+        "Stock_Actual_Total",
+        "Stock_Disponible",
+        "Costo_Unit_USD",
+        "Valor_Total_USD",
+    ])
+    for it in res["items_all"]:
+        writer.writerow([
+            it["sku"],
+            it["descripcion"],
+            it["categoria_label"],
+            it["linea_cod"],
+            it["linea_desc"],
+            it["familia_desc"],
+            it["ubicacion_tipo"],
+            it["almacenes_detalle"],
+            it["stock_actual"],
+            it["stock_disp"],
+            it["costo_unit_usd"],
+            it["valor_stock_usd"],
+        ])
+    data_bytes = ("\ufeff" + buf.getvalue()).encode("utf-8")
+    return StreamingResponse(
+        io.BytesIO(data_bytes),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=mapa_logistica_insumos_utiles_pinturas.csv"},
+    )
+# === [MODULO_STOCK_ML_END] ===

@@ -1,0 +1,212 @@
+<!-- MODULO INTELIGENTE DE EQUIVALENCIAS OEM, ENVASES Y ACTIVE LEARNING V2 (SCIKIT-LEARN) -->
+<div id="vista-equivalencias-ml" class="hidden space-y-5">
+  <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 class="text-base font-bold text-slate-900">Buscador de Equivalencias OEM, Presentaciones y Unificador IA v2 (scikit-learn)</h2>
+          <span id="eq-badge-auc" class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">ML v2 Activo</span>
+        </div>
+        <p id="eq-subtitulo" class="text-xs text-slate-500 mt-0.5">Separa automaticamente presentaciones (Frascos, 1 GLN, 4 LT, Balde 20 LT, Cilindro 55 GLN y Granel), viscosidades SAE y aprende de tus validaciones.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="eq-btn-reentrenar" onclick="reentrenarModeloEquivalencias(0)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90">Re-entrenar IA Local</button>
+        <button type="button" id="eq-btn-sync-erp" onclick="reentrenarModeloEquivalencias(1)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-white hover:bg-slate-900">Sync Spring ERP + Entrenar</button>
+        <button type="button" onclick="exportarEquivalenciasCSV('rescate')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-700 text-white hover:bg-slate-800">CSV Rescate</button>
+        <button type="button" onclick="exportarEquivalenciasCSV('familias')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800">CSV Familias</button>
+      </div>
+    </div>
+
+    <!-- 5 KPIs Ejecutivos -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div onclick="cambiarTabEquivalencias('familias')" class="cursor-pointer bg-slate-50 rounded-lg border border-slate-200 p-3 hover:opacity-90">
+        <p class="text-[10px] font-bold text-slate-500 uppercase">Familias Unificadas</p>
+        <p id="eq-kpi-grupos" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+        <p id="eq-kpi-skus-unif" class="text-[11px] text-slate-500 mt-0.5">-</p>
+      </div>
+      <div onclick="cambiarTabEquivalencias('rescate')" class="cursor-pointer bg-emerald-50 rounded-lg border border-emerald-200 p-3 hover:opacity-90">
+        <p class="text-[10px] font-bold text-emerald-800 uppercase">Caja Rescatable (Quiebres)</p>
+        <p id="eq-kpi-rescate-usd" class="text-lg font-bold text-emerald-700 mt-0.5">-</p>
+        <p id="eq-kpi-rescate-cnt" class="text-[11px] font-semibold text-emerald-700 mt-0.5">-</p>
+      </div>
+      <div onclick="cambiarTabEquivalencias('arbitraje')" class="cursor-pointer bg-amber-50 rounded-lg border border-amber-200 p-3 hover:opacity-90">
+        <p class="text-[10px] font-bold text-amber-800 uppercase">Arbitraje Precio / Costo</p>
+        <p id="eq-kpi-arb-cnt" class="text-lg font-bold text-amber-800 mt-0.5">-</p>
+        <p id="eq-kpi-heredable" class="text-[11px] font-semibold text-amber-700 mt-0.5">-</p>
+      </div>
+      <div class="bg-rose-50 rounded-lg border border-rose-200 p-3">
+        <p class="text-[10px] font-bold text-rose-800 uppercase">Stock Duplicado (Canib.)</p>
+        <p id="eq-kpi-canib" class="text-lg font-bold text-rose-700 mt-0.5">-</p>
+        <p id="eq-kpi-links-desglose" class="text-[11px] text-rose-700 mt-0.5">-</p>
+      </div>
+      <div onclick="cambiarTabEquivalencias('feedback')" class="cursor-pointer bg-slate-50 rounded-lg border border-slate-200 p-3 col-span-2 md:col-span-1 hover:opacity-90">
+        <p class="text-[10px] font-bold text-slate-500 uppercase">Precision + Active Learning</p>
+        <p id="eq-kpi-metricas" class="text-lg font-bold text-brand-teal mt-0.5">-</p>
+        <p id="eq-kpi-indexados" class="text-[11px] text-slate-500 mt-0.5">-</p>
+      </div>
+    </div>
+
+    <!-- Navegacion de Sub-Vistas -->
+    <div class="flex flex-wrap items-center gap-1.5 pt-1">
+      <button type="button" id="eq-tab-buscar" onclick="cambiarTabEquivalencias('buscar')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-dark text-white">1. Buscador Inteligente IA (En Vivo)</button>
+      <button type="button" id="eq-tab-rescate" onclick="cambiarTabEquivalencias('rescate')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">2. Rescate Quiebres Falsos</button>
+      <button type="button" id="eq-tab-arbitraje" onclick="cambiarTabEquivalencias('arbitraje')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">3. Incoherencias Costo / Precio y $0</button>
+      <button type="button" id="eq-tab-familias" onclick="cambiarTabEquivalencias('familias')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">4. Familias y Variables ML</button>
+      <button type="button" id="eq-tab-feedback" onclick="cambiarTabEquivalencias('feedback')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">5. Entrenamiento Humano (Active Learning)</button>
+    </div>
+  </section>
+
+  <!-- PANE 1: BUSCADOR HIBRIDO EN VIVO DE ANCHO COMPLETO -->
+  <section id="eq-pane-buscar" class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+    <div class="flex flex-wrap items-center gap-2.5 w-full">
+      <input id="eq-q-input" type="text" placeholder="Busca por SKU (ej. URBAL20, URCIL208, PRDEFGLN, 5321687CH), Nro. Parte o descripcion con envase (ej. UREA 20 LT, LIQUIDO FRENO FRASCO, ACEITE 15W40 BALDE)..." onkeydown="if(event.key==='Enter') ejecutarBusquedaEquivalencias()" style="flex: 1 1 340px;" class="border border-slate-300 text-xs rounded-lg px-3.5 py-2 bg-white font-medium" />
+      <select id="eq-q-pack" onchange="ejecutarBusquedaEquivalencias()" class="border border-slate-300 text-xs font-semibold rounded-lg px-2.5 py-2.5 bg-white shrink-0">
+        <option value="">Todas las Presentaciones</option>
+        <option value="PIEZA_ESTANDAR">Repuestos Secos / Piezas</option>
+        <option value="FRASCO_SPRAY_CHICO">Frascos / Sprays / Tubos (&lt;=1L)</option>
+        <option value="GALONERA_CUARTO">Galoneras / Cuartos (1QT - 5L)</option>
+        <option value="BALDE_20L">Baldes (18L - 20L / KG)</option>
+        <option value="CILINDRO_55GLN">Cilindros (55 GLN / 208L)</option>
+        <option value="GRANEL">Granel</option>
+      </select>
+      <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5 cursor-pointer shrink-0">
+        <input id="eq-q-solostock" type="checkbox" onchange="ejecutarBusquedaEquivalencias()" class="rounded border-emerald-400" />
+        <span>Con Stock en Familia</span>
+      </label>
+      <button type="button" onclick="ejecutarBusquedaEquivalencias()" class="px-4 py-2.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90 shrink-0">Buscar con IA sklearn</button>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="font-bold">Pruebas de presentacion y OEM:</span>
+        <button type="button" onclick="probarQueryEquiv('URBAL20')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-mono text-slate-700">URBAL20 (20 LT)</button>
+        <button type="button" onclick="probarQueryEquiv('URCIL208')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-mono text-slate-700">URCIL208 (55 GLN)</button>
+        <button type="button" onclick="probarQueryEquiv('PRDEFGLN')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-mono text-slate-700">PRDEFGLN (1 GLN)</button>
+        <button type="button" onclick="probarQueryEquiv('5321687CH')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-mono text-slate-700">5321687CH (Turbo)</button>
+        <button type="button" onclick="probarQueryEquiv('FRASCO LIQUIDO FRENO')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">FRASCO LIQUIDO FRENO</button>
+      </div>
+      <span id="eq-q-latencia" class="font-semibold text-brand-teal"></span>
+    </div>
+
+    <div id="eq-q-results" class="space-y-2.5 pt-1">
+      <div class="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
+        Ingresa un SKU, numero de parte o descripcion con presentacion (LT, GLN, Frasco, Spray, Balde, Cilindro) para consultar el motor v2 sin mezclar capacidades ni traer ruido.
+      </div>
+    </div>
+  </section>
+
+  <!-- PANE 2/3/4: TABLAS ANALITICAS -->
+  <section id="eq-pane-tablas" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+    <div class="grid grid-cols-1 md:grid-cols-6 gap-2">
+      <select id="eq-f-linea" onchange="cargarTablaEquivalencias()" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Todas las Lineas Comerciales</option>
+      </select>
+      <select id="eq-f-pack" onchange="cargarTablaEquivalencias()" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Todas las Presentaciones</option>
+        <option value="PIEZA_ESTANDAR">Repuestos Secos / Piezas</option>
+        <option value="FRASCO_SPRAY_CHICO">Frascos / Sprays / Tubos</option>
+        <option value="GALONERA_CUARTO">Galoneras / Cuartos</option>
+        <option value="BALDE_20L">Baldes (18L - 20L)</option>
+        <option value="CILINDRO_55GLN">Cilindros (55 GLN / 208L)</option>
+      </select>
+      <select id="eq-f-origen" onchange="cargarTablaEquivalencias()" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Todos los Origenes</option>
+        <option value="VALIDADO_HUMANO">Validado Humano (Active Learning)</option>
+        <option value="ERP_OFICIAL">ERP Oficial</option>
+        <option value="HIBRIDO_ERP_IA">Hibrido (ERP + IA)</option>
+        <option value="RAIZ_OEM">Raiz OEM / Parte</option>
+        <option value="IA_SKLEARN">Descubierto IA sklearn</option>
+      </select>
+      <input id="eq-f-buscar" type="text" placeholder="Filtrar por SKU, descripcion o almacen..." oninput="_debouncedTablaEquiv()" class="md:col-span-2 border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white" />
+      <span id="eq-cnt-tabla" class="text-[11px] font-semibold text-slate-600 self-center text-right"></span>
+    </div>
+
+    <div id="eq-box-features" class="hidden bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5">
+      <p class="text-[11px] font-bold text-slate-800 uppercase">Importancia de Variables en HistGradientBoostingClassifier v2 (17 Features)</p>
+      <div id="eq-features-bars" class="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]"></div>
+    </div>
+
+    <div class="overflow-x-auto max-h-[500px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+      <table class="w-full text-[11px] text-left border-collapse">
+        <thead id="eq-thead-dinamico" class="bg-brand-dark text-white sticky top-0 z-10"></thead>
+        <tbody id="eq-tbody-dinamico" class="divide-y divide-slate-200"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- PANE 5: ENTRENAMIENTO HUMANO (ACTIVE LEARNING) -->
+  <section id="eq-pane-feedback" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+    <div class="border-b border-slate-200 pb-3">
+      <h3 class="text-sm font-bold text-slate-900">Reglas de Aprendizaje Activo (Confirmaciones y Separaciones Expertas)</h3>
+      <p class="text-xs text-slate-500">Cada par confirmado o separado aqui actualiza inmediatamente las familias y entrena a scikit-learn con peso 12x en la siguiente corrida.</p>
+    </div>
+
+    <div id="eq-form-feedback-admin" class="grid grid-cols-1 md:grid-cols-5 gap-2 bg-slate-50 border border-slate-200 rounded-lg p-3">
+      <input id="eq-fb-skua" type="text" placeholder="SKU 1 (ej. URBAL20)" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono bg-white" />
+      <input id="eq-fb-skub" type="text" placeholder="SKU 2 (ej. PRDEFBD)" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono bg-white" />
+      <select id="eq-fb-dec" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold bg-white">
+        <option value="CONFIRMAR">CONFIRMAR EQUIVALENCIA (+1)</option>
+        <option value="SEPARAR">SEPARAR / NO EQUIVALENTES (-1)</option>
+      </select>
+      <input id="eq-fb-motivo" type="text" placeholder="Motivo opcional (ej. Mismo balde 20L / Distinto envase)" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white" />
+      <button type="button" onclick="guardarFeedbackManualForm()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90">Guardar Regla IA</button>
+    </div>
+
+    <div class="overflow-x-auto max-h-[380px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-brand-dark text-white sticky top-0 z-10">
+          <tr>
+            <th class="px-3 py-2">SKU A</th>
+            <th class="px-3 py-2">SKU B</th>
+            <th class="px-3 py-2">Decision</th>
+            <th class="px-3 py-2">Usuario</th>
+            <th class="px-3 py-2">Motivo</th>
+            <th class="px-3 py-2">Fecha</th>
+            <th class="px-3 py-2 text-center">Accion</th>
+          </tr>
+        </thead>
+        <tbody id="eq-tbody-feedback" class="divide-y divide-slate-200"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- MODAL DETALLE DE GRUPO UNIFICADO -->
+  <div id="eq-modal-grupo" class="hidden fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl border border-slate-200 max-w-5xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h3 id="eq-mod-titulo" class="text-sm font-bold text-slate-900">Detalle de Familia Equivalente</h3>
+          <p id="eq-mod-sub" class="text-[11px] text-slate-500"></p>
+        </div>
+        <button type="button" onclick="cerrarModalGrupoEquiv()" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-200 text-slate-800 hover:bg-slate-300">Cerrar</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-4 thin-scroll">
+        <div>
+          <h4 class="text-xs font-bold text-slate-800 uppercase mb-1.5">Codigos Hermanos Unificados (Stock, Presentacion, Costo Kardex y Precio Global)</h4>
+          <div class="overflow-x-auto border border-slate-200 rounded-lg">
+            <table class="w-full text-[11px] text-left border-collapse">
+              <thead class="bg-brand-dark text-white">
+                <tr>
+                  <th class="px-2.5 py-2">SKU</th>
+                  <th class="px-2.5 py-2">Vinculo</th>
+                  <th class="px-2.5 py-2">Descripcion / Presentacion</th>
+                  <th class="px-2.5 py-2 text-right">Stock Disp.</th>
+                  <th class="px-2.5 py-2 text-right">Costo Kardex</th>
+                  <th class="px-2.5 py-2 text-right">Precio Global</th>
+                  <th class="px-2.5 py-2">Almacenes con Saldo</th>
+                  <th class="px-2.5 py-2 text-center">Entrenar IA</th>
+                </tr>
+              </thead>
+              <tbody id="eq-mod-tbody-miembros" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h4 class="text-xs font-bold text-slate-800 uppercase mb-1.5">Evidencia de Enlaces entre Pares</h4>
+          <div id="eq-mod-pares" class="flex flex-wrap gap-1.5 text-[11px]"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/static/js/equivalencias_ml.js?v=20261206v2"></script>

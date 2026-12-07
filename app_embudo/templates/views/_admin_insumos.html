@@ -1,0 +1,204 @@
+<!-- VISTA EXCLUSIVA ADMIN_MAESTRO: DISTRIBUCION VALORIZADA DE INSUMOS, UTILES Y LOGISTICA -->
+<div id="vista-admin-insumos" class="hidden space-y-5">
+  <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 class="text-base font-bold text-slate-900">Distribucion Valorizada de Insumos, Materiales de Oficina y Logistica</h2>
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 uppercase">Solo Admin Maestro</span>
+        </div>
+        <p class="text-xs text-slate-500 mt-0.5">Mapa multialmacen de pinturas, thinner, cintas, utiles de oficina, insumos de taller, EPP y herramientas/activo fijo. Permite auditar como esta dividido en ERP y que codigos exactos hay en cada almacen.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
+          <input id="ai-f-af" type="checkbox" checked onchange="cargarMapaInsumosAdmin(false)" class="rounded border-slate-300" />
+          <span>Incluir Herramientas / Activo Fijo</span>
+        </label>
+        <button type="button" onclick="cargarMapaInsumosAdmin(true)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90">Sincronizar Spring ERP</button>
+        <button type="button" onclick="exportarInsumosAdminCSV('matriz')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-700 text-white hover:bg-slate-800">CSV Matriz Sedes</button>
+        <button type="button" onclick="exportarInsumosAdminCSV('codigos')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800">CSV 100% Codigos</button>
+      </div>
+    </div>
+
+    <!-- KPIs Ejecutivos -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+        <p class="text-[10px] font-bold text-slate-500 uppercase">Stock Insumos / Logistica Total</p>
+        <p id="ai-kpi-total" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+        <p id="ai-kpi-skus" class="text-[11px] text-slate-500 mt-0.5">-</p>
+      </div>
+      <div class="bg-sky-50 rounded-lg border border-sky-200 p-3">
+        <p class="text-[10px] font-bold text-sky-800 uppercase">Concentracion Lima</p>
+        <p id="ai-kpi-lima" class="text-lg font-bold text-sky-900 mt-0.5">-</p>
+        <p id="ai-kpi-lima-pct" class="text-[11px] font-semibold text-sky-700 mt-0.5">-</p>
+      </div>
+      <div class="bg-emerald-50 rounded-lg border border-emerald-200 p-3">
+        <p class="text-[10px] font-bold text-emerald-800 uppercase">Stock en Provincias</p>
+        <p id="ai-kpi-prov" class="text-lg font-bold text-emerald-800 mt-0.5">-</p>
+        <p id="ai-kpi-prov-pct" class="text-[11px] font-semibold text-emerald-700 mt-0.5">-</p>
+      </div>
+      <div onclick="aplicarControlUbicAdmin('SOLO_LOGISTICA')" class="cursor-pointer bg-amber-50 rounded-lg border border-amber-200 p-3 hover:opacity-90">
+        <p class="text-[10px] font-bold text-amber-800 uppercase">En Almacenes Logistica</p>
+        <p id="ai-kpi-log-usd" class="text-lg font-bold text-amber-800 mt-0.5">-</p>
+        <p id="ai-kpi-log-cnt" class="text-[11px] text-amber-700 mt-0.5">-</p>
+      </div>
+      <div onclick="aplicarControlUbicAdmin('MEZCLADO_REP')" class="cursor-pointer bg-rose-50 rounded-lg border border-rose-200 p-3 col-span-2 md:col-span-1 hover:opacity-90">
+        <p class="text-[10px] font-bold text-rose-800 uppercase">Mezclados en Alm. Repuestos</p>
+        <p id="ai-kpi-mez-usd" class="text-lg font-bold text-rose-700 mt-0.5">-</p>
+        <p id="ai-kpi-mez-cnt" class="text-[11px] font-semibold text-rose-700 mt-0.5">-</p>
+      </div>
+    </div>
+
+    <!-- Atajos de Categoria -->
+    <div class="flex flex-wrap items-center gap-1.5 pt-1">
+      <span class="text-[11px] font-bold text-slate-500 uppercase mr-1">Categoria:</span>
+      <button type="button" id="ai-c-ALL" onclick="seleccionarCatInsumosAdmin('')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-brand-dark text-white">Todas</button>
+      <button type="button" id="ai-c-INSUMOS_TALLER_EPP" onclick="seleccionarCatInsumosAdmin('INSUMOS_TALLER_EPP')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Insumos Taller y EPP</button>
+      <button type="button" id="ai-c-PINTURAS_THINNER_CINTAS" onclick="seleccionarCatInsumosAdmin('PINTURAS_THINNER_CINTAS')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Pinturas / Thinner / Cintas</button>
+      <button type="button" id="ai-c-UTILES_OFICINA_LIMPIEZA" onclick="seleccionarCatInsumosAdmin('UTILES_OFICINA_LIMPIEZA')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Utiles Oficina y Limpieza</button>
+      <button type="button" id="ai-c-HERRAMIENTAS_ACTIVO_FIJO" onclick="seleccionarCatInsumosAdmin('HERRAMIENTAS_ACTIVO_FIJO')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Herramientas / Activo Fijo</button>
+      <button type="button" id="ai-c-OBSOLETOS_FLOTA_INT" onclick="seleccionarCatInsumosAdmin('OBSOLETOS_FLOTA_INT')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Obsoletos / Flota Interna</button>
+    </div>
+
+    <!-- Filtros Detallados -->
+    <div class="grid grid-cols-1 md:grid-cols-6 gap-2">
+      <select id="ai-f-sede" onchange="cargarMapaInsumosAdmin(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Todas las Sedes</option>
+      </select>
+      <select id="ai-f-almacen" onchange="cargarMapaInsumosAdmin(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Todos los Almacenes ERP</option>
+      </select>
+      <select id="ai-f-lf" onchange="cargarMapaInsumosAdmin(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Todas las Lineas / Familias ERP</option>
+      </select>
+      <select id="ai-f-ctrl" onchange="cargarMapaInsumosAdmin(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+        <option value="">Todo Control Ubicacion</option>
+        <option value="SOLO_LOGISTICA">Solo Almacenes Logistica</option>
+        <option value="MEZCLADO_REP">Mezclados en Alm. Repuestos</option>
+        <option value="EN_PROVINCIAS">Presente en Provincias</option>
+        <option value="SOLO_LIMA">Solo en Lima</option>
+      </select>
+      <input id="ai-f-buscar" type="text" placeholder="Buscar codigo, descripcion, almacen..." oninput="_debouncedCargarAdminIns()" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white" />
+      <button type="button" onclick="limpiarFiltrosAdminIns()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-200 text-slate-700 hover:bg-slate-300">Limpiar Filtros</button>
+    </div>
+  </section>
+
+  <!-- SECCION 1: RESUMEN POR SEDE Y POR ALMACEN ERP -->
+  <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <h3 class="text-xs font-bold text-slate-800 uppercase">1A. Valorizado por Sede Operativa (Clic en una sede para filtrar)</h3>
+        <span id="ai-cnt-sedes" class="text-[11px] text-slate-500"></span>
+      </div>
+      <div class="overflow-x-auto max-h-[300px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-brand-dark text-white sticky top-0 z-10">
+            <tr>
+              <th class="px-2.5 py-2 whitespace-nowrap">Sede / Ciudad</th>
+              <th class="px-2.5 py-2 whitespace-nowrap">Almacenes</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">Codigos</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">Unidades</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">Valor USD</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">% Part.</th>
+            </tr>
+          </thead>
+          <tbody id="ai-tbody-sedes" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <h3 class="text-xs font-bold text-slate-800 uppercase">1B. Valorizado por Almacen ERP Exacto (Clic para filtrar codigos)</h3>
+        <span id="ai-cnt-alms" class="text-[11px] text-slate-500"></span>
+      </div>
+      <div class="overflow-x-auto max-h-[300px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-brand-dark text-white sticky top-0 z-10">
+            <tr>
+              <th class="px-2.5 py-2 whitespace-nowrap">Almacen ERP</th>
+              <th class="px-2.5 py-2 whitespace-nowrap">Control</th>
+              <th class="px-2.5 py-2 whitespace-nowrap">Sede</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">Codigos</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">Unidades</th>
+              <th class="px-2.5 py-2 text-right whitespace-nowrap">Valor USD</th>
+            </tr>
+          </thead>
+          <tbody id="ai-tbody-alms" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- SECCION 2: MATRIZ CRUZADA DIVISION (LINEA/FAMILIA O CATEGORIA) X SEDE -->
+  <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="text-xs font-bold text-slate-800 uppercase">2. Matriz Valorizada: Como esta Dividido x Sede en USD (Clic en una fila para ver sus codigos)</h3>
+      <div class="flex items-center gap-2">
+        <select id="ai-f-agrupar" onchange="cargarMapaInsumosAdmin(false)" class="border border-slate-300 text-xs font-semibold rounded-lg px-2.5 py-1 bg-white">
+          <option value="linea_familia">Ver por: Linea / Familia ERP Exacta</option>
+          <option value="categoria">Ver por: Categoria Logistica (5 Grupos)</option>
+        </select>
+        <span id="ai-cnt-matriz" class="text-[11px] text-slate-500"></span>
+      </div>
+    </div>
+    <div class="overflow-x-auto max-h-[360px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+      <table class="w-full text-[11px] text-left border-collapse">
+        <thead class="bg-brand-dark text-white sticky top-0 z-10">
+          <tr>
+            <th class="px-2.5 py-2 whitespace-nowrap sticky left-0 bg-brand-dark z-20">Division (Linea / Familia o Categoria)</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Codigos</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap bg-slate-900">Total USD</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Ate</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Barbadillo</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Sta. Clara</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Utiles/Otr.</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Arequipa</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Trujillo</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Piura</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Chiclayo</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Ayacucho</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">Chincha</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-amber-300">Interm./Tr.</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-rose-300">En Alm.Rep</th>
+          </tr>
+        </thead>
+        <tbody id="ai-tbody-matriz" class="divide-y divide-slate-200"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECCION 3: DETALLE EXACTO DE CODIGOS DE INSUMOS / UTILES / LOGISTICA -->
+  <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+    <div class="flex items-center justify-between">
+      <h3 class="text-xs font-bold text-slate-800 uppercase">3. Padron Exacto de Codigos de Insumos, Materiales de Oficina y Logistica por Almacen</h3>
+      <span id="ai-cnt-skus" class="text-[11px] font-semibold text-slate-600"></span>
+    </div>
+    <div class="overflow-x-auto max-h-[460px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+      <table class="w-full text-[11px] text-left border-collapse">
+        <thead class="bg-brand-dark text-white sticky top-0 z-10">
+          <tr>
+            <th class="px-2 py-2 whitespace-nowrap">Codigo / Descripcion</th>
+            <th class="px-2 py-2 whitespace-nowrap">Categoria</th>
+            <th class="px-2 py-2 whitespace-nowrap">Linea / Familia ERP</th>
+            <th class="px-2 py-2 text-center whitespace-nowrap">Control</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Costo U.</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Valor Total</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Ate</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Barb.</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">S.Cla</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap">Util.</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">AQP</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">TRU</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">PIU</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">CHIC</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap text-emerald-300">AYAC</th>
+            <th class="px-2 py-2 whitespace-nowrap">Desglose Exacto Almacenes (Und / USD)</th>
+          </tr>
+        </thead>
+        <tbody id="ai-tbody-skus" class="divide-y divide-slate-200"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<script src="/static/js/admin_insumos.js?v=20261205"></script>

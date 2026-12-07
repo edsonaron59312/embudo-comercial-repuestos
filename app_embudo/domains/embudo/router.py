@@ -53,7 +53,10 @@ router = APIRouter(prefix="/api", tags=["embudo"])
 def api_historico(
     ubi: str = "", zona: str = "", estado_asesor: str = "",
     linea: str = "", asesor: str = "", usuario: str = "", reglas: int = 1,
+    scope: DataScope = Depends(get_data_scope),
 ):
+    if isinstance(scope, DataScope) and scope.ubi_scope:
+        ubi = scope.ubi_scope
     cache_key = ("hist", ubi.strip(), zona.strip(), estado_asesor.strip(), linea.strip(), asesor.strip(), usuario.strip().upper(), reglas)
     cached_res = get_resp_cache(cache_key)
     if cached_res is not None:
@@ -1034,3 +1037,452 @@ def api_analytics_duckdb_resumen(
         return cached
     res = resumen_historico_duckdb(scope=scope, top_n=top_n)
     return set_resp_cache(ck, res)
+
+# === [MODULO_MATRIZ_ANUAL_2026_START] ===
+@router.get("/historico/matriz-anual-2026")
+def api_matriz_anual_2026(
+    anio: int = 2026,
+    incluir_ambos_anios: int = 0,
+    ubi: str = "",
+    zona: str = "",
+    estado_asesor: str = "",
+    asesor: str = "",
+    reglas: int = 1,
+    scope: DataScope = Depends(get_data_scope),
+):
+    if isinstance(scope, DataScope):
+        if scope.ubi_scope:
+            ubi = scope.ubi_scope
+        if scope.cod_asesor:
+            asesor = scope.cod_asesor
+    import sqlite3
+    import pandas as pd
+    from app_embudo.config import ASESORES_REPUESTOS, DB_CACHE, DB_CONFIG
+    from app_embudo.core.metas_loader import cargar_metas_diarias
+    from app_embudo.core.business_rules import (
+        obtener_reglas_activas,
+        aplicar_exclusion_clientes,
+        aplicar_exclusion_productos,
+    )
+
+    anio_req = int(anio or 2026)
+    inc_ambos = int(incluir_ambos_anios or 0)
+
+    cache_key = (
+        "matriz_anual_multianio_v3",
+        anio_req,
+        inc_ambos,
+        ubi.strip().upper(),
+        zona.strip().upper(),
+        estado_asesor.strip().upper(),
+        asesor.strip().upper(),
+        int(reglas),
+    )
+    cached_res = get_resp_cache(cache_key)
+    if cached_res is not None:
+        return cached_res
+
+    def _norm_cod(val) -> str:
+        s = str(val or "").strip()
+        if s.endswith(".0"):
+            s = s[:-2]
+        return s.zfill(3) if s.isdigit() else s.upper()
+
+    def _pct_var(act: float, base: float):
+        if base is None or abs(float(base)) < 0.01:
+            return None
+        return round(((float(act) - float(base)) / abs(float(base))) * 100.0, 1)
+
+    meses_nums = list(range(1, 13))
+    meses_labels = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+
+    # 1. Cargar detalle 2025 y 2026 aplicando exactamente las mismas reglas de negocio
+    with sqlite3.connect(DB_CACHE) as conn:
+        df_all = pd.read_sql_query(
+            """
+            SELECT
+                anno,
+                mes,
+                substr(CAST(fecha AS TEXT), 1, 10) AS fecha,
+                id_vendedor,
+                vendedor,
+                sucursal,
+                region_mayor,
+                cliente_nombre AS Cliente_Nombre,
+                cliente_ruc AS Cliente_RUC,
+                codigo_repuesto AS Codigo_Repuesto,
+                descripcion_repuesto AS Descripcion_Repuesto,
+                COALESCE(venta_bruta_usd, 0.0) AS venta_bruta_usd,
+                COALESCE(notas_credito_usd, 0.0) AS notas_credito_usd,
+                COALESCE(venta_neta_usd, 0.0) AS venta_neta_usd,
+                COALESCE(costo_usd, 0.0) AS costo_usd
+            FROM velocimetro_oficial_detalle
+            WHERE anno IN (2025, 2026)
+            """,
+            conn,
+        )
+
+    reglas_excluidas_cli = 0
+    reglas_excluidas_prod = 0
+    if int(reglas) == 1 and not df_all.empty:
+        reg = obtener_reglas_activas()
+        res_c = aplicar_exclusion_clientes(df_all, reg.get("clientes", []))
+        if isinstance(res_c, tuple):
+            df_all, reglas_excluidas_cli = res_c[0], int(res_c[1] or 0)
+        else:
+            df_all = res_c
+        res_p = aplicar_exclusion_productos(df_all, reg.get("productos", []))
+        if isinstance(res_p, tuple):
+            df_all, reglas_excluidas_prod = res_p[0], int(res_p[1] or 0)
+        else:
+            df_all = res_p
+
+    if not df_all.empty:
+        df_all["anno_int"] = pd.to_numeric(df_all["anno"], errors="coerce").fillna(0).astype(int)
+        df_all["mes_int"] = pd.to_numeric(df_all["mes"], errors="coerce").fillna(0).astype(int)
+        df_all["dia_int"] = pd.to_numeric(df_all["fecha"].str.slice(8, 10), errors="coerce").fillna(1).astype(int)
+        df_all["cod_norm"] = df_all["id_vendedor"].map(_norm_cod)
+    else:
+        df_all["anno_int"] = pd.Series(dtype=int)
+        df_all["mes_int"] = pd.Series(dtype=int)
+        df_all["dia_int"] = pd.Series(dtype=int)
+        df_all["cod_norm"] = pd.Series(dtype=str)
+
+    max_anio_bd = int(df_all["anno_int"].max()) if not df_all.empty else 2026
+    es_anio_cerrado = (anio_req < max_anio_bd)
+
+    df_26_ref = df_all[df_all["anno_int"] == 2026]
+    if not df_26_ref.empty:
+        mes_vivo_26 = int(df_26_ref["mes_int"].max())
+        max_fecha_vivo_26 = str(df_26_ref[df_26_ref["mes_int"] == mes_vivo_26]["fecha"].dropna().max() or f"2026-{mes_vivo_26:02d}-05")
+        dia_corte_26 = int(max_fecha_vivo_26[8:10]) if len(max_fecha_vivo_26) >= 10 else 5
+    else:
+        mes_vivo_26 = 12
+        max_fecha_vivo_26 = "2026-12-05"
+        dia_corte_26 = 5
+
+    df_det = df_all[df_all["anno_int"] == anio_req]
+    if es_anio_cerrado:
+        mes_en_vivo = 0
+        max_fecha_vivo = str(df_det["fecha"].dropna().max() or f"{anio_req}-12-31") if not df_det.empty else f"{anio_req}-12-31"
+    else:
+        mes_en_vivo = int(df_det["mes_int"].max()) if not df_det.empty else 12
+        max_fecha_vivo = str(df_det[df_det["mes_int"] == mes_en_vivo]["fecha"].dropna().max() or f"{anio_req}-{mes_en_vivo:02d}-01") if not df_det.empty else f"{anio_req}-12-01"
+
+    # 2. Cargar metas mensuales y ritmo diario esperado para el anio solicitado
+    metas_mes_map = {}
+    meta_esp_vivo_map = {}
+    ritmo_esperado_pct = 100.0 if es_anio_cerrado else 0.0
+
+    try:
+        df_md = cargar_metas_diarias()
+    except Exception:
+        df_md = pd.DataFrame()
+
+    if df_md is not None and not df_md.empty:
+        df_md = df_md.copy()
+        df_md["Anio_Int"] = pd.to_numeric(df_md.get("Anio"), errors="coerce").fillna(0).astype(int)
+        df_md = df_md[df_md["Anio_Int"] == anio_req]
+        if not df_md.empty:
+            df_md["cod_norm"] = df_md["Cod_Asesor_Norm"].map(_norm_cod)
+            df_md["mes_int"] = pd.to_numeric(df_md["Mes"].astype(str).str.slice(5, 7), errors="coerce").fillna(0).astype(int)
+            df_md["Dia_Str"] = pd.to_datetime(df_md["Dia"], errors="coerce").dt.strftime("%Y-%m-%d").fillna(df_md["Dia"].astype(str).str.slice(0, 10))
+            df_md["MetaMes_Num"] = pd.to_numeric(df_md["MetaMes"], errors="coerce").fillna(0.0)
+            df_md["MetaDia_Num"] = pd.to_numeric(df_md["MetaDia"], errors="coerce").fillna(0.0)
+
+            grp_mm = df_md.groupby(["cod_norm", "mes_int"])["MetaMes_Num"].max()
+            for (c_k, m_k), val_m in grp_mm.items():
+                if m_k in meses_nums and val_m > 0:
+                    metas_mes_map[(c_k, int(m_k))] = float(val_m)
+
+            if not es_anio_cerrado and mes_en_vivo > 0:
+                df_md_vivo = df_md[df_md["mes_int"] == mes_en_vivo]
+                if not df_md_vivo.empty:
+                    df_corte = df_md_vivo[df_md_vivo["Dia_Str"] <= max_fecha_vivo]
+                    grp_esp = df_corte.groupby("cod_norm")["MetaDia_Num"].sum()
+                    for c_k, val_e in grp_esp.items():
+                        meta_esp_vivo_map[c_k] = float(val_e)
+                    tot_meta_vivo = float(df_md_vivo.groupby("cod_norm")["MetaMes_Num"].max().sum())
+                    tot_esp_vivo = float(grp_esp.sum())
+                    if tot_meta_vivo > 0:
+                        ritmo_esperado_pct = round((tot_esp_vivo / tot_meta_vivo) * 100.0, 2)
+
+    # 3. Overrides desde config_negocio.db (metas_asesores_periodo)
+    meta_cfg_extra_info = {}
+    meta_cfg_any_year = {}
+    if os.path.exists(DB_CONFIG):
+        with sqlite3.connect(DB_CONFIG) as c_cfg:
+            c_cfg.row_factory = sqlite3.Row
+            ex_t = c_cfg.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='metas_asesores_periodo'"
+            ).fetchone()
+            if ex_t:
+                for r_all in c_cfg.execute("SELECT cod_asesor, asesor, zona, ubi, estado FROM metas_asesores_periodo"):
+                    ck_a = _norm_cod(r_all["cod_asesor"])
+                    meta_cfg_any_year[ck_a] = {
+                        "nombre": str(r_all["asesor"] or "").strip(),
+                        "zona": str(r_all["zona"] or "").strip(),
+                        "ubi": str(r_all["ubi"] or "").strip().upper(),
+                        "estado": str(r_all["estado"] or "ACTIVO").strip().upper(),
+                    }
+                rows_cfg = c_cfg.execute(
+                    """
+                    SELECT periodo, cod_asesor, asesor, zona, ubi, meta_venta_usd, estado
+                    FROM metas_asesores_periodo
+                    WHERE periodo LIKE ? OR periodo LIKE ?
+                    """,
+                    (f"{anio_req}-%", f"{anio_req}_%"),
+                ).fetchall()
+                for r in rows_cfg:
+                    per_txt = str(r["periodo"] or "").strip().replace("_", "-")
+                    if len(per_txt) >= 7 and per_txt[5:7].isdigit():
+                        m_cfg = int(per_txt[5:7])
+                        c_cfg_k = _norm_cod(r["cod_asesor"])
+                        est_cfg = str(r["estado"] or "ACTIVO").strip().upper()
+                        mv_cfg = float(r["meta_venta_usd"] or 0.0) if est_cfg == "ACTIVO" else 0.0
+                        metas_mes_map[(c_cfg_k, m_cfg)] = mv_cfg
+                        meta_cfg_extra_info[c_cfg_k] = {
+                            "nombre": str(r["asesor"] or "").strip(),
+                            "zona": str(r["zona"] or "").strip(),
+                            "ubi": str(r["ubi"] or "").strip().upper(),
+                            "estado": est_cfg,
+                        }
+
+    tiene_metas_anio = any(v > 0 for v in metas_mes_map.values())
+
+    # 4. Agregar ventas y costos por (anno, cod_norm, mes_int) + corte comparable 2025 para el mes vivo de 2026
+    ventas_anio_map = {}
+    costos_anio_map = {}
+    ventas_25_corte_vivo = {}
+
+    if not df_all.empty:
+        grp_all = df_all.groupby(["anno_int", "cod_norm", "mes_int"]).agg(
+            venta=("venta_neta_usd", "sum"),
+            costo=("costo_usd", "sum"),
+        )
+        for (a_k, c_k, m_k), row_v in grp_all.iterrows():
+            ventas_anio_map[(int(a_k), c_k, int(m_k))] = float(row_v["venta"] or 0.0)
+            costos_anio_map[(int(a_k), c_k, int(m_k))] = float(row_v["costo"] or 0.0)
+
+        df_25_mtd = df_all[
+            (df_all["anno_int"] == 2025)
+            & (df_all["mes_int"] == mes_vivo_26)
+            & (df_all["dia_int"] <= dia_corte_26)
+        ]
+        if not df_25_mtd.empty:
+            for c_k, val_s in df_25_mtd.groupby("cod_norm")["venta_neta_usd"].sum().items():
+                ventas_25_corte_vivo[c_k] = float(val_s or 0.0)
+
+    # 5. Universo oficial de asesores de Mostrador Repuestos
+    cods_mostrador = set(_norm_cod(k) for k in ASESORES_REPUESTOS.keys())
+    for c_k in meta_cfg_any_year.keys():
+        if c_k != "000":
+            cods_mostrador.add(c_k)
+    for (c_k, _) in metas_mes_map.keys():
+        if c_k != "000":
+            cods_mostrador.add(c_k)
+
+    ubi_f = ubi.strip().upper()
+    zona_f = zona.strip().upper()
+    est_f = estado_asesor.strip().upper()
+    ase_f = asesor.strip().upper()
+
+    orden_ubi = {"CENTRO": 1, "NORTE": 2, "SUR": 3}
+    filas = []
+
+    tot_mes_venta = {m: 0.0 for m in meses_nums}
+    tot_mes_meta = {m: 0.0 for m in meses_nums}
+    tot_mes_costo = {m: 0.0 for m in meses_nums}
+    tot_esp_vivo_global = 0.0
+    tot_2025_corte_global = 0.0
+    tot_2026_ytd_global = 0.0
+
+    for c_k in sorted(cods_mostrador):
+        info_base = meta_cfg_extra_info.get(c_k) or ASESORES_REPUESTOS.get(c_k) or meta_cfg_any_year.get(c_k) or {}
+        nombre_ase = str(info_base.get("nombre") or f"Asesor {c_k}").strip()
+        sede_ase = str(info_base.get("zona") or "Ate").strip()
+        ubi_ase = str(info_base.get("ubi") or "CENTRO").strip().upper()
+        est_ase = str(info_base.get("estado") or "ACTIVO").strip().upper()
+
+        if ubi_f and ubi_ase != ubi_f:
+            continue
+        if zona_f and sede_ase.upper() != zona_f:
+            continue
+        if est_f and est_ase != est_f:
+            continue
+        if ase_f and ase_f not in nombre_ase.upper() and ase_f != c_k.upper():
+            continue
+
+        venta_ytd = sum(ventas_anio_map.get((anio_req, c_k, m), 0.0) for m in meses_nums)
+        costo_ytd = sum(costos_anio_map.get((anio_req, c_k, m), 0.0) for m in meses_nums)
+        meta_ytd = sum(metas_mes_map.get((c_k, m), 0.0) for m in meses_nums)
+
+        v25_full_ase = sum(ventas_anio_map.get((2025, c_k, m), 0.0) for m in meses_nums)
+        v25_corte_ase = (
+            sum(ventas_anio_map.get((2025, c_k, m), 0.0) for m in meses_nums if m < mes_vivo_26)
+            + ventas_25_corte_vivo.get(c_k, 0.0)
+        )
+        v26_ytd_ase = sum(ventas_anio_map.get((2026, c_k, m), 0.0) for m in meses_nums)
+
+        if inc_ambos == 1:
+            if abs(v25_full_ase) < 0.01 and abs(v26_ytd_ase) < 0.01 and meta_ytd <= 0:
+                continue
+        else:
+            if abs(venta_ytd) < 0.01 and meta_ytd <= 0:
+                continue
+
+        meses_arr = []
+        meses_con_meta = 0
+        meses_cumplidos = 0
+        meses_con_venta = 0
+        venta_vivo_ase = 0.0
+        meta_vivo_ase = 0.0
+        esp_vivo_ase = float(meta_esp_vivo_map.get(c_k, 0.0))
+        if not es_anio_cerrado and mes_en_vivo > 0 and esp_vivo_ase <= 0 and metas_mes_map.get((c_k, mes_en_vivo), 0.0) > 0 and ritmo_esperado_pct > 0:
+            esp_vivo_ase = metas_mes_map[(c_k, mes_en_vivo)] * (ritmo_esperado_pct / 100.0)
+
+        for m in meses_nums:
+            v_m = float(ventas_anio_map.get((anio_req, c_k, m), 0.0))
+            c_m = float(costos_anio_map.get((anio_req, c_k, m), 0.0))
+            mt_m = float(metas_mes_map.get((c_k, m), 0.0))
+            mg_m = round(((v_m - c_m) / v_m) * 100.0, 1) if v_m > 0 else 0.0
+            es_vivo_m = (not es_anio_cerrado and m == mes_en_vivo)
+
+            v25_m_full = float(ventas_anio_map.get((2025, c_k, m), 0.0))
+            v25_m_comp = float(ventas_25_corte_vivo.get(c_k, 0.0)) if m == mes_vivo_26 else (0.0 if m > mes_vivo_26 else v25_m_full)
+            v26_m = float(ventas_anio_map.get((2026, c_k, m), 0.0))
+            yoy_m_pct = _pct_var(v26_m, v25_m_comp)
+
+            if v_m > 0.01:
+                meses_con_venta += 1
+
+            cumpl_m = round((v_m / mt_m) * 100.0, 1) if mt_m > 0 else None
+
+            if es_vivo_m:
+                venta_vivo_ase = v_m
+                meta_vivo_ase = mt_m
+                if mt_m > 0 and esp_vivo_ase > 0:
+                    ratio_esp = (v_m / esp_vivo_ase) * 100.0
+                    sem_m = "verde" if ratio_esp >= 100.0 else ("ambar" if ratio_esp >= 85.0 else "rojo")
+                elif v_m > 0 and not tiene_metas_anio:
+                    sem_m = "verde" if mg_m >= 38.0 else ("ambar" if mg_m >= 30.0 else "rojo")
+                else:
+                    sem_m = "gris"
+            else:
+                if mt_m > 0:
+                    meses_con_meta += 1
+                    if v_m >= mt_m - 0.01:
+                        meses_cumplidos += 1
+                    sem_m = "verde" if cumpl_m >= 100.0 else ("ambar" if cumpl_m >= 85.0 else "rojo")
+                elif v_m > 0 and not tiene_metas_anio:
+                    sem_m = "verde" if mg_m >= 38.0 else ("ambar" if mg_m >= 30.0 else "rojo")
+                else:
+                    sem_m = "gris"
+
+            tot_mes_venta[m] += v_m
+            tot_mes_costo[m] += c_m
+            tot_mes_meta[m] += mt_m
+
+            meses_arr.append({
+                "mes": m,
+                "periodo_key": f"{anio_req}_{m:02d}",
+                "venta_usd": round(v_m, 2),
+                "costo_usd": round(c_m, 2),
+                "margen_pct": mg_m,
+                "meta_usd": round(mt_m, 2),
+                "cumpl_pct": cumpl_m,
+                "es_vivo": es_vivo_m,
+                "semaforo": sem_m,
+                "venta_2025_usd": round(v25_m_full, 2),
+                "venta_2025_comp_usd": round(v25_m_comp, 2),
+                "venta_2026_usd": round(v26_m, 2),
+                "var_yoy_pct": yoy_m_pct,
+            })
+
+        tot_esp_vivo_global += esp_vivo_ase
+        tot_2025_corte_global += v25_corte_ase
+        tot_2026_ytd_global += v26_ytd_ase
+
+        cumpl_ytd_ase = round((venta_ytd / meta_ytd) * 100.0, 1) if meta_ytd > 0 else None
+        mg_ytd_ase = round(((venta_ytd - costo_ytd) / venta_ytd) * 100.0, 1) if venta_ytd > 0 else 0.0
+        prom_mes_ase = round(venta_ytd / max(1, meses_con_venta), 2) if venta_ytd > 0 else 0.0
+        falta_vivo_ase = max(0.0, meta_vivo_ase - venta_vivo_ase) if (not es_anio_cerrado and meta_vivo_ase > 0) else 0.0
+        brecha_vivo_ase = (venta_vivo_ase - esp_vivo_ase) if (not es_anio_cerrado and meta_vivo_ase > 0) else 0.0
+
+        filas.append({
+            "cod_asesor": c_k,
+            "asesor": nombre_ase,
+            "sede": sede_ase,
+            "ubi": ubi_ase,
+            "estado": est_ase,
+            "venta_ytd_usd": round(venta_ytd, 2),
+            "costo_ytd_usd": round(costo_ytd, 2),
+            "margen_ytd_pct": mg_ytd_ase,
+            "meta_ytd_usd": round(meta_ytd, 2),
+            "cumpl_ytd_pct": cumpl_ytd_ase,
+            "meses_cumplidos": meses_cumplidos,
+            "meses_con_meta": meses_con_meta,
+            "meses_con_venta": meses_con_venta,
+            "prom_mensual_usd": prom_mes_ase,
+            "meta_esp_vivo_usd": round(esp_vivo_ase, 2),
+            "falta_cerrar_vivo_usd": round(falta_vivo_ase, 2),
+            "brecha_ritmo_vivo_usd": round(brecha_vivo_ase, 2),
+            "venta_2025_total_usd": round(v25_full_ase, 2),
+            "venta_2025_corte_usd": round(v25_corte_ase, 2),
+            "venta_2026_ytd_usd": round(v26_ytd_ase, 2),
+            "delta_yoy_usd": round(v26_ytd_ase - v25_corte_ase, 2),
+            "var_yoy_pct": _pct_var(v26_ytd_ase, v25_corte_ase),
+            "meses": meses_arr,
+        })
+
+    if es_anio_cerrado and inc_ambos == 0:
+        filas.sort(key=lambda r: (orden_ubi.get(r["ubi"], 9), -r["venta_ytd_usd"], r["asesor"]))
+    else:
+        filas.sort(key=lambda r: (orden_ubi.get(r["ubi"], 9), 0 if r["estado"] == "ACTIVO" else 1, -max(r["venta_ytd_usd"], r["venta_2026_ytd_usd"]), r["asesor"]))
+
+    tot_venta_ytd = round(sum(tot_mes_venta.values()), 2)
+    tot_costo_ytd = round(sum(tot_mes_costo.values()), 2)
+    tot_meta_ytd = round(sum(tot_mes_meta.values()), 2)
+    mg_global_ytd = round(((tot_venta_ytd - tot_costo_ytd) / tot_venta_ytd) * 100.0, 1) if tot_venta_ytd > 0 else 0.0
+
+    mejor_m_num = max(meses_nums, key=lambda m: tot_mes_venta[m]) if tot_venta_ytd > 0 else 1
+    mejor_mes_lbl = f"{meses_labels[mejor_m_num - 1]} {anio_req}"
+    mejor_mes_usd = round(tot_mes_venta[mejor_m_num], 2)
+
+    resp_out = {
+        "ok": True,
+        "anio": anio_req,
+        "es_anio_cerrado": es_anio_cerrado,
+        "tiene_metas_anio": tiene_metas_anio,
+        "mes_en_vivo": mes_en_vivo,
+        "mes_vivo_2026": mes_vivo_26,
+        "dia_corte_2026": dia_corte_26,
+        "fecha_corte_vivo": max_fecha_vivo,
+        "fecha_corte_2026": max_fecha_vivo_26,
+        "ritmo_esperado_pct": ritmo_esperado_pct,
+        "meses_labels": meses_labels,
+        "reglas_excluidas": {"clientes": reglas_excluidas_cli, "productos": reglas_excluidas_prod},
+        "kpis": {
+            "venta_ytd_usd": tot_venta_ytd,
+            "costo_ytd_usd": tot_costo_ytd,
+            "margen_ytd_pct": mg_global_ytd,
+            "meta_ytd_usd": tot_meta_ytd,
+            "cumpl_ytd_pct": round((tot_venta_ytd / tot_meta_ytd) * 100.0, 1) if tot_meta_ytd > 0 else None,
+            "mejor_mes_label": mejor_mes_lbl,
+            "mejor_mes_usd": mejor_mes_usd,
+            "dic_cerrado_usd": round(tot_mes_venta[12], 2),
+            "dic_cerrado_mg_pct": round(((tot_mes_venta[12] - tot_mes_costo[12]) / tot_mes_venta[12]) * 100.0, 1) if tot_mes_venta[12] > 0 else 0.0,
+            "venta_2025_corte_usd": round(tot_2025_corte_global, 2),
+            "venta_2026_ytd_usd": round(tot_2026_ytd_global, 2),
+            "delta_yoy_usd": round(tot_2026_ytd_global - tot_2025_corte_global, 2),
+            "var_yoy_pct": _pct_var(tot_2026_ytd_global, tot_2025_corte_global),
+        },
+        "filas": filas,
+    }
+    return set_resp_cache(cache_key, resp_out)
+# === [MODULO_MATRIZ_ANUAL_2026_END] ===
+
+# === [MODULO_HISTORICO_YOY_START] ===
+from app_embudo.domains.historico_yoy.router import router as _historico_yoy_router
+router.include_router(_historico_yoy_router)
+# === [MODULO_HISTORICO_YOY_END] ===

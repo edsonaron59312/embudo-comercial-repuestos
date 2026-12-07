@@ -47,7 +47,7 @@ PERMISOS_POR_ROL = {
         "editar_admin": False,
     },
     "JEFE_ZONA": {
-        "vistas": ["general", "velocimetros", "rentabilidad", "clientes", "control15d", "calendario", "cotizaciones"],
+        "vistas": ["general", "velocimetros", "rentabilidad", "clientes", "control15d", "historico", "calendario", "cotizaciones"],
         "ver_margen": True,
         "ver_costos": False,
         "exportar": True,
@@ -190,8 +190,12 @@ def logout(response: Response):
 
 @router.get("/me")
 def get_me(user: dict = Depends(get_current_user)):
-    return {"ok": True, "user": user}
-
+    # [RBAC_REFRESH_ME]
+    u_out = dict(user)
+    rol_u = str(u_out.get('rol') or '').strip().upper()
+    if rol_u in PERMISOS_POR_ROL:
+        u_out['permisos'] = dict(PERMISOS_POR_ROL[rol_u])
+    return {'ok': True, 'user': u_out}
 
 @router.get("/usuarios")
 def listar_usuarios(_user: dict = Depends(require_editar_admin)):

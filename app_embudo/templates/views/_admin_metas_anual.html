@@ -1,0 +1,170 @@
+<!-- MODULO GESTOR ANUAL DE METAS Y GENERADOR 2027 -->
+<div id="vista-admin-metas-anual" class="hidden space-y-5">
+  <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 class="text-base font-bold text-slate-900">Centro Maestro de Metas Comerciales (Matriz Anual y Generador 2027)</h2>
+          <span id="ma-badge-estado" class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Sincronizado</span>
+        </div>
+        <p class="text-xs text-slate-500 mt-0.5">Actualiza en un solo clic config_negocio.db, Velocimetros en Vivo, Matriz Anual, Calendario Diario Habil y Metas.xlsx (Supabase).</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div id="ma-barra-anios" class="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs font-bold">
+          <button type="button" onclick="cargarGestorMetasAnual(2025)" id="ma-btn-a-2025" class="px-3 py-1.5 bg-white text-slate-700 hover:bg-slate-100">2025</button>
+          <button type="button" onclick="cargarGestorMetasAnual(2026)" id="ma-btn-a-2026" class="px-3 py-1.5 bg-brand-dark text-white border-l border-slate-300">2026</button>
+          <button type="button" onclick="cargarGestorMetasAnual(2027)" id="ma-btn-a-2027" class="px-3 py-1.5 bg-white text-slate-700 hover:bg-slate-100 border-l border-slate-300">2027</button>
+          <button type="button" onclick="cargarGestorMetasAnual(2028)" id="ma-btn-a-2028" class="px-3 py-1.5 bg-white text-slate-700 hover:bg-slate-100 border-l border-slate-300">2028</button>
+        </div>
+        <button type="button" id="ma-btn-guardar" onclick="guardarMatrizMetasAnual()" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90">Guardar Cambios del Anio</button>
+        <button type="button" onclick="sincronizarExcelSupabaseMetas()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-white hover:bg-slate-900">Sync Excel + Supabase</button>
+        <button type="button" onclick="descargarMetasXlsx()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800">Descargar Metas.xlsx</button>
+      </div>
+    </div>
+
+    <!-- 5 KPIs del Presupuesto Anual -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+        <p id="ma-lbl-k1" class="text-[10px] font-bold text-slate-500 uppercase">Presupuesto Anual 2026</p>
+        <p id="ma-kpi-total" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+        <p id="ma-kpi-vs26" class="text-[11px] font-semibold text-brand-teal mt-0.5">-</p>
+      </div>
+      <div class="bg-emerald-50 rounded-lg border border-emerald-200 p-3">
+        <p class="text-[10px] font-bold text-emerald-800 uppercase">Cuota Promedio Mensual</p>
+        <p id="ma-kpi-prom" class="text-lg font-bold text-emerald-700 mt-0.5">-</p>
+        <p id="ma-kpi-dic" class="text-[11px] font-semibold text-emerald-800 mt-0.5">-</p>
+      </div>
+      <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+        <p class="text-[10px] font-bold text-slate-500 uppercase">Asesores con Cuota</p>
+        <p id="ma-kpi-ase" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+        <p id="ma-kpi-act" class="text-[11px] text-slate-500 mt-0.5">-</p>
+      </div>
+      <div class="bg-amber-50 rounded-lg border border-amber-200 p-3">
+        <p class="text-[10px] font-bold text-amber-800 uppercase">Venta Real 2026 (Ref.)</p>
+        <p id="ma-kpi-vta26" class="text-lg font-bold text-amber-900 mt-0.5">-</p>
+        <p id="ma-kpi-meta26" class="text-[11px] font-semibold text-amber-800 mt-0.5">-</p>
+      </div>
+      <div class="bg-slate-50 rounded-lg border border-slate-200 p-3 col-span-2 md:col-span-1">
+        <p class="text-[10px] font-bold text-slate-500 uppercase">Calendario Diario Habil</p>
+        <select id="ma-sel-sabado" class="w-full mt-1 border border-slate-300 text-xs font-bold rounded px-2 py-1 bg-white text-slate-800">
+          <option value="">Auto (Igual a 2026)</option>
+          <option value="0">Lun - Vie (Sabado = 0)</option>
+          <option value="0.5">Lun - Sab (Sabado = 0.5)</option>
+          <option value="1">Lun - Sab (Sabado = 1.0)</option>
+        </select>
+        <p id="ma-kpi-archivos" class="text-[10px] text-slate-500 mt-1 truncate">-</p>
+      </div>
+    </div>
+
+    <!-- ASISTENTE GENERADOR / PROYECTOR DE METAS (IDEAL PARA 2027) -->
+    <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span class="text-xs font-bold text-slate-900 uppercase">Asistente Generador de Cuotas para el Anio Seleccionado (<span id="ma-gen-anio-lbl">2026</span>)</span>
+          <span class="ml-2 text-[11px] text-slate-500">Pre-llena la tabla en pantalla para que ajustes cualquier celda antes de guardar.</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="ma-gen-modo" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white text-slate-800">
+            <option value="dic26">Base: Ultima Cuota Activa (Dic 2026) x 12 meses</option>
+            <option value="mes26">Base: Clonar Mes a Mes 2026 (Estacional)</option>
+            <option value="venta26">Base: Promedio Venta Real 2026 por Asesor</option>
+          </select>
+          <div class="inline-flex items-center gap-1 bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs">
+            <span class="font-semibold text-slate-600">% Crecimiento:</span>
+            <input id="ma-gen-pct" type="number" step="0.5" value="5" class="w-14 text-right font-bold text-slate-900 focus:outline-none" />
+            <span class="text-slate-500">%</span>
+          </div>
+          <button type="button" onclick="aplicarGeneradorProyeccionMetas()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-dark text-white hover:opacity-90">Pre-llenar Proyeccion en Grilla</button>
+          <button type="button" onclick="mostrarModalNuevoAsesorMeta()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300 text-slate-800 hover:bg-slate-100">+ Agregar Asesor</button>
+        </div>
+      </div>
+      <div id="ma-msg-feedback" class="hidden text-xs font-semibold px-3 py-1.5 rounded bg-emerald-100 text-emerald-900"></div>
+    </div>
+
+    <!-- Filtros Rapidos de la Grilla -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="ma-f-ubi" onchange="renderGrillaMetasAnual()" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+          <option value="">Todas las Regiones (Centro/Norte/Sur)</option>
+          <option value="CENTRO">ZONA CENTRO</option>
+          <option value="NORTE">ZONA NORTE</option>
+          <option value="SUR">ZONA SUR</option>
+        </select>
+        <select id="ma-f-estado" onchange="renderGrillaMetasAnual()" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+          <option value="">Todos los Estados</option>
+          <option value="ACTIVO">Solo ACTIVOS</option>
+          <option value="INACTIVO">Solo INACTIVOS</option>
+        </select>
+        <input id="ma-f-buscar" type="text" placeholder="Buscar asesor, codigo (ej. 941 Freddy) o sede..." oninput="renderGrillaMetasAnual()" class="w-72 border border-slate-300 text-xs rounded-lg px-3 py-1.5 bg-white" />
+      </div>
+      <span id="ma-lbl-cambios" class="text-xs font-bold text-amber-700">0 celdas pendientes por guardar</span>
+    </div>
+
+    <!-- GRILLA EDITABLE DE 12 MESES -->
+    <div class="overflow-x-auto max-h-[600px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+      <table class="w-full text-[11px] text-left border-collapse">
+        <thead class="bg-brand-dark text-white sticky top-0 z-20">
+          <tr>
+            <th class="px-2.5 py-2 sticky left-0 bg-brand-dark z-30 min-w-[200px]">Asesor / Codigo / Sede</th>
+            <th class="px-2 py-2 text-center">Estado</th>
+            <th class="px-1.5 py-2 text-right">Mg%</th>
+            <th class="px-1.5 py-2 text-right">Ene</th>
+            <th class="px-1.5 py-2 text-right">Feb</th>
+            <th class="px-1.5 py-2 text-right">Mar</th>
+            <th class="px-1.5 py-2 text-right">Abr</th>
+            <th class="px-1.5 py-2 text-right">May</th>
+            <th class="px-1.5 py-2 text-right">Jun</th>
+            <th class="px-1.5 py-2 text-right">Jul</th>
+            <th class="px-1.5 py-2 text-right">Ago</th>
+            <th class="px-1.5 py-2 text-right">Sep</th>
+            <th class="px-1.5 py-2 text-right">Oct</th>
+            <th class="px-1.5 py-2 text-right">Nov</th>
+            <th class="px-1.5 py-2 text-right">Dic</th>
+            <th class="px-2.5 py-2 text-right bg-slate-900">Total Anual</th>
+            <th class="px-2 py-2 text-center bg-slate-900">Accion Rapida</th>
+          </tr>
+        </thead>
+        <tbody id="ma-tbody-grilla" class="divide-y divide-slate-200"></tbody>
+        <tfoot id="ma-tfoot-grilla" class="bg-slate-900 text-white font-bold sticky bottom-0 z-10"></tfoot>
+      </table>
+    </div>
+  </section>
+
+  <!-- MODAL NUEVO ASESOR -->
+  <div id="ma-modal-nuevo" class="hidden fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full p-4 space-y-3">
+      <h3 class="text-sm font-bold text-slate-900 border-b border-slate-200 pb-2">Incorporar Nuevo Asesor al Plan de Metas</h3>
+      <div class="grid grid-cols-2 gap-2.5 text-xs">
+        <div>
+          <label class="font-semibold text-slate-600">Codigo ERP (ej. 950)</label>
+          <input id="ma-new-cod" type="text" class="w-full mt-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono" />
+        </div>
+        <div>
+          <label class="font-semibold text-slate-600">Region</label>
+          <select id="ma-new-ubi" class="w-full mt-1 border border-slate-300 rounded px-2 py-1.5 bg-white">
+            <option value="CENTRO">CENTRO</option>
+            <option value="NORTE">NORTE</option>
+            <option value="SUR">SUR</option>
+          </select>
+        </div>
+        <div class="col-span-2">
+          <label class="font-semibold text-slate-600">Nombre Completo del Asesor</label>
+          <input id="ma-new-nom" type="text" class="w-full mt-1 border border-slate-300 rounded px-2.5 py-1.5" />
+        </div>
+        <div>
+          <label class="font-semibold text-slate-600">Sede (ej. Ate, Piura)</label>
+          <input id="ma-new-zona" type="text" value="Ate" class="w-full mt-1 border border-slate-300 rounded px-2.5 py-1.5" />
+        </div>
+        <div>
+          <label class="font-semibold text-slate-600">Cuota Mensual Inicial ($)</label>
+          <input id="ma-new-cuota" type="number" step="500" value="15000" class="w-full mt-1 border border-slate-300 rounded px-2.5 py-1.5 text-right font-bold" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
+        <button type="button" onclick="cerrarModalNuevoAsesorMeta()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-200 text-slate-800">Cancelar</button>
+        <button type="button" onclick="confirmarNuevoAsesorMeta()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white">Agregar a la Grilla</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/static/js/admin_metas_anual.js?v=20261207"></script>

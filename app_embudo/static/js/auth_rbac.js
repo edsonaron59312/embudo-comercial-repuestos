@@ -463,10 +463,101 @@
       }
     });
 
+    const rolUpper = String(user.rol || '').trim().toUpperCase();
+
+    // Asegurar Evolucion Historica habilitada para JEFE_ZONA
+    if (rolUpper === 'JEFE_ZONA') {
+      const navHist = document.getElementById('nav-historico');
+      if (navHist) navHist.style.display = '';
+    }
+
+    // Pricing ML & Piloto A/B: exclusivo Admin y Gerencia (oculto para Zonas y Asesores)
+    const rolesAdminGerencia = ['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS'];
     const btnML = document.getElementById('nav-mlpricing');
     if (btnML) {
-      const rolesML = ['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS', 'JEFE_COMERCIAL', 'JEFE_ZONA'];
-      btnML.style.display = rolesML.includes(String(user.rol || '').toUpperCase()) ? '' : 'none';
+      btnML.style.display = rolesAdminGerencia.includes(rolUpper) ? '' : 'none';
+    }
+
+    // Stock y Precio (Live): exclusivo Admin y Gerencia
+    if (typeof window.__actualizarPermisoStockLive === 'function') {
+      window.__actualizarPermisoStockLive(user);
+    }
+    const btnStock = document.getElementById('nav-consulta-stock');
+    if (btnStock && !rolesAdminGerencia.includes(rolUpper)) {
+      btnStock.style.display = 'none';
+    }
+
+    /* [RBAC_GUARD_RADAR_Y_SIDEBAR] */
+    if (typeof window.__actualizarPermisoRadarMargen === 'function') {
+      window.__actualizarPermisoRadarMargen(user);
+    }
+    const purgarBotonesSoloAdminGerencia = () => {
+      let uAct = user;
+      try {
+        const stored = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+        if (stored && stored.rol) uAct = stored;
+      } catch (_) {}
+      const rAct = String((uAct && uAct.rol) || '').trim().toUpperCase();
+      if (!rolesAdminGerencia.includes(rAct)) {
+        ['nav-radar-margen', 'nav-consulta-stock', 'nav-mlpricing'].forEach(idBtn => {
+          const bEl = document.getElementById(idBtn);
+          if (bEl) {
+            if (idBtn === 'nav-radar-margen') bEl.remove();
+            else bEl.style.display = 'none';
+          }
+        });
+        ['panel-radar-margen', 'vista-radar-margen', 'panel-consulta-stock'].forEach(idPan => {
+          const pEl = document.getElementById(idPan);
+          if (pEl) pEl.classList.add('hidden');
+        });
+      }
+    };
+    purgarBotonesSoloAdminGerencia();
+    setTimeout(purgarBotonesSoloAdminGerencia, 150);
+    setTimeout(purgarBotonesSoloAdminGerencia, 600);
+
+    const asideNav = document.querySelector('aside');
+    if (asideNav && !asideNav.__rbacSidebarGuard) {
+      new MutationObserver(() => purgarBotonesSoloAdminGerencia()).observe(asideNav, { childList: true, subtree: true });
+      asideNav.__rbacSidebarGuard = true;
+    }
+
+    // Ocultar subtítulo "GESTION Y REGLAS" si el rol no tiene ningún botón visible debajo
+    const ajustarSeccionGestion = () => {
+      const nav = document.querySelector('aside nav');
+      if (!nav) return;
+      const lblGestion = Array.from(nav.querySelectorAll('p')).find(
+        pEl => /Gestion y Reglas/i.test(pEl.textContent || '')
+      );
+      if (!lblGestion) return;
+      let sib = lblGestion.nextElementSibling;
+      let algunoVisible = false;
+      while (sib) {
+        if (sib.tagName === 'BUTTON' || sib.tagName === 'A') {
+          const oculto = sib.classList.contains('hidden') || sib.style.display === 'none';
+          if (!oculto) {
+            algunoVisible = true;
+            break;
+          }
+        }
+        sib = sib.nextElementSibling;
+      }
+      lblGestion.style.display = algunoVisible ? '' : 'none';
+    };
+    ajustarSeccionGestion();
+    setTimeout(ajustarSeccionGestion, 400);
+    setTimeout(ajustarSeccionGestion, 1200);
+
+    // Proteger navegacion directa por cambiarVista() a vistas restringidas
+    if (typeof window.cambiarVista === 'function' && !window.cambiarVista.__rbacGuardWrapped) {
+      const _prevCambiarVista = window.cambiarVista;
+      window.cambiarVista = function (v) {
+        if (v === 'mlpricing' && !rolesAdminGerencia.includes(rolUpper)) {
+          return _prevCambiarVista.call(this, 'general');
+        }
+        return _prevCambiarVista.apply(this, arguments);
+      };
+      window.cambiarVista.__rbacGuardWrapped = true;
     }
 
     // 2. Bloquear filtro de Ubi si es JEFE_ZONA (global: API + UI en todas las vistas)
@@ -551,15 +642,18 @@
         window.__rbacChipLockInstalled = true;
       }
 
-      // 2c. Ocultar botones de otras zonas en Rentabilidad y Velocimetros
-      ['TODAS', 'CENTRO', 'NORTE', 'SUR'].forEach(z => {
+      // 2c. Ocultar botones de otras zonas en Rentabilidad, Velocimetros y Matriz Anual Historica
+      ['TODAS', 'ALL', 'CENTRO', 'NORTE', 'SUR'].forEach(z => {
         if (z !== scopeUbi) {
-          ['btn-rent-' + z, 'btn-vel-' + z].forEach(id => {
+          ['btn-rent-' + z, 'btn-vel-' + z, 'm26-z-' + z].forEach(id => {
             const btn = document.getElementById(id);
             if (btn) btn.style.display = 'none';
           });
         }
       });
+      if (typeof window.filtrarZonaMatriz2026 === 'function') {
+        try { window.filtrarZonaMatriz2026(scopeUbi); } catch (_) {}
+      }
 
       if (typeof cambiarVelUbi === 'function') cambiarVelUbi(scopeUbi);
       if (typeof cambiarRentUbi === 'function') cambiarRentUbi(scopeUbi);

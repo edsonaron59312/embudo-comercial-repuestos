@@ -190,3 +190,15 @@ def calcular_metas_scope(periodo, dia_f, cods_permitidos, fecha_corte_datos=""):
         "factor_tot": factor_tot,
         "factor_esp": factor_esp,
     }
+
+# === [MODULO_METAS_ADMIN_OVERLAY_START] ===
+if "cargar_metas_diarias" in globals() and not getattr(cargar_metas_diarias, "__overlay_wrapped__", False):
+    _orig_cargar_metas_diarias = cargar_metas_diarias
+
+    def cargar_metas_diarias(*args, **kwargs):
+        df_base = _orig_cargar_metas_diarias(*args, **kwargs)
+        from app_embudo.domains.metas_admin.engine import enriquecer_df_metas_diarias_con_db
+        return enriquecer_df_metas_diarias_con_db(df_base)
+
+    cargar_metas_diarias.__overlay_wrapped__ = True
+# === [MODULO_METAS_ADMIN_OVERLAY_END] ===

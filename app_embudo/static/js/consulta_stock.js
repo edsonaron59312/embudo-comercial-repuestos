@@ -740,12 +740,30 @@
     });
   }
 
+  const ROLES_STOCK_LIVE = ['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS'];
+
+  function _usuarioPuedeVerStockLive(userObj) {
+    let u = userObj;
+    if (!u) {
+      try { u = JSON.parse(localStorage.getItem('tc_auth_user') || 'null'); }
+      catch (_) { u = null; }
+    }
+    const rol = String((u && u.rol) || '').trim().toUpperCase();
+    return ROLES_STOCK_LIVE.includes(rol);
+  }
+
   function toggleConsultaStock(mostrar, codigoInicial) {
+    if (mostrar && !_usuarioPuedeVerStockLive()) {
+      if (typeof window.mostrarToast === 'function') {
+        window.mostrarToast('Stock y Precio (Live) exclusivo para Administracion y Gerencia.', 'err');
+      }
+      return;
+    }
     crearPanelConsulta();
     const panel = document.getElementById('panel-consulta-stock');
     const navBtn = document.getElementById('nav-consulta-stock');
-    const clsAct = 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition bg-brand-teal text-white';
-    const clsInact = 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white';
+    const clsAct = 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition bg-brand-teal text-white shadow-sm';
+    const clsInact = 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800/70 hover:text-white';
 
     document.querySelectorAll('main > div, #main-content > div, .app-view').forEach(el => {
       if (el !== panel) el.classList.add('hidden');
@@ -762,15 +780,30 @@
         setTimeout(() => inp && inp.focus(), 80);
       }
     } else {
-      panel.classList.add('hidden');
+      if (panel) panel.classList.add('hidden');
       if (navBtn) navBtn.className = clsInact;
       const defaultView = document.querySelector('main > div:first-child, #main-content > div:first-child');
       if (defaultView) defaultView.classList.remove('hidden');
     }
   }
 
-  function inyectarMenuConsultaStock() {
-    if (document.getElementById('nav-consulta-stock')) return;
+  function inyectarMenuConsultaStock(userObj) {
+    const permitido = _usuarioPuedeVerStockLive(userObj);
+    const existente = document.getElementById('nav-consulta-stock');
+    if (!permitido) {
+      if (existente) existente.style.display = 'none';
+      const panel = document.getElementById('panel-consulta-stock');
+      if (panel && !panel.classList.contains('hidden')) {
+        panel.classList.add('hidden');
+      }
+      return;
+    }
+
+    if (existente) {
+      existente.style.display = '';
+      return;
+    }
+
     const refBtn = Array.from(document.querySelectorAll('aside button, aside a, nav button, nav a'))
       .find(el => /Listado de comprobantes|Cotizaciones \(Doc\)/i.test(el.textContent || ''));
     if (!refBtn || !refBtn.parentElement) return;
@@ -779,9 +812,9 @@
     btn.id = 'nav-consulta-stock';
     btn.type = 'button';
     btn.title = 'Stock y Precio (Live)';
-    btn.className = 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white';
-    btn.innerHTML = '<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z"/></svg><span class="sb-label truncate">Stock y Precio (Live)</span>';
-    
+    btn.className = 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800/70 hover:text-white';
+    btn.innerHTML = '<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><span class="sb-label truncate">Stock y Precio (Live)</span>';
+
     document.querySelectorAll('aside button, aside a, nav button, nav a').forEach(b => {
       if (b !== btn) {
         b.addEventListener('click', () => {
@@ -789,7 +822,7 @@
           if (p && !p.classList.contains('hidden')) {
             p.classList.add('hidden');
             const nb = document.getElementById('nav-consulta-stock');
-            if (nb) nb.className = 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white';
+            if (nb) nb.className = 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800/70 hover:text-white';
           }
         });
       }
@@ -799,12 +832,17 @@
     refBtn.parentElement.insertBefore(btn, refBtn.nextSibling);
   }
 
+  window.__actualizarPermisoStockLive = function (userObj) {
+    inyectarMenuConsultaStock(userObj);
+  };
+
   window.abrirConsultaItem = function (codigo) {
+    if (!_usuarioPuedeVerStockLive()) return;
     toggleConsultaStock(true, codigo || '');
   };
 
   document.addEventListener('DOMContentLoaded', () => {
     inyectarMenuConsultaStock();
-    setTimeout(inyectarMenuConsultaStock, 100);
+    setTimeout(() => inyectarMenuConsultaStock(), 150);
   });
 })();

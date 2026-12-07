@@ -1,42 +1,52 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/
-.ruff_cache/
-
-# Entorno y secretos
+# Entorno y credenciales
 .env
 .env.*
 !.env.example
 config_reporte_correo.json
 
-# Bases de datos SQLite y archivos temporales WAL/SHM
+# Python e IDEs
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+env/
+.idea/
+.vscode/
+
+# Bases de datos, WAL y respaldos (.bak)
 *.db
-*.db-wal
-*.db-shm
+*.db-*
+*.db.*
 *.sqlite
 *.sqlite3
-*.sqlite-wal
-*.sqlite-shm
-backups/
-
-# Respaldos manuales y temporales
 *.bak
 *.bak_*
-*.tmp
-*.orig
-
-# Reportes, binarios y logs locales
+backups/
+backups_patch_modulos/
 logs/
-tools/
-preview_correo_gerencia.html
-velocimetro_*.json
+
+# Reportes, exportaciones y artefactos generados
 *.xlsx
-*.xls
+*.xlsm
 *.csv
-*.pdf
-*.log
-cloudflared*
-*.exe
+velocimetro_*.json
+preview_correo_gerencia.html
+
+# Modelos ML binarios pesados y ejecutables locales
+models/*.joblib
+models/*.pkl
+cloudflared.exe
+tools/*.exe
+
+# Scripts temporales de diagnostico y parches en raiz
+/activar_*.py
+/auditar_*.py
+/configurar_*.py
+/corregir_*.py
+/diagnostico_*.py
+/finalizar_*.py
+/fix_*.py
+/instalar_*.py
+/ocultar_*.py
+/patch_*.py

@@ -140,6 +140,7 @@
         <button type="button" id="ml-subtab-lineas" onclick="cambiarSubtabML('lineas')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">
           Elasticidad por Linea (15)
         </button>
+          <button type="button" id="ml-subtab-stock" onclick="cambiarSubtabML('stock')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-100">Stock Valorizado y Rotacion ML</button>
       </div>
 
       <div id="ml-filtros-skus" class="hidden flex items-center gap-2">
@@ -351,4 +352,286 @@
       </div>
     </div>
   </div>
+
+<!-- [MODULO_STOCK_ML_START] -->
+<div id="ml-pane-stock" class="hidden space-y-4">
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="inline-flex rounded-lg border border-slate-200 overflow-hidden text-xs font-bold">
+        <button type="button" id="ml-st-modo-rep" onclick="cambiarModoVistaStock('repuestos')" class="px-3.5 py-2 bg-brand-dark text-white">1. Repuestos + Lubricantes y Neumaticos (Pricing ML)</button>
+        <button type="button" id="ml-st-modo-log" onclick="cambiarModoVistaStock('logistica')" class="px-3.5 py-2 bg-white text-slate-700 hover:bg-slate-50">2. Mapa Logistica (Pinturas, Utiles, Insumos y Activo Fijo)</button>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="sincronizarCostosStockActual()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90">Sincronizar Costos Spring ERP</button>
+      </div>
+    </section>
+
+    <!-- BLOQUE 1: REPUESTOS + LUBRICANTES Y NEUMATICOS -->
+    <div id="ml-st-bloque-repuestos" class="space-y-4">
+      <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">Stock Valorizado de Repuestos, Lubricantes y Neumaticos + Optimizador Precio-Rotacion</h3>
+            <p id="ml-st-subtitulo" class="text-xs text-slate-500">Incluye repuestos comerciales, lubricantes (ACH) y neumaticos (NEU). Excluye vehiculos y deriva pinturas, utiles, insumos y activo fijo al Mapa Logistica.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
+              <input id="ml-st-f-solorep" type="checkbox" checked onchange="cambiarFiltroEstructuraStockML()" class="rounded border-emerald-400" />
+              <span>Solo Repuestos</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-xs font-bold text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
+              <input id="ml-st-f-lubneu" type="checkbox" checked onchange="cambiarFiltroEstructuraStockML()" class="rounded border-sky-400" />
+              <span>Lubricantes / Neumaticos</span>
+            </label>
+            <select id="ml-st-f-agrupar" onchange="cambiarFiltroEstructuraStockML()" class="border border-slate-300 text-xs font-semibold rounded-lg px-2.5 py-1.5 bg-white">
+              <option value="linea">Agrupar: Linea Comercial</option>
+              <option value="familia">Agrupar: Familia ERP Detallada</option>
+            </select>
+            <button type="button" onclick="exportarStockOptCSV()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800">Exportar CSV</button>
+          </div>
+        </div>
+
+        <div id="ml-st-banner-excl" class="hidden text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-600 flex flex-wrap items-center justify-between gap-2">
+          <span id="ml-st-banner-excl-txt"></span>
+          <button type="button" onclick="cambiarModoVistaStock('logistica')" class="font-bold text-sky-700 hover:underline">Ver detalle en Mapa Logistica</button>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+            <p class="text-[10px] font-bold text-slate-500 uppercase">Stock Repuestos Valorizado</p>
+            <p id="ml-st-kpi-total" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+            <p id="ml-st-kpi-skus" class="text-[11px] text-slate-500 mt-0.5">-</p>
+          </div>
+          <div class="bg-rose-50 rounded-lg border border-rose-200 p-3">
+            <p class="text-[10px] font-bold text-rose-800 uppercase">Inmovilizado (&gt;180 dias)</p>
+            <p id="ml-st-kpi-inmov" class="text-lg font-bold text-rose-700 mt-0.5">-</p>
+            <p id="ml-st-kpi-inmov-pct" class="text-[11px] font-semibold text-rose-700 mt-0.5">-</p>
+          </div>
+          <div class="bg-amber-50 rounded-lg border border-amber-200 p-3">
+            <p class="text-[10px] font-bold text-amber-800 uppercase">Friccion Precio (Win &lt;15%)</p>
+            <p id="ml-st-kpi-friccion" class="text-lg font-bold text-amber-800 mt-0.5">-</p>
+            <p id="ml-st-kpi-frenados" class="text-[11px] text-amber-700 mt-0.5">-</p>
+          </div>
+          <div class="bg-emerald-50 rounded-lg border border-emerald-200 p-3">
+            <p class="text-[10px] font-bold text-emerald-800 uppercase">Caja Liberable Estimada</p>
+            <p id="ml-st-kpi-caja" class="text-lg font-bold text-emerald-700 mt-0.5">-</p>
+            <p class="text-[11px] text-emerald-700 mt-0.5">Liquidacion controlada 35% stock</p>
+          </div>
+          <div class="bg-slate-50 rounded-lg border border-slate-200 p-3 col-span-2 md:col-span-1">
+            <p class="text-[10px] font-bold text-slate-500 uppercase">Margen Protegido ML</p>
+            <p id="ml-st-kpi-mg" class="text-lg font-bold text-brand-teal mt-0.5">-</p>
+            <p id="ml-st-kpi-erp" class="text-[11px] text-slate-500 mt-0.5">-</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-6 gap-2 pt-1">
+          <select id="ml-st-f-almacen" onchange="cargarStockValorizadoML(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+            <option value="">Todos los Almacenes Rep.</option>
+          </select>
+          <select id="ml-st-f-familia" onchange="cargarStockValorizadoML(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+            <option value="">Todas las Lineas / Familias</option>
+          </select>
+          <select id="ml-st-f-diag" onchange="cargarStockValorizadoML(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+            <option value="OPORTUNIDADES_ALL">Oportunidades Pricing ML (Friccion + Baja Rot.)</option>
+            <option value="FRICCION_PRECIO">Solo Friccion Precio (&gt;180d + Win &lt;15%)</option>
+            <option value="SKU_FRENADO">Solo SKUs Frenados (Dejaron de vender)</option>
+            <option value="INMOVILIZADO_SIN_DEMANDA">Inmovilizado sin Demanda (&gt;180d)</option>
+            <option value="">Todos los Diagnosticos</option>
+          </select>
+          <select id="ml-st-f-tramo" onchange="cargarStockValorizadoML(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+            <option value="">Todos los Tramos Antiguedad</option>
+            <option value="0-90D">0 - 90 dias</option>
+            <option value="91-180D">91 - 180 dias</option>
+            <option value="181-365D">181 - 365 dias</option>
+            <option value=">365D_SIN_VENTA">&gt; 365 dias / Sin venta 2026</option>
+          </select>
+          <div class="flex items-center gap-1.5 border border-slate-300 rounded-lg px-2 py-1 bg-white">
+            <span class="text-[11px] font-semibold text-slate-600 whitespace-nowrap">Piso Mg%:</span>
+            <input id="ml-st-f-pisomg" type="number" min="15" max="60" step="1" value="30" onchange="cargarStockValorizadoML(false)" class="w-full text-xs font-bold text-slate-800 focus:outline-none" />
+          </div>
+          <input id="ml-st-f-buscar" type="text" placeholder="Buscar SKU o descripcion..." oninput="_debouncedCargarStockML()" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white" />
+        </div>
+      </section>
+
+      <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-slate-800 uppercase">1. Resumen de Stock Valorizado por Linea / Familia (Clic en una fila para filtrar SKUs)</h4>
+          <span id="ml-st-cnt-fam" class="text-[11px] text-slate-500"></span>
+        </div>
+        <div class="overflow-x-auto max-h-[300px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead class="bg-brand-dark text-white sticky top-0 z-10">
+              <tr>
+                <th class="px-2.5 py-2 whitespace-nowrap">Linea / Familia</th>
+                <th class="px-2.5 py-2 text-right whitespace-nowrap">SKUs</th>
+                <th class="px-2.5 py-2 text-right whitespace-nowrap">Cant. Stock</th>
+                <th class="px-2.5 py-2 text-right whitespace-nowrap">Valor Total USD</th>
+                <th class="px-2.5 py-2 text-right whitespace-nowrap">0-90d USD</th>
+                <th class="px-2.5 py-2 text-right whitespace-nowrap">91-180d USD</th>
+                <th class="px-2.5 py-2 text-right whitespace-nowrap">181-365d USD</th>
+                <th class="px-2.5 py-2 text-right whitespace-nowrap">&gt;365d / S.V.</th>
+                <th class="px-2.5 py-2 text-right whitespace-nowrap">% Inmov.</th>
+                <th class="px-2.5 py-2 text-right whitespace-nowrap">Oport. ML</th>
+                <th class="px-2.5 py-2 text-right whitespace-nowrap">Caja Liberable</th>
+              </tr>
+            </thead>
+            <tbody id="ml-st-tbody-fam" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-slate-800 uppercase">2. Detalle de SKUs y Optimizador Precio-Rotacion con Piso de Margen Protegido</h4>
+          <span id="ml-st-cnt-skus" class="text-[11px] font-semibold text-slate-600"></span>
+        </div>
+        <div class="overflow-x-auto max-h-[420px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+          <table class="w-full text-[11px] text-left border-collapse">
+            <thead class="bg-brand-dark text-white sticky top-0 z-10">
+              <tr>
+                <th class="px-2 py-2 whitespace-nowrap">SKU / Descripcion</th>
+                <th class="px-2 py-2 whitespace-nowrap">Linea / Familia</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Stock</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Costo Unit.</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Valor Stock</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Dias s/Venta</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Cots / Win%</th>
+                <th class="px-2 py-2 text-center whitespace-nowrap">Diagnostico</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Precio Actual</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Sugerido ML</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Mg Protegido</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Caja Est.</th>
+                <th class="px-2 py-2 text-center whitespace-nowrap">Accion</th>
+              </tr>
+            </thead>
+            <tbody id="ml-st-tbody-skus" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- BLOQUE 2: MAPA LOGISTICA, PINTURAS, UTILES, INSUMOS Y ACTIVO FIJO -->
+    <div id="ml-st-bloque-logistica" class="hidden space-y-4">
+      <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">Mapa Completo de Logistica: Pinturas, Utiles de Oficina, Insumos de Taller y Activo Fijo</h3>
+            <p class="text-xs text-slate-500">Mapeo exacto de codigos, almacenes, cantidades fisicas y valorizacion USD (excluye vehiculos y repuestos comerciales). Permite detectar insumos mezclados dentro de almacenes de repuestos.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="exportarLogisticaCSVCompleto()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800">Exportar Catalogo Completo CSV (100% Codigos)</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div class="bg-slate-50 rounded-lg border border-slate-200 p-3">
+            <p class="text-[10px] font-bold text-slate-500 uppercase">Total Logistica Valorizado</p>
+            <p id="ml-log-kpi-total" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+            <p id="ml-log-kpi-skus" class="text-[11px] text-slate-500 mt-0.5">-</p>
+          </div>
+          <div onclick="seleccionarCatLogistica('PINTURAS_THINNER_CINTAS')" class="cursor-pointer bg-amber-50 rounded-lg border border-amber-200 p-3 hover:opacity-90">
+            <p class="text-[10px] font-bold text-amber-800 uppercase">Pinturas / Thinner / Cintas</p>
+            <p id="ml-log-kpi-pint" class="text-lg font-bold text-amber-800 mt-0.5">-</p>
+            <p id="ml-log-kpi-pint-cnt" class="text-[11px] text-amber-700 mt-0.5">-</p>
+          </div>
+          <div onclick="seleccionarCatLogistica('UTILES_OFICINA_LIMPIEZA')" class="cursor-pointer bg-sky-50 rounded-lg border border-sky-200 p-3 hover:opacity-90">
+            <p class="text-[10px] font-bold text-sky-800 uppercase">Utiles Oficina y Limpieza</p>
+            <p id="ml-log-kpi-util" class="text-lg font-bold text-sky-800 mt-0.5">-</p>
+            <p id="ml-log-kpi-util-cnt" class="text-[11px] text-sky-700 mt-0.5">-</p>
+          </div>
+          <div onclick="seleccionarCatLogistica('HERRAMIENTAS_ACTIVO_FIJO')" class="cursor-pointer bg-slate-50 rounded-lg border border-slate-200 p-3 hover:opacity-90">
+            <p class="text-[10px] font-bold text-slate-600 uppercase">Herramientas / Activo Fijo</p>
+            <p id="ml-log-kpi-herr" class="text-lg font-bold text-slate-900 mt-0.5">-</p>
+            <p id="ml-log-kpi-herr-cnt" class="text-[11px] text-slate-500 mt-0.5">-</p>
+          </div>
+          <div class="bg-rose-50 rounded-lg border border-rose-200 p-3 col-span-2 md:col-span-1">
+            <p class="text-[10px] font-bold text-rose-800 uppercase">Mezclados en Alm. Repuestos</p>
+            <p id="ml-log-kpi-mez" class="text-lg font-bold text-rose-700 mt-0.5">-</p>
+            <p id="ml-log-kpi-mez-cnt" class="text-[11px] text-rose-700 mt-0.5">-</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-2 pt-1">
+          <select id="ml-log-f-cat" onchange="cargarMapaLogisticaML(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+            <option value="">Todas las Categorias Logistica</option>
+            <option value="PINTURAS_THINNER_CINTAS">Pinturas, Thinner y Cintas</option>
+            <option value="UTILES_OFICINA_LIMPIEZA">Utiles de Oficina y Limpieza</option>
+            <option value="INSUMOS_TALLER_EPP">Insumos de Taller y EPP</option>
+            <option value="HERRAMIENTAS_ACTIVO_FIJO">Herramientas y Activo Fijo</option>
+            <option value="OBSOLETOS_FLOTA_INT">Obsoletos y Flota Interna</option>
+          </select>
+          <select id="ml-log-f-alm" onchange="cargarMapaLogisticaML(false)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+            <option value="">Todos los Almacenes</option>
+          </select>
+          <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
+            <input id="ml-log-f-solorep" type="checkbox" onchange="cargarMapaLogisticaML(false)" class="rounded border-rose-400" />
+            <span>Solo mezclados en Alm. Rep.</span>
+          </label>
+          <input id="ml-log-f-buscar" type="text" placeholder="Buscar codigo, descripcion, almacen..." oninput="_debouncedCargarLogML()" class="md:col-span-2 border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white" />
+        </div>
+      </section>
+
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
+          <h4 class="text-xs font-bold text-slate-800 uppercase">1. Resumen por Categoria Logistica (Clic para filtrar)</h4>
+          <div class="overflow-x-auto max-h-[240px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+            <table class="w-full text-xs text-left border-collapse">
+              <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                <tr>
+                  <th class="px-2.5 py-2">Categoria</th>
+                  <th class="px-2.5 py-2 text-right">Codigos</th>
+                  <th class="px-2.5 py-2 text-right">Unidades</th>
+                  <th class="px-2.5 py-2 text-right">Valor USD</th>
+                  <th class="px-2.5 py-2 text-right">En Alm. Rep.</th>
+                </tr>
+              </thead>
+              <tbody id="ml-log-tbody-cat" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
+          <h4 class="text-xs font-bold text-slate-800 uppercase">2. Distribucion por Almacen (Clic para filtrar)</h4>
+          <div class="overflow-x-auto max-h-[240px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+            <table class="w-full text-xs text-left border-collapse">
+              <thead class="bg-brand-dark text-white sticky top-0 z-10">
+                <tr>
+                  <th class="px-2.5 py-2">Almacen</th>
+                  <th class="px-2.5 py-2">Control</th>
+                  <th class="px-2.5 py-2 text-right">Codigos</th>
+                  <th class="px-2.5 py-2 text-right">Unidades</th>
+                  <th class="px-2.5 py-2 text-right">Valor USD</th>
+                </tr>
+              </thead>
+              <tbody id="ml-log-tbody-alm" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-slate-800 uppercase">3. Catalogo Detallado de Codigos Logistica, Pinturas, Utiles e Insumos</h4>
+          <span id="ml-log-cnt-items" class="text-[11px] font-semibold text-slate-600"></span>
+        </div>
+        <div class="overflow-x-auto max-h-[440px] overflow-y-auto thin-scroll border border-slate-200 rounded-lg">
+          <table class="w-full text-[11px] text-left border-collapse">
+            <thead class="bg-brand-dark text-white sticky top-0 z-10">
+              <tr>
+                <th class="px-2 py-2 whitespace-nowrap">Codigo / Descripcion</th>
+                <th class="px-2 py-2 whitespace-nowrap">Categoria</th>
+                <th class="px-2 py-2 whitespace-nowrap">Linea / Familia ERP</th>
+                <th class="px-2 py-2 whitespace-nowrap">Almacenes y Cantidad</th>
+                <th class="px-2 py-2 text-center whitespace-nowrap">Control Ubicacion</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Cant. Total</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Costo Unit.</th>
+                <th class="px-2 py-2 text-right whitespace-nowrap">Valor Total USD</th>
+              </tr>
+            </thead>
+            <tbody id="ml-log-tbody-items" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+<!-- [MODULO_STOCK_ML_END] -->
 </div>

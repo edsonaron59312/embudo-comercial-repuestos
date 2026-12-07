@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from app_embudo.core.security import DataScope, get_data_scope
+from app_embudo.core.security import DataScope, get_data_scope, require_roles
 from app_embudo.integrations.spring_erp import open_spring_connection
 
-router = APIRouter(prefix="/api/consulta-item", tags=["Consulta Stock y Precio Live"])
+router = APIRouter(prefix="/api/consulta-item", tags=["Consulta Stock y Precio Live"], dependencies=[Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS"))])
 
 
 def _clean_str(val):

@@ -444,4 +444,26 @@
             consultarAlertasFacturacion(true);
         }, 60000);
     });
+
+    /* [HOOK_SYNC_FILTROS_DIA_ALERTAS] */
+    (function _conectarRefrescoDiaAlertas() {
+        function _disparar() { setTimeout(function () { try { consultarAlertasFacturacion(false); } catch (e) {} }, 60); }
+        ["f-periodo", "f-dia", "f-ubi", "f-asesor"].forEach(function (id) {
+            const el = document.getElementById(id);
+            if (el && !el.__alertaDiaHooked) {
+                el.addEventListener("change", _disparar);
+                el.__alertaDiaHooked = true;
+            }
+        });
+        if (typeof window.cargarDashboard === "function" && !window.cargarDashboard.__alertaDiaWrapped) {
+            const _origCD = window.cargarDashboard;
+            window.cargarDashboard = async function () {
+                const r = await _origCD.apply(this, arguments);
+                _disparar();
+                return r;
+            };
+            window.cargarDashboard.__alertaDiaWrapped = true;
+        }
+    })();
+
 })();

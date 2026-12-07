@@ -1,12 +1,13 @@
+from fastapi import Depends
 import os
 import re
 from fastapi import APIRouter, Header, HTTPException, Request
 
 from app_embudo.config import ASESORES_REPUESTOS
-from app_embudo.core.security import get_current_user
+from app_embudo.core.security import get_current_user, require_roles
 from app_embudo.core.settings import settings
 
-router = APIRouter(prefix="/api", tags=["pricing_radar"])
+router = APIRouter(prefix="/api", tags=["pricing_radar"], dependencies=[Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS"))])
 
 
 def _clasificar_intercompany(ruc_raw: str, nombre_raw: str) -> str:
