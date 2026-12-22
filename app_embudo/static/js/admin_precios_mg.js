@@ -109,7 +109,11 @@
       if (!res.ok) return;
       const data = await res.json();
       const rol = String(data?.user?.rol || data?.rol || '').toUpperCase();
-      if (rol !== 'ADMIN_MAESTRO') {
+      const vistasLive = data?.user?.permisos?.vistas;
+      const permitidoPm = Array.isArray(vistasLive)
+        ? vistasLive.includes('admin_precios_mg')
+        : (rol === 'ADMIN_MAESTRO');
+      if (!permitidoPm) {
         _pmAuthChecked = true;
         return;
       }
@@ -347,6 +351,13 @@
           sugHtml = `<div class="font-bold text-emerald-700">${_usd(it.nuevo_precio_usd, 2)}</div><div class="text-[9px] font-semibold text-amber-700">${subMon}</div>`;
         }
 
+        const costoPromV = Number(it.costo_promedio_usd || 0);
+        const costoEntV = Number(it.ultimo_costo_entrada_usd || 0);
+        const entMasAlta = costoEntV > costoPromV && costoEntV > 0;
+        const costoHtml = it.costo_unit_usd > 0
+          ? `<div class="font-bold ${entMasAlta ? 'text-amber-700' : 'text-slate-900'}" title="Fuente: ${_esc(it.fuente_costo || '')} | Últ. entrada: ${_esc(it.fecha_ultima_entrada || '-')}">${_usd(it.costo_unit_usd, 2)}</div><div class="text-[9px] text-slate-500">Prom ${_usd(costoPromV, 2)}${costoEntV > 0 ? ` · Ent ${_usd(costoEntV, 2)}` : ''}</div>`
+          : '<span class="text-rose-600">$0.00</span>';
+
         return `<tr class="hover:bg-slate-50">
           <td class="px-2 py-1.5 max-w-[220px]">
             <div class="font-mono font-bold text-slate-900">${_esc(it.sku)}</div>
@@ -356,7 +367,7 @@
           <td class="px-2 py-1.5 text-right whitespace-nowrap"><span class="font-bold text-slate-900">${it.stock_disp}</span> <span class="text-[10px] text-slate-400">/ ${it.stock_actual}</span></td>
           <td class="px-2 py-1.5 text-right whitespace-nowrap">${compHtml}</td>
           <td class="px-2 py-1.5 text-center whitespace-nowrap">${monBadge}</td>
-          <td class="px-2 py-1.5 text-right font-semibold text-slate-800 bg-slate-50 whitespace-nowrap">${it.costo_unit_usd > 0 ? _usd(it.costo_unit_usd, 2) : '<span class="text-rose-600">$0.00</span>'}</td>
+          <td class="px-2 py-1.5 text-right bg-slate-50 whitespace-nowrap">${costoHtml}</td>
           <td class="px-2 py-1.5 text-right bg-slate-50 whitespace-nowrap">${precioGlobalHtml}</td>
           <td class="px-2 py-1.5 text-right bg-slate-50 whitespace-nowrap">${_fmtMg(it.mg_lista_pct)}</td>
           <td class="px-2 py-1.5 text-right whitespace-nowrap">${ultVentaHtml}</td>
@@ -384,6 +395,21 @@
       buscar: document.getElementById('pm-f-buscar')?.value || '',
     }).toString();
     window.location.href = '/api/admin/precios-margen-global/export-csv?' + qs;
+  };
+
+  window.exportarPreciosMgExcel = function () {
+    const qs = new URLSearchParams({
+      universo: document.getElementById('pm-f-universo')?.value || 'repuestos',
+      diagnostico: _pmDiag,
+      linea: document.getElementById('pm-f-linea')?.value || '',
+      sede: document.getElementById('pm-f-sede')?.value || '',
+      almacen: document.getElementById('pm-f-almacen')?.value || '',
+      moneda: document.getElementById('pm-f-moneda')?.value || '',
+      solo_comprometido: document.getElementById('pm-f-comp')?.checked ? '1' : '0',
+      mg_objetivo_pct: document.getElementById('pm-f-mgobj')?.value || '35',
+      buscar: document.getElementById('pm-f-buscar')?.value || '',
+    }).toString();
+    window.location.href = '/api/admin/precios-margen-global/export-xlsx?' + qs;
   };
 
   function _iniciarMontaje() {

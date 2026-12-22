@@ -92,18 +92,25 @@ def _preparar_df_clientes(df, periodo_lbl="", aplicar_reglas=True, reglas_activa
     df["Ase_Norm"] = df["Cod_Asesor_Norm"].map(lambda c: mapa_rep.get(c, {}).get("nombre", c))
     df["Zona_Norm"] = df["Cod_Asesor_Norm"].map(lambda c: mapa_rep.get(c, {}).get("zona", "-"))
     df["Ubi_Norm"] = df["Cod_Asesor_Norm"].map(lambda c: mapa_rep.get(c, {}).get("ubi", ""))
+    df["Est_Norm"] = df["Cod_Asesor_Norm"].map(lambda c: mapa_rep.get(c, {}).get("estado", "ACTIVO"))
 
     return df[df["Cli_Norm"] != ""].copy()
 
 
 
-def _filtrar_scope_clientes(df, ubi="", asesor=""):
+def _filtrar_scope_clientes(df, ubi="", asesor="", zona="", estado_asesor=""):
     if df.empty:
         return df
     out = df
     u = (ubi or "").strip().upper()
     if u and u not in ("TODAS", "TODOS", "ALL", "*") and "Ubi_Norm" in out.columns and (out["Ubi_Norm"] != "").any():
         out = out[out["Ubi_Norm"] == u]
+    z = (zona or "").strip().upper()
+    if z and z not in ("TODAS", "TODOS", "ALL", "*") and "Zona_Norm" in out.columns:
+        out = out[out["Zona_Norm"].astype(str).str.upper() == z]
+    est = (estado_asesor or "").strip().upper()
+    if est and est not in ("TODAS", "TODOS", "ALL", "*") and "Est_Norm" in out.columns:
+        out = out[out["Est_Norm"].astype(str).str.upper() == est]
     a = (asesor or "").strip()
     if a:
         a_up = a.upper()

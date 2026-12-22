@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 import json
 import os
 import sqlite3
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional    
 import pandas as pd
 import pyodbc
 
@@ -15,11 +15,16 @@ from app_embudo.core.business_rules import (
 )
 
 
-SQL_SERVER_HOST = os.getenv("SQL_SERVER_HOST", "172.16.70.51,1433")
-SQL_SERVER_DB = os.getenv("SQL_SERVER_DB", "Spring")
-SQL_SERVER_USER = os.getenv("SQL_SERVER_USER", "uvis")
-SQL_SERVER_PASS = os.getenv("SQL_SERVER_PASS", "S@$pTr$qL*")
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
+SQL_SERVER_HOST = os.getenv("SQL_SERVER_HOST") or os.getenv("SPRING_DB_SERVER", "172.16.70.51,1433")
+SQL_SERVER_DB = os.getenv("SQL_SERVER_DB") or os.getenv("SPRING_DB_NAME", "Spring")
+SQL_SERVER_USER = os.getenv("SQL_SERVER_USER") or os.getenv("SPRING_DB_USER", "uvis")
+SQL_SERVER_PASS = os.getenv("SQL_SERVER_PASS") or os.getenv("SPRING_DB_PWD", "")
 SQLITE_DB_PATH = DB_CACHE
 
 

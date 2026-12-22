@@ -87,59 +87,100 @@
             </div>
           </section>
 
-          <section class="bg-white rounded-xl border border-slate-200/85 p-5">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-              <div class="tc-segmented">
-                <button id="btn-dim-asesor" onclick="cambiarDimResumen('asesor')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Por Asesor Comercial</button>
-                <button id="btn-dim-usuario" onclick="cambiarDimResumen('usuario')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Por Cotizador (PreparadoPor)</button>
-              </div>
-              <span class="text-[11px] font-medium text-slate-400">Selecciona una fila para filtrar todo el tablero</span>
-            </div>
-            <div class="overflow-x-auto border border-slate-200/80 rounded-xl">
-              <table class="w-full text-xs text-left border-collapse">
-                <thead id="thead-resumen-persona" class="bg-brand-dark text-white sticky top-0 z-10"></thead>
-                <tbody id="tbl-resumen-persona" class="divide-y divide-slate-100"></tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="bg-white rounded-xl border border-slate-200/85 p-5">
-            <div class="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-              <div class="flex flex-wrap items-center gap-2.5">
-                <div class="tc-segmented">
-                  <button id="tab-ped" onclick="cambiarTab('pedidos')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Pedidos (<span id="cnt-tab-ped">0</span>)</button>
-                  <button id="tab-cot" onclick="cambiarTab('cotizaciones')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Cotizaciones (<span id="cnt-tab-cot">0</span>)</button>
-                  <button id="tab-fac" onclick="cambiarTab('facturas')" class="hidden px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Facturas (<span id="cnt-tab-fac">0</span>)</button>
-                </div>
-                <span id="aviso-limite-docs" class="text-[11px] text-slate-400"></span>
-              </div>
+          <section class="bg-white rounded-xl border border-slate-200/85 p-3.5 sm:p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <div class="flex flex-wrap items-center gap-2">
-                <select id="f-estatus-doc" onchange="renderTablaDocs()" class="border border-slate-200 text-xs rounded-lg px-2.5 py-1.5 bg-slate-50/70 text-slate-700 font-medium"><option value="">Todos los Estatus</option></select>
-                <input id="f-buscar-doc" oninput="renderTablaDocs()" type="text" placeholder="Buscar Nro, cotizador, cliente o codigo..." class="border border-slate-200 text-xs rounded-lg px-3 py-1.5 w-64 bg-slate-50/70" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" />
+                <div class="tc-segmented">
+                  <button id="btn-dim-asesor" type="button" onclick="cambiarDimResumen('asesor')" class="px-2.5 py-1 text-xs font-bold rounded-lg bg-brand-dark text-white">Por Asesor</button>
+                  <button id="btn-dim-usuario" type="button" onclick="cambiarDimResumen('usuario')" class="px-2.5 py-1 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Por Cotizador</button>
+                </div>
+
+                <!-- Pildoras rapidas de Zona -->
+                <div id="tg-res-ubi-bar" class="inline-flex items-center gap-0.5 bg-slate-100/90 border border-slate-200/80 rounded-lg p-0.5 no-print">
+                  <button type="button" id="btn-tg-ubi-TODAS" onclick="cambiarZonaResumenGeneral('TODAS')" class="px-2 py-0.5 text-[11px] font-bold rounded-md bg-white text-brand-dark shadow-xs">Todas</button>
+                  <button type="button" id="btn-tg-ubi-CENTRO" onclick="cambiarZonaResumenGeneral('CENTRO')" class="px-2 py-0.5 text-[11px] font-semibold rounded-md text-slate-600 hover:text-slate-900">Centro</button>
+                  <button type="button" id="btn-tg-ubi-NORTE" onclick="cambiarZonaResumenGeneral('NORTE')" class="px-2 py-0.5 text-[11px] font-semibold rounded-md text-slate-600 hover:text-slate-900">Norte</button>
+                  <button type="button" id="btn-tg-ubi-SUR" onclick="cambiarZonaResumenGeneral('SUR')" class="px-2 py-0.5 text-[11px] font-semibold rounded-md text-slate-600 hover:text-slate-900">Sur</button>
+                </div>
+              </div>
+
+              <!-- Controles dinamicos compactos -->
+              <div class="flex flex-wrap items-center gap-1.5 no-print">
+                <select id="tg-res-foco" onchange="cambiarFocoResumenGeneral(this.value)" title="Filtrar asesores por desempeño o estado" class="border border-slate-200 text-[11px] font-semibold rounded-lg px-2 py-1 bg-slate-50 text-slate-700">
+                  <option value="todos" selected>Foco: Todos</option>
+                  <option value="ritmo">En ritmo / Sobre meta</option>
+                  <option value="riesgo">Bajo esperado</option>
+                  <option value="pend">Con pendientes</option>
+                  <option value="nc">Con Notas Credito</option>
+                </select>
+                <input id="tg-res-buscar" type="search" oninput="buscarTablaResumenGeneral(this.value)" placeholder="Filtrar asesor o sede..." class="border border-slate-200 text-[11px] rounded-lg px-2.5 py-1 w-36 sm:w-44 bg-slate-50 text-slate-700 focus:outline-none focus:border-brand-teal" />
+                <button id="btn-tg-colapsar-zonas" type="button" onclick="toggleColapsarZonasResumenGeneral()" title="Contraer o desplegar todas las zonas para ver solo subtotales regionales" class="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-600 transition">
+                  Zonas ▼
+                </button>
+                <button id="btn-tg-altura-tabla" type="button" onclick="toggleAlturaTablaResumenGeneral()" title="Alternar entre vista compacta con scroll (ideal para dashboard) o tabla desplegada completa" class="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-600 transition">
+                  Expandir ↕
+                </button>
               </div>
             </div>
-            <div class="overflow-x-auto max-h-[460px] overflow-y-auto thin-scroll border border-slate-200/80 rounded-xl">
-              <table class="w-full text-xs text-left border-collapse">
-                <thead id="thead-docs" class="bg-brand-dark text-white sticky top-0 z-10"></thead>
-                <tbody id="tbody-docs" class="divide-y divide-slate-100"></tbody>
+
+            <div id="wrap-tbl-resumen-general" class="overflow-x-auto max-h-[345px] overflow-y-auto thin-scroll border border-slate-200/80 rounded-xl">
+              <table class="tc-compact-table w-full text-[11.5px] text-left border-collapse">
+                <thead id="thead-resumen-persona" class="bg-brand-dark text-white sticky top-0 z-20"></thead>
+                <tbody id="tbl-resumen-persona" class="divide-y divide-slate-100"></tbody>
+                <tfoot id="tfoot-resumen-persona" class="sticky bottom-0 z-10"></tfoot>
               </table>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mt-1.5 px-0.5 text-[10.5px] text-slate-400">
+              <span id="tg-res-hint">Clic en una fila para filtrar todo el tablero · Clic en encabezado de Zona para contraer/expandir</span>
+              <span id="tg-res-contador" class="font-semibold text-slate-500"></span>
             </div>
           </section>
 
-          <section class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <div class="bg-white rounded-xl border border-slate-200/85 p-5 min-w-0 overflow-hidden">
-              <div class="flex items-center justify-between mb-3.5">
-                <h2 class="text-[13px] font-bold text-slate-800 tracking-tight">Top 10 Lineas · Cotizado vs Facturado</h2>
-                <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">USD</span>
+          <!-- EMBUDO COMERCIAL EN GRAFICOS DE BALAS POR ZONA (CENTRO, NORTE, SUR) Y VENDEDORES -->
+          <section id="sec-embudo-balas-zonas" class="bg-white rounded-xl border border-slate-200/85 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">Embudo de Ventas en Graficos de Balas por Zona y Vendedor</h2>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">Cotiz. &rarr; Pedidos &rarr; Fact. Bruta &minus; NC = Neto</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">Embudo completo separado en <strong>Zona Centro</strong>, <strong>Zona Norte</strong> y <strong>Zona Sur</strong> con registro explicito de <strong>Notas de Credito en cantidad y USD</strong>.</p>
               </div>
-              <div class="h-72"><canvas id="chartLineas"></canvas></div>
-            </div>
-            <div class="bg-white rounded-xl border border-slate-200/85 p-5 min-w-0 overflow-hidden">
-              <div class="flex items-center justify-between mb-3.5">
-                <h2 class="text-[13px] font-bold text-slate-800 tracking-tight">Ritmo Operativo por Hora</h2>
-                <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Cotiz. vs Pedidos</span>
+
+              <div class="flex flex-wrap items-center gap-2 no-print">
+                <div class="tc-segmented" title="Cambiar unidad de los graficos de balas">
+                  <button id="btn-tgb-usd" type="button" onclick="cambiarUnidadBalasGeneral('usd')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white shadow-xs">Valorizado (USD $)</button>
+                  <button id="btn-tgb-cant" type="button" onclick="cambiarUnidadBalasGeneral('cant')" class="px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900">Cantidades (Docs)</button>
+                </div>
+                <select id="sel-tgb-orden" onchange="cambiarOrdenBalasGeneral(this.value)" title="Ordenar vendedores dentro de cada zona" class="border border-slate-300 text-xs font-semibold rounded-lg px-2.5 py-1.5 bg-white text-slate-700">
+                  <option value="facturado" selected>Orden: Mayor Facturado Neto</option>
+                  <option value="cotizado">Orden: Mayor Cotizacion</option>
+                  <option value="nc">Orden: Mayor Impacto Notas Credito</option>
+                  <option value="conversion">Orden: Mejor % Cierre</option>
+                  <option value="pendientes">Orden: Mas Pedidos Pendientes</option>
+                </select>
+                <button id="btn-tgb-layout" type="button" onclick="toggleLayoutBalasGeneral()" title="Alternar entre 3 columnas por zona o vista amplia apilada" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition">
+                  Vista: 3 Zonas
+                </button>
               </div>
-              <div class="h-72"><canvas id="chartHoras"></canvas></div>
             </div>
+
+            <!-- Leyenda Ejecutiva de Balas + Merma por Notas de Credito -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50/90 border border-slate-200/80 rounded-xl px-3.5 py-2 text-[11px] text-slate-600">
+              <div class="flex flex-wrap items-center gap-3.5">
+                <span class="inline-flex items-center gap-1.5 font-semibold"><span class="w-3.5 h-3 rounded-sm bg-slate-300 inline-block border border-slate-400/40"></span> 1. Cotizado</span>
+                <span class="inline-flex items-center gap-1.5 font-semibold"><span class="w-3.5 h-2.5 rounded-sm bg-sky-400 inline-block"></span> 2. Pedidos</span>
+                <span class="inline-flex items-center gap-1.5 font-semibold text-emerald-800"><span class="w-3.5 h-2 rounded-sm bg-emerald-600 inline-block"></span> 3. Facturado Neto Real</span>
+                <span class="inline-flex items-center gap-1.5 font-semibold text-rose-700"><span class="w-3.5 h-2 rounded-sm bg-rose-400 inline-block"></span> (-) Merma por Nota de Credito</span>
+                <span id="lbl-tgb-leyenda-meta" class="inline-flex items-center gap-1.5 font-semibold text-amber-800"><span class="w-0.5 h-3.5 bg-amber-600 inline-block"></span> Meta Esperada Corte</span>
+              </div>
+              <span id="lbl-tgb-escala-info" class="text-[10.5px] font-medium text-slate-400">Formula: Facturado Bruto (FA/BV) &minus; Notas de Credito (NC) = Neto Post-NC</span>
+            </div>
+
+            <!-- 4 Insights Inteligentes de Accion Comercial + Registro de Notas de Credito -->
+            <div id="tg-balas-insights" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3"></div>
+
+            <!-- Contenedor de los 3 Paneles de Balas por Zona: CENTRO | NORTE | SUR -->
+            <div id="tg-balas-zonas-grid" class="grid grid-cols-1 xl:grid-cols-3 gap-4"></div>
           </section>
         </div>

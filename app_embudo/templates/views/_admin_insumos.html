@@ -201,4 +201,4 @@
     </div>
   </section>
 </div>
-<script src="/static/js/admin_insumos.js?v=20261205"></script>
+<script src="{{ asset_url('js/admin_insumos.js') if asset_url is defined else '/static/js/admin_insumos.js?v=20261205' }}"></script>

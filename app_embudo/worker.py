@@ -21,13 +21,42 @@ from app_embudo.core.sync_tracker import (
 
 AUTO_SYNC_INTERVAL_MIN = 5
 FULL_SYNC_EVERY_N_CYCLES = 1
-HEARTBEAT_INTERVAL_SEC = 60
+STOCK_SYNC_EVERY_N_CYCLES = 3  # Refrescar stock completo cada ~15 min; ventas/pedidos/cotizaciones en cada ciclo
+HEARTBEAT_INTERVAL_SEC = 15
+EVENT_COOLDOWN_SEC = 60  # Con sync de ~10s podemos reaccionar en 60s ante nuevas facturas sin saturar ERP
 WORK_DAYS = {0, 1, 2, 3, 4, 5}
 WORK_HOUR_START = 7
 WORK_HOUR_END = 21
 BACKUP_RETENTION_DAYS = 14
 
 _cycle_lock = threading.Lock()
+_last_erp_inv_watermark = ""
+
+
+def _leer_watermark_erp_hoy() -> str:
+    """Consulta ultra-ligera (<1s) SOLO sobre facturas/NC del dia (IN_Comprobante)."""
+    try:
+        from app_embudo.integrations.spring_erp import open_spring_connection
+        conn = open_spring_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT
+                    COUNT(*) AS inv_cnt,
+                    ISNULL(MAX(CONVERT(VARCHAR(19), FechaEmision, 120)), '') AS inv_max
+                FROM IN_Comprobante WITH (NOLOCK)
+                WHERE CONVERT(DATE, FechaEmision) = CONVERT(DATE, GETDATE())
+                  AND LTRIM(RTRIM(ISNULL(Estado, ''))) <> 'AN'
+                  AND LTRIM(RTRIM(ISNULL(TipoComprobante, ''))) IN ('FA', 'BV', 'NC')
+                """
+            )
+            row = cur.fetchone()
+            return "|".join(str(x or "") for x in row) if row else ""
+        finally:
+            conn.close()
+    except Exception:
+        return ""
 
 
 def enable_sqlite_wal() -> None:
@@ -140,7 +169,7 @@ def run_velocimetro_job(trigger_source: str = "worker") -> bool:
         return False
 
 
-def run_embudo_sync_job(periodo: str = "", trigger_source: str = "worker") -> dict:
+def run_embudo_sync_job(periodo: str = "", trigger_source: str = "worker", skip_stock: bool = False) -> dict:
     if not os.path.exists(settings.sync_script):
         return {"ok": False, "stdout": "", "stderr": f"No existe {settings.sync_script}"}
 
@@ -149,15 +178,23 @@ def run_embudo_sync_job(periodo: str = "", trigger_source: str = "worker") -> di
     if re.match(r"^\d{4}_\d{2}$", per_clean):
         cmd.extend(["--mes", per_clean.replace("_", "-")])
 
+    env_sub = os.environ.copy()
+    # El servidor web exporta Excel bajo demanda desde memoria (/api/exportar-excel);
+    # omitir la escritura del archivo .xlsx de 14 MB ahorra ~180s en cada ciclo.
+    env_sub["EMBUDO_SKIP_EXCEL"] = "1"
+    if skip_stock:
+        env_sub["EMBUDO_SKIP_STOCK"] = "1"
+
     job_type = "manual_sync" if trigger_source != "worker" else "embudo_mes"
     run_id, t0 = start_sync_run(job_type, per_clean, trigger_source=trigger_source)
     try:
         proc = subprocess.run(
             cmd,
             cwd=settings.base_dir,
+            env=env_sub,
             capture_output=True,
             text=True,
-            timeout=240,
+            timeout=480,
             creationflags=_subprocess_priority_flags(),
         )
         if proc.returncode == 0:
@@ -185,15 +222,16 @@ def run_embudo_sync_job(periodo: str = "", trigger_source: str = "worker") -> di
         return {"ok": False, "run_id": run_id, "stdout": "", "stderr": str(exc)}
 
 
-def run_sync_cycle(cycle_num: int) -> None:
+def run_sync_cycle(cycle_num: int, fast_event: bool = False) -> None:
     if not _cycle_lock.acquire(blocking=False):
         print("[WORKER] Ciclo omitido: ya hay una sincronizacion en ejecucion.", flush=True)
         return
     try:
-        # Nota: sync_incremental_embudo.py ya incluye stock_actual y velocimetro_oficial,
-        # por lo que evitamos duplicar carga contra SQL Server en el mismo ciclo.
+        # En disparos por evento (nueva factura/NC) o ciclos intermedios omitimos stock_actual (~50k filas)
+        # para que la venta impacte el tablero en ~8-12 segundos.
+        skip_stock = True if fast_event else (cycle_num % max(1, int(STOCK_SYNC_EVERY_N_CYCLES)) != 1)
         if cycle_num % max(1, int(FULL_SYNC_EVERY_N_CYCLES)) == 0:
-            run_embudo_sync_job(trigger_source="worker")
+            run_embudo_sync_job(trigger_source="worker", skip_stock=skip_stock)
         else:
             run_velocimetro_job(trigger_source="worker")
     finally:
@@ -227,32 +265,73 @@ def run_worker_forever(stop_event: threading.Event | None = None, maintenance_on
 
     cycle_num = 0
     sync_period_sec = max(60, int(AUTO_SYNC_INTERVAL_MIN) * 60)
-    elapsed_since_sync = sync_period_sec
+
+    # Primera sincronizacion inmediata al iniciar en horario laboral
+    global _last_erp_inv_watermark
+    ahora_ini = datetime.datetime.now()
+    if ahora_ini.weekday() in WORK_DAYS and WORK_HOUR_START <= ahora_ini.hour < WORK_HOUR_END:
+        _last_erp_inv_watermark = _leer_watermark_erp_hoy()
+        cycle_num += 1
+        try:
+            run_sync_cycle(cycle_num, fast_event=True)
+        except Exception as exc:
+            print(f"[WORKER] Error no controlado en ciclo inicial {cycle_num}: {exc}", flush=True)
+            log_event("worker", "Error no controlado en ciclo inicial", level="ERROR", event="worker_cycle_err", error=str(exc)[:400])
+
+    elapsed_since_sync = 0
+    elapsed_since_hb = 0
 
     while not ev.wait(HEARTBEAT_INTERVAL_SEC):
-        try:
-            update_worker_heartbeat()
-        except Exception:
-            pass
+        elapsed_since_hb += HEARTBEAT_INTERVAL_SEC
+        if elapsed_since_hb >= 60:
+            elapsed_since_hb = 0
+            try:
+                update_worker_heartbeat()
+            except Exception:
+                pass
 
         elapsed_since_sync += HEARTBEAT_INTERVAL_SEC
-        if elapsed_since_sync < sync_period_sec:
-            continue
-        elapsed_since_sync = 0
-
         ahora = datetime.datetime.now()
+        en_horario = (ahora.weekday() in WORK_DAYS and WORK_HOUR_START <= ahora.hour < WORK_HOUR_END)
+        if not en_horario:
+            if elapsed_since_sync >= sync_period_sec:
+                elapsed_since_sync = 0
+                try:
+                    backup_config_db()
+                except Exception as exc:
+                    print(f"[WORKER] Error en respaldo diario: {exc}", flush=True)
+            continue
+
+        # Solo disparar por evento ante FACTURAS/NC reales (con enfriamiento minimo de 2 min)
+        wm_actual = _leer_watermark_erp_hoy()
+        hubo_venta_nueva = bool(wm_actual and wm_actual != _last_erp_inv_watermark)
+        toca_por_evento = hubo_venta_nueva and elapsed_since_sync >= EVENT_COOLDOWN_SEC
+        toca_por_tiempo = elapsed_since_sync >= sync_period_sec
+
+        if not toca_por_evento and not toca_por_tiempo:
+            continue
+
+        motivo = "event_new_invoice" if toca_por_evento else "scheduled_5m"
+        if toca_por_evento:
+            print(f"[WORKER-LIVE] Nueva factura/NC detectada en Spring ERP ({_last_erp_inv_watermark} -> {wm_actual}). Sincronizando.", flush=True)
+            log_event("worker", "Nueva factura/NC detectada; disparando sync", event="erp_change_detected", prev=str(_last_erp_inv_watermark), curr=str(wm_actual))
+            _last_erp_inv_watermark = wm_actual
+
+        elapsed_since_sync = 0
         try:
             backup_config_db()
         except Exception as exc:
             print(f"[WORKER] Error en respaldo diario: {exc}", flush=True)
 
-        if ahora.weekday() in WORK_DAYS and WORK_HOUR_START <= ahora.hour < WORK_HOUR_END:
-            cycle_num += 1
-            try:
-                run_sync_cycle(cycle_num)
-            except Exception as exc:
-                print(f"[WORKER] Error no controlado en ciclo {cycle_num}: {exc}", flush=True)
-                log_event("worker", "Error no controlado en ciclo", level="ERROR", event="worker_cycle_err", error=str(exc)[:400])
+        cycle_num += 1
+        try:
+            run_sync_cycle(cycle_num, fast_event=toca_por_evento)
+        except Exception as exc:
+            print(f"[WORKER] Error no controlado en ciclo {cycle_num} ({motivo}): {exc}", flush=True)
+            log_event("worker", "Error no controlado en ciclo", level="ERROR", event="worker_cycle_err", error=str(exc)[:400])
+        wm_post = _leer_watermark_erp_hoy()
+        if wm_post:
+            _last_erp_inv_watermark = wm_post
 
 
 def main() -> None:

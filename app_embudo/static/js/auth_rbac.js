@@ -61,9 +61,9 @@
       if (online) {
         badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[11px] font-semibold';
         if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-400 tc-live-dot';
-        if (txt) txt.textContent = 'Spring ERP: Online';
+        if (txt) txt.textContent = 'Spring ERP: En linea';
         if (mobDot) mobDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500 tc-live-dot';
-        if (mobTxt) mobTxt.textContent = 'Online';
+        if (mobTxt) mobTxt.textContent = 'En linea';
       } else {
         throw new Error('HTTP ' + res.status);
       }
@@ -72,7 +72,7 @@
       if (dot) dot.className = 'w-2 h-2 rounded-full bg-rose-400';
       if (txt) txt.textContent = 'Spring ERP: Sin conexion';
       if (mobDot) mobDot.className = 'w-1.5 h-1.5 rounded-full bg-rose-500';
-      if (mobTxt) mobTxt.textContent = 'Offline';
+      if (mobTxt) mobTxt.textContent = 'Sin conexion';
     }
   }
 
@@ -178,11 +178,11 @@
             </div>
             <div>
               <div class="flex items-center gap-2">
-                <p class="text-xs font-extrabold tracking-[0.14em] uppercase text-white">TRACTO CAMIONES USA</p>
-                <span class="px-1.5 py-0.5 rounded bg-orange-500/15 border border-orange-400/30 text-[9px] font-bold tracking-wider uppercase text-orange-300">BI</span>
+                <p class="text-xs font-extrabold tracking-[0.14em] uppercase text-white">TRACTO PULSO</p>
+                <span class="px-1.5 py-0.5 rounded bg-orange-500/15 border border-orange-400/30 text-[9px] font-bold tracking-wider uppercase text-orange-300">INTELLIGENCE HUB</span>
               </div>
               <p class="text-[11px] font-medium text-slate-300 mt-0.5">
-                BI Analytics <span class="text-slate-600 mx-1">|</span> <span class="text-slate-400">by Edson Velasquez</span>
+                TRACTO CAMIONES USA <span class="text-slate-600 mx-1">|</span> <span class="text-slate-400">por Edson Velasquez</span>
               </p>
             </div>
           </div>
@@ -193,42 +193,47 @@
           </div>
         </div>
 
-        <div class="relative z-10 max-w-xl space-y-6 my-auto">
+        <div class="relative z-10 max-w-xl space-y-5 my-auto">
           <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            <span class="text-[11px] font-semibold tracking-wide text-slate-200">Plataforma de Inteligencia Comercial &middot; Repuestos</span>
+            <span class="text-[11px] font-semibold tracking-wide text-slate-200">Commercial &amp; Inventory Intelligence Hub &middot; Spring ERP</span>
           </div>
 
-          <h2 class="text-3xl xl:text-4xl font-bold tracking-tight leading-[1.15] text-white min-h-[120px] xl:min-h-[138px]">
+          <h2 class="text-3xl xl:text-4xl font-bold tracking-tight leading-[1.15] text-white min-h-[112px] xl:min-h-[128px]">
             <span id="tc-typewriter-text"></span><span class="tc-tw-cursor" aria-hidden="true">|</span>
           </h2>
 
           <p class="text-sm leading-relaxed text-slate-300 max-w-lg">
-            Consolida cotizaciones, pedidos totales, facturacion neta post-NC, margenes por SKU y metas por zona en un entorno unificado de toma de decisiones.
+            Centro de Inteligencia Comercial y Abastecimiento: consolida embudo comercial, metas por zona, pricing con IA, stock multialmacen y transito entre sedes en tiempo real.
           </p>
 
-          <div class="grid grid-cols-3 gap-3 pt-2">
+          <div class="grid grid-cols-2 gap-3 pt-1">
             <div class="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
-              <p class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Embudo</p>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Embudo &amp; CRM</p>
               <p class="text-xs font-semibold text-white mt-1">Trazabilidad integral</p>
-              <p class="text-[11px] text-slate-400 mt-0.5">Cotizacion, pedido y factura</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">Cotizaciones, pedidos, post-NC y Pareto ABC</p>
             </div>
             <div class="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
-              <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Pricing</p>
-              <p class="text-xs font-semibold text-white mt-1">Margen y metas</p>
-              <p class="text-[11px] text-slate-400 mt-0.5">Control por asesor y zona</p>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Rentabilidad &amp; Metas</p>
+              <p class="text-xs font-semibold text-white mt-1">Margen y velocimetros</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">Control por asesor, sede y reglas activas</p>
             </div>
             <div class="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
-              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Seguridad</p>
-              <p class="text-xs font-semibold text-white mt-1">Acceso por roles</p>
-              <p class="text-[11px] text-slate-400 mt-0.5">Sincronizacion Spring ERP</p>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-amber-300">Pricing IA &amp; ML</p>
+              <p class="text-xs font-semibold text-white mt-1">Elasticidad y piloto A/B</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">Pisos dinamicos y optimizacion de margen</p>
+            </div>
+            <div class="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-purple-300">Stock &amp; Transito ERP</p>
+              <p class="text-xs font-semibold text-white mt-1">Inventario multialmacen</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">Stock en vivo y traslados RQ &rarr; TIE &rarr; TII</p>
             </div>
           </div>
         </div>
 
         <div class="relative z-10 flex items-center justify-between border-t border-white/10 pt-5 text-[11px] text-slate-400">
           <span>TRACTO CAMIONES USA &middot; Tu aliado en las rutas del Peru</span>
-          <span>BI Analytics by Edson Velasquez</span>
+          <span>Commercial &amp; Inventory Intelligence Hub</span>
         </div>
       </section>
 
@@ -245,13 +250,13 @@
                 </svg>
               </div>
               <div>
-                <p class="text-[11px] font-bold uppercase tracking-wider text-brand-teal">TRACTO CAMIONES USA</p>
-                <p class="text-[11px] text-slate-500">BI Analytics</p>
+                <p class="text-[11px] font-bold uppercase tracking-wider text-brand-teal">TRACTO PULSO</p>
+                <p class="text-[11px] text-slate-500">Inteligencia Comercial</p>
               </div>
             </div>
             <div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
               <span id="tc-live-dot-mob" class="w-1.5 h-1.5 rounded-full bg-emerald-500 tc-live-dot"></span>
-              <span id="tc-live-text-mob">Online</span>
+              <span id="tc-live-text-mob">En linea</span>
             </div>
           </div>
 
@@ -265,7 +270,7 @@
                   </svg>
                 </span>
                 <p class="text-[10.5px] font-extrabold uppercase tracking-[0.09em] text-slate-800">
-                  TRACTO CAMIONES USA <span class="text-slate-300 mx-1">|</span> <span class="text-brand-teal">BI Analytics</span>
+                  TRACTO PULSO <span class="text-slate-300 mx-1">&middot;</span> <span class="text-brand-teal">Commercial &amp; Inventory Hub</span>
                 </p>
               </div>
               <h1 class="text-2xl font-bold tracking-tight text-slate-900 mt-2">
@@ -327,7 +332,7 @@
     (function _iniciarTypewriterLogin() {
       const target = document.getElementById('tc-typewriter-text');
       if (!target) return;
-      const frase = 'Control ejecutivo del embudo comercial y rentabilidad en tiempo real.';
+      const frase = 'Centro de Inteligencia Comercial y Abastecimiento en tiempo real.';
       let idx = 0;
       let timerId = null;
 
@@ -443,87 +448,138 @@
     _bloquearFondoPortal(false);
     const vistas = (user.permisos && user.permisos.vistas) ? user.permisos.vistas : [];
 
-    // 1. Ocultar items de navegacion no permitidos
+    // 1. Ocultar / mostrar items de navegacion segun permisos dinamicos (RBAC en BD)
     const mapNav = {
       'nav-general': 'general',
       'nav-velocimetros': 'velocimetros',
+      'nav-rentabilidad': 'rentabilidad',
       'nav-clientes': 'clientes',
-      'nav-control15d': 'control15d',
+      'nav-estado15d': 'control15d',
       'nav-historico': 'historico',
       'nav-calendario': 'calendario',
       'nav-cotizaciones': 'cotizaciones',
+      'nav-comprobantes': 'comprobantes',
       'nav-promociones': 'promociones',
-      'nav-admin': 'admin'
+      'nav-mlpricing': 'mlpricing',
+      'nav-admin': 'admin',
+      'nav-roles-cuentas': 'roles_cuentas',
+      'nav-consulta-stock': 'consulta_stock',
+      'nav-transito-almacenes': 'transito_almacenes',
+      'nav-ordenes-compra': 'ordenes_compra',
+      'nav-radar-margen': 'radar_margen',
+      'nav-equivalencias-ml': 'equivalencias_ml',
+      'nav-admin-almacenes': 'admin_almacenes',
+      'nav-admin-insumos': 'admin_insumos',
+      'nav-admin-precios-mg': 'admin_precios_mg',
+      'nav-admin-metas-anual': 'admin_metas_anual'
     };
+    const rolUpper = String(user.rol || '').trim().toUpperCase();
+    const vistasSet = new Set(vistas);
+    if (rolUpper === 'ADMIN_MAESTRO') vistasSet.add('roles_cuentas');
+
     Object.keys(mapNav).forEach(id => {
       const el = document.getElementById(id);
       if (el) {
-        const ok = vistas.includes(mapNav[id]);
+        if (el.getAttribute('data-always-hidden') === '1' && !vistasSet.has(mapNav[id])) {
+          return;
+        }
+        const ok = vistasSet.has(mapNav[id]);
+        el.classList.toggle('hidden', !ok);
         el.style.display = ok ? '' : 'none';
       }
     });
 
-    const rolUpper = String(user.rol || '').trim().toUpperCase();
+    const puedeAlmacen = vistasSet.has('almacen') || rolUpper === 'ALMACEN';
+    ['nav-almacen-dashboard', 'nav-almacen', 'nav-almacen-facturas'].forEach(idAlm => {
+      const navAlm = document.getElementById(idAlm);
+      if (navAlm) {
+        navAlm.classList.toggle('hidden', !puedeAlmacen);
+        navAlm.style.display = puedeAlmacen ? '' : 'none';
+      }
+    });
 
-    // Asegurar Evolucion Historica habilitada para JEFE_ZONA
-    if (rolUpper === 'JEFE_ZONA') {
-      const navHist = document.getElementById('nav-historico');
-      if (navHist) navHist.style.display = '';
-    }
-
-    // Pricing ML & Piloto A/B: exclusivo Admin y Gerencia (oculto para Zonas y Asesores)
-    const rolesAdminGerencia = ['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS'];
-    const btnML = document.getElementById('nav-mlpricing');
-    if (btnML) {
-      btnML.style.display = rolesAdminGerencia.includes(rolUpper) ? '' : 'none';
-    }
-
-    // Stock y Precio (Live): exclusivo Admin y Gerencia
+    // Asegurar callbacks de modulos dinamicos (Stock, Transito, OC, Radar)
     if (typeof window.__actualizarPermisoStockLive === 'function') {
       window.__actualizarPermisoStockLive(user);
     }
-    const btnStock = document.getElementById('nav-consulta-stock');
-    if (btnStock && !rolesAdminGerencia.includes(rolUpper)) {
-      btnStock.style.display = 'none';
+    if (typeof window.__actualizarPermisoTransitoAlmacenes === 'function') {
+      window.__actualizarPermisoTransitoAlmacenes(user);
+    }
+    if (typeof window.__actualizarPermisoOrdenesCompra === 'function') {
+      window.__actualizarPermisoOrdenesCompra(user);
     }
 
     /* [RBAC_GUARD_RADAR_Y_SIDEBAR] */
     if (typeof window.__actualizarPermisoRadarMargen === 'function') {
       window.__actualizarPermisoRadarMargen(user);
     }
-    const purgarBotonesSoloAdminGerencia = () => {
-      let uAct = user;
+    const aplicarGuardSidebarDinamico = () => {
+      if (aplicarGuardSidebarDinamico._running) return;
+      aplicarGuardSidebarDinamico._running = true;
       try {
-        const stored = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
-        if (stored && stored.rol) uAct = stored;
-      } catch (_) {}
-      const rAct = String((uAct && uAct.rol) || '').trim().toUpperCase();
-      if (!rolesAdminGerencia.includes(rAct)) {
-        ['nav-radar-margen', 'nav-consulta-stock', 'nav-mlpricing'].forEach(idBtn => {
+        let uAct = user;
+        try {
+          const stored = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+          if (stored && stored.rol) uAct = stored;
+        } catch (_) {}
+        const rAct = String((uAct && uAct.rol) || '').trim().toUpperCase();
+        const vAct = new Set(((uAct && uAct.permisos && uAct.permisos.vistas) || []));
+        if (rAct === 'ADMIN_MAESTRO') vAct.add('roles_cuentas');
+
+        Object.keys(mapNav).forEach(idBtn => {
           const bEl = document.getElementById(idBtn);
-          if (bEl) {
-            if (idBtn === 'nav-radar-margen') bEl.remove();
-            else bEl.style.display = 'none';
+          if (!bEl) return;
+          const ok = vAct.has(mapNav[idBtn]);
+          bEl.classList.toggle('hidden', !ok);
+          bEl.style.display = ok ? '' : 'none';
+        });
+
+        // Tambien respetar permiso de almacen (Dashboard, Evolutivo y Facturacion USD)
+        const okAlmAct = vAct.has('almacen');
+        ['nav-almacen-dashboard', 'nav-almacen', 'nav-almacen-facturas'].forEach(idAlm => {
+          const bAlm = document.getElementById(idAlm);
+          if (!bAlm) return;
+          bAlm.classList.toggle('hidden', !okAlmAct);
+          bAlm.style.display = okAlmAct ? '' : 'none';
+        });
+
+        if (!vAct.has('radar_margen')) {
+          ['panel-radar-margen', 'vista-radar-margen'].forEach(idPan => {
+            const pEl = document.getElementById(idPan);
+            if (pEl) pEl.classList.add('hidden');
+          });
+        }
+        const panelMap = {
+          'consulta_stock': 'panel-consulta-stock',
+          'transito_almacenes': 'panel-transito-almacenes',
+          'ordenes_compra': 'panel-ordenes-compra'
+        };
+        Object.keys(panelMap).forEach(mk => {
+          if (!vAct.has(mk)) {
+            const pEl = document.getElementById(panelMap[mk]);
+            if (pEl) pEl.classList.add('hidden');
           }
         });
-        ['panel-radar-margen', 'vista-radar-margen', 'panel-consulta-stock'].forEach(idPan => {
-          const pEl = document.getElementById(idPan);
-          if (pEl) pEl.classList.add('hidden');
-        });
+        ajustarSeccionGestion();
+      } finally {
+        aplicarGuardSidebarDinamico._running = false;
       }
     };
-    purgarBotonesSoloAdminGerencia();
-    setTimeout(purgarBotonesSoloAdminGerencia, 150);
-    setTimeout(purgarBotonesSoloAdminGerencia, 600);
+    window.__aplicarGuardSidebarDinamico = aplicarGuardSidebarDinamico;
+    aplicarGuardSidebarDinamico();
+    setTimeout(aplicarGuardSidebarDinamico, 150);
+    setTimeout(aplicarGuardSidebarDinamico, 600);
+    setTimeout(aplicarGuardSidebarDinamico, 1500);
+    setTimeout(aplicarGuardSidebarDinamico, 3000);
 
     const asideNav = document.querySelector('aside');
     if (asideNav && !asideNav.__rbacSidebarGuard) {
-      new MutationObserver(() => purgarBotonesSoloAdminGerencia()).observe(asideNav, { childList: true, subtree: true });
+      new MutationObserver(() => aplicarGuardSidebarDinamico()).observe(asideNav, { childList: true, subtree: true });
       asideNav.__rbacSidebarGuard = true;
     }
 
     // Ocultar subtítulo "GESTION Y REGLAS" si el rol no tiene ningún botón visible debajo
-    const ajustarSeccionGestion = () => {
+    function ajustarSeccionGestion() {
       const nav = document.querySelector('aside nav');
       if (!nav) return;
       const lblGestion = Array.from(nav.querySelectorAll('p')).find(
@@ -543,17 +599,31 @@
         sib = sib.nextElementSibling;
       }
       lblGestion.style.display = algunoVisible ? '' : 'none';
-    };
+    }
     ajustarSeccionGestion();
-    setTimeout(ajustarSeccionGestion, 400);
-    setTimeout(ajustarSeccionGestion, 1200);
 
-    // Proteger navegacion directa por cambiarVista() a vistas restringidas
+    // Proteger navegacion directa por cambiarVista() a vistas restringidas (leyendo permisos vivos)
     if (typeof window.cambiarVista === 'function' && !window.cambiarVista.__rbacGuardWrapped) {
       const _prevCambiarVista = window.cambiarVista;
       window.cambiarVista = function (v) {
-        if (v === 'mlpricing' && !rolesAdminGerencia.includes(rolUpper)) {
-          return _prevCambiarVista.call(this, 'general');
+        let uLive = user;
+        try {
+          const s = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+          if (s && s.rol) uLive = s;
+        } catch (_) {}
+        const rLive = String((uLive && uLive.rol) || '').trim().toUpperCase();
+        const vLive = new Set(((uLive && uLive.permisos && uLive.permisos.vistas) || []));
+        if (rLive === 'ADMIN_MAESTRO') vLive.add('roles_cuentas');
+        const fallbackV = vLive.has('general') ? 'general' : (Array.from(vLive)[0] || 'general');
+
+        if (v === 'almacen' && !vLive.has('almacen')) {
+          return _prevCambiarVista.call(this, fallbackV);
+        }
+        if (v === 'roles_cuentas' && !vLive.has('roles_cuentas')) {
+          return _prevCambiarVista.call(this, fallbackV);
+        }
+        if (v === 'mlpricing' && !vLive.has('mlpricing')) {
+          return _prevCambiarVista.call(this, fallbackV);
         }
         return _prevCambiarVista.apply(this, arguments);
       };
@@ -697,9 +767,39 @@
       aside.appendChild(box);
     }
 
-    // 5. Si es ADMIN_MAESTRO, montar Seccion 4 (Gestion de Usuarios) en Administrador
-    if (user.rol === 'ADMIN_MAESTRO') {
-      mountGestionUsuarios();
+    if (rolUpper === 'ALMACEN') {
+      ['btn-toggle-reglas', 'btn-sync', 'btn-sync-spring', 'btn-limpiar-filtros', 'btn-alertas-proactivas', 'btn-alertas-facturacion', 'btn-pdf-global', 'btn-excel-global', 'btn-cmd-palette', 'btn-buscar-global', 'btn-export-excel', 'btn-export-pdf'].forEach(idBtn => {
+        const b = document.getElementById(idBtn);
+        if (b) b.style.display = 'none';
+      });
+      const selPer = document.getElementById('f-periodo');
+      if (selPer && selPer.parentElement) selPer.parentElement.style.display = 'none';
+      if (!document.getElementById('rbac-almacen-clean-style')) {
+        const st = document.createElement('style');
+        st.id = 'rbac-almacen-clean-style';
+        st.textContent = `
+          #tc-pacing-strip, #bar-ritmo-mes, #sec-ritmo-mes,
+          #btn-alertas-facturacion, #btn-topbar-excel, #btn-topbar-pdf,
+          button[onclick*="exportarVistaActual"], button[onclick*="abrirModalAlertasFacturacion"] {
+            display: none !important;
+          }
+        `;
+        document.head.appendChild(st);
+      }
+      if (typeof window.irADashboardAlmacen === 'function') {
+        setTimeout(() => window.irADashboardAlmacen(), 60);
+      } else if (typeof window.cambiarVista === 'function') {
+        setTimeout(() => window.cambiarVista('almacen'), 60);
+      }
+    }
+
+    // 5. La gestion de usuarios/roles ahora vive en su propio modulo: Roles y Cuentas
+    if (vistasSet.has('roles_cuentas')) {
+      const btnRC = document.getElementById('nav-roles-cuentas');
+      if (btnRC) {
+        btnRC.classList.remove('hidden');
+        btnRC.style.display = '';
+      }
     }
   }
 
@@ -725,6 +825,7 @@
           <option value="JEFE_COMERCIAL">JEFE_COMERCIAL</option>
           <option value="GERENCIA_REPUESTOS">GERENCIA_REPUESTOS</option>
           <option value="JEFE_ABASTECIMIENTO">JEFE_ABASTECIMIENTO</option>
+          <option value="ALMACEN">ALMACEN (Solo Evolutivo Ventas)</option>
           <option value="ADMIN_MAESTRO">ADMIN_MAESTRO</option>
         </select>
         <select id="u-ubi" class="border border-slate-300 rounded-md px-2 py-1.5 text-xs bg-white">
@@ -837,6 +938,21 @@
       mostrarOverlayLogin();
     }
   }
+
+  window.__aplicarPermisosUI = aplicarPermisosUI;
+  window.__refrescarPermisosSesion = async function () {
+    try {
+      const res = await fetch('/api/auth/me');
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data && data.user) {
+        localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+        aplicarPermisosUI(data.user);
+        return data.user;
+      }
+    } catch (_) {}
+    return null;
+  };
 
   document.addEventListener('DOMContentLoaded', initAuth);
 })();

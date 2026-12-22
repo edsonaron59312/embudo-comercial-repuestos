@@ -92,7 +92,11 @@
       if (!res.ok) return;
       const data = await res.json();
       const rol = String(data?.user?.rol || data?.rol || '').toUpperCase();
-      if (!_ROLES_PERMITIDOS.includes(rol)) { _maMounted = true; return; }
+      const vistasLive = data?.user?.permisos?.vistas;
+      const permitidoMa = Array.isArray(vistasLive)
+        ? vistasLive.includes('admin_metas_anual')
+        : _ROLES_PERMITIDOS.includes(rol);
+      if (!permitidoMa) { _maMounted = true; return; }
     } catch (_) {
       return;
     }

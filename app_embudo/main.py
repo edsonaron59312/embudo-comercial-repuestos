@@ -36,8 +36,10 @@ from app_embudo.domains.pricing_radar.router import router as pricing_radar_rout
 from app_embudo.domains.ml_pricing.router import router as ml_pricing_router
 from app_embudo.domains.promociones.router import router as promociones_router
 from app_embudo.domains.rentabilidad.router import router as rentabilidad_router
-from app_embudo.routers import api_admin, api_auth, api_velocimetro
+from app_embudo.routers import api_admin, api_auth, api_pulso_bot, api_velocimetro
 from app_embudo.routers.api_consulta_item import router as consulta_item_router
+from app_embudo.routers.api_ordenes_compra import router as ordenes_compra_router
+from app_embudo.routers.api_transito_almacenes import router as transito_almacenes_router
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES_DIR = os.path.join(APP_DIR, "templates")
@@ -60,19 +62,77 @@ async def lifespan(_app: FastAPI):
             ensure_analytical_indexes_and_views(settings.db_cache)
         except Exception as exc:
             log_event("web", "Aviso inicializando indices/vistas", level="WARNING", error=str(exc))
+
+        _warmer_stop = threading.Event()
+
+        def _warm_all_hot_caches():
+            try:
+                cargar_periodo_en_memoria("")
+            except Exception:
+                pass
+            try:
+                from app_embudo.domains.embudo.router import api_dashboard, api_historico
+                api_dashboard()
+                api_historico()
+            except Exception:
+                pass
+            try:
+                from app_embudo.domains.historico_yoy.engine import _obtener_base_yoy, _obtener_pack_facturas_almacen
+                _obtener_pack_facturas_almacen(reglas=1)
+                _obtener_base_yoy(reglas=1)
+            except Exception:
+                pass
+            try:
+                from app_embudo.routers.api_pulso_bot import prewarm_bot_cache
+                prewarm_bot_cache()
+            except Exception:
+                pass
+
+        def _sync_cache_watcher():
+            from app_embudo.core.sync_tracker import get_sync_version
+            _warm_all_hot_caches()
+            last_v = get_sync_version()
+            while not _warmer_stop.wait(3.0):
+                try:
+                    cur_v = get_sync_version()
+                    if cur_v != last_v:
+                        last_v = cur_v
+                        _warm_all_hot_caches()
+                except Exception:
+                    pass
+
+        threading.Thread(target=_sync_cache_watcher, daemon=True).start()
+    else:
+        _warmer_stop = None
     start_automation_worker()
     log_event("web", "Servidor FastAPI iniciado", event="web_startup", port=settings.port, external_worker=settings.external_etl_worker)
     yield
+    if _warmer_stop is not None:
+        _warmer_stop.set()
     stop_automation_worker()
     log_event("web", "Servidor FastAPI detenido", event="web_shutdown")
 
 
+class SmartGZipMiddleware:
+    """Aplica GZip excepto en endpoints Server-Sent Events (/stream) para evitar buffering."""
+
+    def __init__(self, app, minimum_size: int = 1024):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("path", "").endswith("/stream"):
+            await self.app(scope, receive, send)
+            return
+        await self.gzip(scope, receive, send)
+
+
 app = FastAPI(
-    title="Embudo Comercial Repuestos - Spring ERP",
+    title="TRACTO PULSO · Inteligencia Comercial — Spring ERP",
     docs_url="/api/docs",
     lifespan=lifespan,
 )
-app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.add_middleware(SmartGZipMiddleware, minimum_size=1024)
 app.mount("/static", VersionedStaticFiles(directory=STATIC_DIR), name="static")
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 templates.env.globals["asset_url"] = asset_url
@@ -134,7 +194,8 @@ class RBACScopeASGIMiddleware:
                 ubi_scope = str(user.get("ubi_scope") or "").strip().upper()
                 if ubi_scope in ("TODAS", "TODOS", "ALL", "*"):
                     ubi_scope = ""
-                cod_asesor = str(user.get("cod_asesor") or "").strip()
+                rol_u = str(user.get("rol") or "").strip().upper()
+                cod_asesor = "" if rol_u == "ALMACEN" else str(user.get("cod_asesor") or "").strip()
                 if ubi_scope or cod_asesor:
                     from urllib.parse import parse_qsl, urlencode
 
@@ -199,7 +260,7 @@ class RequestTelemetryASGIMiddleware:
             return
 
         path = scope.get("path", "")
-        if path.startswith("/static/"):
+        if path.startswith("/static/") or path.endswith("/stream"):
             await self.app(scope, receive, send)
             return
 
@@ -276,8 +337,11 @@ app.include_router(ml_pricing_router)
 app.include_router(exportaciones_router)
 app.include_router(api_velocimetro.router)
 app.include_router(consulta_item_router)
+app.include_router(ordenes_compra_router)
+app.include_router(transito_almacenes_router)
 app.include_router(api_admin.router)
 app.include_router(api_auth.router)
+app.include_router(api_pulso_bot.router)
 
 
 @app.get("/", response_class=HTMLResponse)

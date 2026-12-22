@@ -102,7 +102,7 @@ def cargar_metas_diarias():
         return out
 
 
-def calcular_metas_scope(periodo, dia_f, cods_permitidos, fecha_corte_datos=""):
+def calcular_metas_scope(periodo, dia_f, cods_permitidos, fecha_corte_datos="", corte_hasta=""):
     df = cargar_metas_diarias()
     if df.empty:
         return {"por_asesor": {}, "por_tiempo": {}, "fecha_corte": ""}
@@ -125,13 +125,16 @@ def calcular_metas_scope(periodo, dia_f, cods_permitidos, fecha_corte_datos=""):
     if sub.empty:
         return {"por_asesor": {}, "por_tiempo": {}, "fecha_corte": ""}
 
+    corte_h = str(corte_hasta or "").strip()
+
     # Serie de meta por dia o por mes para el grafico de Tablero General
     col_eje = "Mes" if es_multimes else "Dia"
     if es_multimes:
         g_m = sub.groupby(["Cod_Asesor_Norm", "Mes"], as_index=False)["MetaMes"].first()
         por_tiempo = g_m.groupby("Mes")["MetaMes"].sum().round(2).to_dict()
     else:
-        por_tiempo = sub.groupby("Dia")["MetaDia"].sum().round(2).to_dict()
+        sub_tiempo = sub[sub["Dia"] <= corte_h] if (not dia_f and len(corte_h) == 10) else sub
+        por_tiempo = sub_tiempo.groupby("Dia")["MetaDia"].sum().round(2).to_dict()
 
     # Subfiltro de fecha (rango, mes puntual o dia puntual)
     if dia_f:
@@ -156,7 +159,10 @@ def calcular_metas_scope(periodo, dia_f, cods_permitidos, fecha_corte_datos=""):
     else:
         corte_max_periodo = sub["Dia"].max()
         hoy_str = pd.Timestamp.today().strftime("%Y-%m-%d")
-        corte = fecha_corte_datos if (fecha_corte_datos and len(fecha_corte_datos) == 10) else min(hoy_str, corte_max_periodo)
+        if len(corte_h) == 10:
+            corte = min(corte_h, corte_max_periodo)
+        else:
+            corte = fecha_corte_datos if (fecha_corte_datos and len(fecha_corte_datos) == 10) else min(hoy_str, corte_max_periodo)
         if corte > corte_max_periodo:
             corte = corte_max_periodo
 

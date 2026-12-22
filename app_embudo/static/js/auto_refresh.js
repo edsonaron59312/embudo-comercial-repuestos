@@ -4,8 +4,8 @@
  * el tablero automaticamente cuando last_sync_version cambia en SQLite.
  */
 (function () {
-  const POLL_HEALTH_MS = 20 * 1000;
-  const FALLBACK_MAX_IDLE_MS = 10 * 60 * 1000;
+  const POLL_HEALTH_MS = 15 * 1000;
+  const FALLBACK_MAX_IDLE_MS = 5 * 60 * 1000;
   let enCurso = false;
   let lastFullRefreshTs = Date.now();
 

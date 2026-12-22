@@ -353,6 +353,11 @@
         background: #475569;
       }
 
+      /* Soft Eye-Comfort Light Mode */
+      html:not(.dark-mode) .bg-white,
+      html:not(.dark-mode) .bg-slate-50 {
+        background-color: #f4f7fa;
+      }
       /* Impresion / PDF siempre en claro */
       @media print {
         html.dark-mode,

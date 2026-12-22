@@ -242,15 +242,15 @@ def build_data_scope(user: dict) -> DataScope:
     ubi = str(user.get("ubi_scope") or "").strip().upper()
     if ubi in {"TODAS", "TODOS", "ALL", "*"}:
         ubi = ""
-    cod = _norm_cod(user.get("cod_asesor"))
-    permisos = user.get("permisos") or {}
     rol = str(user.get("rol") or "ASESOR").strip().upper()
+    cod = "" if rol == "ALMACEN" else _norm_cod(user.get("cod_asesor"))
+    permisos = user.get("permisos") or {}
     return DataScope(
         username=str(user.get("username") or ""),
         rol=rol,
         ubi_scope=ubi,
         cod_asesor=cod,
-        ver_margen=bool(permisos.get("ver_margen", rol != "JEFE_ABASTECIMIENTO")),
+        ver_margen=bool(permisos.get("ver_margen", rol not in {"JEFE_ABASTECIMIENTO", "ALMACEN"})),
         ver_costos=bool(permisos.get("ver_costos", rol in {"ADMIN_MAESTRO", "GERENCIA_REPUESTOS", "JEFE_COMERCIAL", "JEFE_ABASTECIMIENTO"})),
         exportar=bool(permisos.get("exportar", rol != "ASESOR")),
         editar_admin=bool(permisos.get("editar_admin", rol == "ADMIN_MAESTRO")),

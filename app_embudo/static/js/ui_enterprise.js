@@ -211,14 +211,19 @@
       : `Periodo ${per}`;
 
     const diaVal = (document.getElementById('f-dia') || {}).value || '';
+    const corteVal = (typeof corteHastaFiltro !== 'undefined' && corteHastaFiltro)
+      ? String(corteHastaFiltro)
+      : ((document.getElementById('f-corte-hasta') || {}).value || '');
     if (rng) {
       if (diaVal.includes('..')) {
         const [a, b] = diaVal.split('..');
-        rng.innerHTML = `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-semibold">Rango activo: ${escHtml(a)} al ${escHtml(b)}</span>`;
+        rng.innerHTML = `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-semibold">Rango prorrateado: ${escHtml(a)} al ${escHtml(b)}</span>`;
       } else if (diaVal.length === 10) {
         rng.innerHTML = `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-semibold">Dia activo: ${escHtml(diaVal)}</span>`;
+      } else if (corteVal) {
+        rng.innerHTML = `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-950 font-bold">Corte al cierre: ${escHtml(corteVal)} · Meta Mes 100%</span>`;
       } else {
-        rng.textContent = 'Vista: Mes completo';
+        rng.textContent = 'Vista: Mes completo (En vivo)';
       }
     }
   }
@@ -240,6 +245,12 @@
     }
     sel.value = val;
     if (typeof fechaFiltro !== 'undefined') fechaFiltro = val || '';
+    if (val && typeof corteHastaFiltro !== 'undefined') {
+      corteHastaFiltro = '';
+      const selCorte = document.getElementById('f-corte-hasta');
+      if (selCorte) selCorte.value = '';
+      if (typeof sincronizarControlesCorteAcumulado === 'function') sincronizarControlesCorteAcumulado();
+    }
     actualizarTextoBotonCalendario();
     renderFilterChips();
     if (typeof cargarDashboard === 'function') cargarDashboard();
@@ -312,6 +323,7 @@
         <button type="button" id="ui-cal-reset" class="text-[11px] font-semibold text-brand-teal hover:underline">Todo el mes</button>
       </div>
       <div class="flex flex-wrap gap-1 mb-2.5">
+        <button type="button" data-preset="corte_ayer" class="px-2 py-1 rounded bg-amber-100 hover:bg-amber-200 border border-amber-300 text-[10px] font-bold text-amber-950" title="Excluye el dia de hoy conservando el 100% de la Meta del Mes">Corte Ayer · Meta 100%</button>
         <button type="button" data-preset="q1" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700">1 al 15</button>
         <button type="button" data-preset="q2" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700">16 al ${daysInMonth}</button>
         <button type="button" data-preset="last7" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-slate-700">Ultimos 7d</button>
@@ -357,6 +369,16 @@
     pop.querySelectorAll('[data-preset]').forEach(btn => {
       btn.onclick = () => {
         const p = btn.dataset.preset;
+        if (p === 'corte_ayer') {
+          calStartDay = null;
+          calEndDay = null;
+          toggleCalendarioPopover(false);
+          if (typeof obtenerFechaAyerParaPeriodo === 'function' && typeof aplicarCorteAcumuladoMes === 'function') {
+            const fAyer = obtenerFechaAyerParaPeriodo();
+            if (fAyer) aplicarCorteAcumuladoMes(fAyer);
+          }
+          return;
+        }
         if (p === 'q1') {
           calStartDay = prefix + '01';
           calEndDay = prefix + '15';
@@ -379,6 +401,10 @@
     if (btnReset) btnReset.onclick = () => {
       calStartDay = null;
       calEndDay = null;
+      if (typeof corteHastaFiltro !== 'undefined') corteHastaFiltro = '';
+      const selCorte = document.getElementById('f-corte-hasta');
+      if (selCorte) selCorte.value = '';
+      if (typeof sincronizarControlesCorteAcumulado === 'function') sincronizarControlesCorteAcumulado();
       toggleCalendarioPopover(false);
       _setDiaSelectValue('', 'Todo el mes');
     };
@@ -422,6 +448,7 @@
 
     const defs = [
       { id: 'f-dia', label: 'Fecha' },
+      { id: 'f-corte-hasta', label: 'Corte Mes (Meta 100%)' },
       { id: 'f-ubi', label: 'Ubi' },
       { id: 'f-zona', label: 'Zona', adv: true },
       { id: 'f-estado-ase', label: 'Estado', adv: true },
@@ -475,6 +502,9 @@
             calStartDay = null;
             calEndDay = null;
             actualizarTextoBotonCalendario();
+          } else if (id === 'f-corte-hasta') {
+            if (typeof corteHastaFiltro !== 'undefined') corteHastaFiltro = '';
+            if (typeof sincronizarControlesCorteAcumulado === 'function') sincronizarControlesCorteAcumulado();
           }
           renderFilterChips();
           if (typeof cargarDashboard === 'function') cargarDashboard();
@@ -485,10 +515,12 @@
     const btnAll = document.getElementById('ui-clear-all-chips');
     if (btnAll) {
       btnAll.onclick = () => {
-        ['f-dia', 'f-ubi', 'f-zona', 'f-estado-ase', 'f-asesor', 'f-usuario', 'f-linea'].forEach(id => {
+        ['f-dia', 'f-corte-hasta', 'f-ubi', 'f-zona', 'f-estado-ase', 'f-asesor', 'f-usuario', 'f-linea'].forEach(id => {
           const el = document.getElementById(id);
           if (el) el.value = '';
         });
+        if (typeof corteHastaFiltro !== 'undefined') corteHastaFiltro = '';
+        if (typeof sincronizarControlesCorteAcumulado === 'function') sincronizarControlesCorteAcumulado();
         calStartDay = null;
         calEndDay = null;
         actualizarTextoBotonCalendario();
@@ -511,15 +543,19 @@
     // Ocultar select f-dia nativo (se controla con el calendario rango)
     fDia.classList.add('hidden');
 
-    // Crear contenedor del boton Calendario Rango + Popover
+    // Crear contenedor del boton Calendario Rango + Popover + Boton rapido Corte Ayer (Meta 100%)
     const calWrap = document.createElement('div');
-    calWrap.className = 'relative inline-block';
+    calWrap.className = 'relative inline-flex items-center gap-1.5';
     calWrap.innerHTML = `
       <button type="button" id="ui-cal-btn" class="inline-flex items-center gap-2 bg-white border border-slate-300 hover:border-brand-teal text-xs rounded-md px-2.5 py-1.5 text-slate-800 font-medium shadow-xs transition">
         <svg class="w-3.5 h-3.5 text-brand-teal" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
         <span id="ui-cal-btn-label">Todo el mes</span>
       </button>
-      <div id="ui-cal-popover" class="hidden absolute left-0 top-full mt-2 w-[275px] bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-50"></div>
+      <button type="button" id="ui-btn-corte-ayer" onclick="window.toggleCorteAyerMetaCompleta && window.toggleCorteAyerMetaCompleta()" title="Excluye las ventas de hoy conservando el 100% de la Meta del Mes" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold border transition bg-white text-slate-700 border-slate-300 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-900">
+        <svg class="w-3.5 h-3.5 shrink-0 text-amber-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <span id="ui-lbl-corte-ayer">Corte Ayer</span>
+      </button>
+      <div id="ui-cal-popover" class="hidden absolute left-0 top-full mt-2 w-[285px] bg-white border border-slate-200 rounded-xl shadow-xl p-3.5 z-50"></div>
     `;
     fDia.parentElement.insertBefore(calWrap, fDia);
 
@@ -585,7 +621,7 @@
     if (pn) pn.classList.remove('open');
   };
 
-  window.abrirDrawerAsesor = async function (codAsesor, nombreAsesor) {
+  window.abrirDrawerAsesor = async function (codAsesor, nombreAsesor, tabInicial) {
     ensureGlobalOverlays();
     const bd = document.getElementById('ui-drawer-backdrop');
     const pn = document.getElementById('ui-drawer-panel');
@@ -627,7 +663,9 @@
 
     try {
       const per = (document.getElementById('f-periodo') || {}).value || '';
-      const dia = (document.getElementById('f-dia') || {}).value || '';
+      const diaRaw = (document.getElementById('f-dia') || {}).value || '';
+      const corteAct = (typeof corteHastaFiltro !== 'undefined' && corteHastaFiltro) ? String(corteHastaFiltro) : '';
+      const dia = diaRaw || (corteAct && /^\d{4}[_-]\d{2}$/.test(per) ? `${per.replace('_', '-')}-01..${corteAct}` : '');
       const usarReglas = (typeof aplicarReglas !== 'undefined') ? (aplicarReglas ? '1' : '0') : '1';
       const qs = new URLSearchParams({ periodo: per, dia: dia, cod_asesor: String(codAsesor || ''), reglas: usarReglas });
       const res = await fetch('/api/asesor_radiografia?' + qs.toString());
@@ -835,10 +873,14 @@
         </div>
 
         <div class="bg-white rounded-xl border border-slate-200 p-3.5">
-          <h4 class="text-[11px] font-bold uppercase text-rose-700 mb-2">Radar Pricing: SKUs con Menor Margen</h4>
+          <h4 class="text-[11px] font-bold uppercase text-rose-700 mb-2">Radar Precios: SKUs con Menor Margen</h4>
           ${skuHTML}
         </div>
       `;
+      if (tabInicial && ['cli', 'fac', 'mov'].includes(tabInicial)) {
+        const btnTab = document.getElementById('drw-tab-' + tabInicial);
+        if (btnTab) btnTab.click();
+      }
     } catch (err) {
       body.innerHTML = `<div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">Error de conexion al consultar radiografia.</div>`;
     }

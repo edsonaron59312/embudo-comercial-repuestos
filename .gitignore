@@ -25,6 +25,7 @@ env/
 backups/
 backups_patch_modulos/
 logs/
+*.log
 
 # Reportes, exportaciones y artefactos generados
 *.xlsx
@@ -32,6 +33,7 @@ logs/
 *.csv
 velocimetro_*.json
 preview_correo_gerencia.html
+/indicadores_almacen_*.png
 
 # Modelos ML binarios pesados y ejecutables locales
 models/*.joblib
@@ -47,6 +49,9 @@ tools/*.exe
 /diagnostico_*.py
 /finalizar_*.py
 /fix_*.py
+/grafica_*.py
+/habilitar_*.py
 /instalar_*.py
 /ocultar_*.py
 /patch_*.py
+/reporte_*.py

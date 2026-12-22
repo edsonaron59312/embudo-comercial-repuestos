@@ -107,7 +107,11 @@
       if (!res.ok) return;
       const data = await res.json();
       const rol = String(data?.user?.rol || data?.rol || '').toUpperCase();
-      if (rol !== 'ADMIN_MAESTRO') {
+      const vistasLive = data?.user?.permisos?.vistas;
+      const permitidoAi = Array.isArray(vistasLive)
+        ? vistasLive.includes('admin_insumos')
+        : (rol === 'ADMIN_MAESTRO');
+      if (!permitidoAi) {
         _aiAuthChecked = true;
         return;
       }

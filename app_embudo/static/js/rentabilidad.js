@@ -166,7 +166,8 @@ let _rentUltimosTotales = null;
 async function exportarRentabilidadCSV() {
   if (!_rentUltimaLista.length) return;
   const per = String((lastData && lastData.periodo) || (document.getElementById('f-periodo') || {}).value || '2026-11').replace('_', '-');
-  const corte = (document.getElementById('f-dia') || {}).value || 'Mes completo';
+  const corteAct = (typeof corteHastaFiltro !== 'undefined' && corteHastaFiltro) ? String(corteHastaFiltro) : '';
+  const corte = (document.getElementById('f-dia') || {}).value || (corteAct ? `Al cierre ${corteAct} (Meta Mes 100%)` : 'Mes completo');
 
   const filas = _rentUltimaLista.map(r => {
     const esOfi = Boolean(r._esOficina);
@@ -186,6 +187,16 @@ async function exportarRentabilidadCSV() {
 
   try {
     if (typeof mostrarToast === 'function') mostrarToast('Generando reporte Excel (.xlsx)...', 'info');
+    const extras = [];
+    const fZ = (document.getElementById('f-zona')?.value || '').trim();
+    const fA = (document.getElementById('f-asesor')?.value || '').trim();
+    const fL = (document.getElementById('f-linea')?.value || '').trim();
+    const fU = (document.getElementById('f-usuario')?.value || '').trim();
+    if (fZ) extras.push(`Sede: ${fZ}`);
+    if (fA) extras.push(`Asesor: ${fA}`);
+    if (fL) extras.push(`Linea: ${fL}`);
+    if (fU) extras.push(`Cotizador: ${fU}`);
+
     const res = await fetch('/api/exportar_rentabilidad_xlsx', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -193,6 +204,8 @@ async function exportarRentabilidadCSV() {
         periodo: per,
         corte: corte,
         zona_filtro: rentUbiActiva,
+        reglas_lbl: (typeof aplicarReglas === 'undefined' || aplicarReglas) ? 'ON' : 'OFF',
+        filtros_extra: extras.join('   •   '),
         filas: filas
       })
     });
@@ -216,7 +229,8 @@ async function copiarResumenRentabilidad() {
   if (!_rentUltimosTotales || !_rentUltimaLista.length) return;
   const t = _rentUltimosTotales;
   const per = String((lastData && lastData.periodo) || (document.getElementById('f-periodo') || {}).value || '2026-11').replace('_', '-');
-  const dia = (document.getElementById('f-dia') || {}).value || 'Mes completo';
+  const corteAct = (typeof corteHastaFiltro !== 'undefined' && corteHastaFiltro) ? String(corteHastaFiltro) : '';
+  const dia = (document.getElementById('f-dia') || {}).value || (corteAct ? `Al cierre ${corteAct} (Meta Mes 100%)` : 'Mes completo');
 
   const lineas = [
     `RESUMEN COMERCIAL Y RENTABILIDAD - TRACTOCAMIONES (${per})`,
@@ -402,6 +416,46 @@ function renderRentabilidad() {
       <p class="text-xs ${difPp >= 0 ? 'text-emerald-700' : 'text-rose-700'} font-semibold mt-0.5">${tieneCostoReal ? ((difPp >= 0 ? '+' : '') + difPp.toFixed(2) + ' pp vs Meta 40.0%') : 'Meta global: 40.0%'}</p>
     </div>
   `;
+
+  // Diagnostico Inteligente en Rentabilidad y Margen
+  (function _renderIaRent() {
+    const iaBox = document.getElementById('rent-ia-box');
+    const iaList = document.getElementById('rent-ia-list');
+    const iaTag = document.getElementById('rent-ia-tag');
+    if (!iaBox || !iaList) return;
+    if (!soloAsesores.length || !tieneCostoReal) {
+      iaBox.classList.add('hidden');
+      return;
+    }
+    iaBox.classList.remove('hidden');
+    const zLbl = rentUbiActiva === 'TODAS' ? 'Nacional (Todas las Zonas)' : `Zona ${rentUbiActiva}`;
+    if (iaTag) iaTag.textContent = zLbl;
+
+    const conVenta = soloAsesores.filter(r => _ventaRent(r) > 0);
+    const enriquecidosMg = conVenta.map(r => {
+      const v = _ventaRent(r);
+      const c = _costoRent(r);
+      const u = v - c;
+      const mp = v > 0 ? (u / v * 100) : 0;
+      const metaP = Number(r.Meta_Mg_Pct || 0) > 0 ? Number(r.Meta_Mg_Pct) : _metaMgIndiv(r.Cod_Asesor_Norm);
+      return { r, v, u, mp, metaP, difP: mp - metaP };
+    });
+    const topUtil = enriquecidosMg.slice().sort((a, b) => b.u - a.u)[0] || null;
+    const bajoMeta = enriquecidosMg.filter(x => x.difP < -0.1).sort((a, b) => a.difP - b.difP);
+
+    const f1 = `En <strong class="text-slate-900">${escHtml(zLbl)}</strong> generas <strong class="text-emerald-700">${fmtUSD0(totMargen)}</strong> de margen bruto real sobre <strong class="text-slate-900">${fmtUSD0(totVenta)}</strong> vendidos (<strong class="${difPp >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${mgPctZona.toFixed(2)}%</strong> · ${difPp >= 0 ? '+' : ''}${difPp.toFixed(2)} pp vs meta global 40%).`;
+    const f2 = topUtil
+      ? `Mayor aportante de utilidad en dolares: <strong class="text-slate-900">${escHtml(topUtil.r.Asesor)}</strong> con <strong class="text-emerald-700">${fmtUSD0(topUtil.u)}</strong> (${topUtil.mp.toFixed(2)}% de margen sobre ${fmtUSD0(topUtil.v)}).`
+      : '';
+    const f3 = bajoMeta.length
+      ? `<strong class="text-amber-800">${bajoMeta.length} de ${enriquecidosMg.length}</strong> asesores con venta estan debajo de su meta individual de margen; principal oportunidad en <strong class="text-amber-800">${escHtml(bajoMeta[0].r.Asesor)}</strong> (${bajoMeta[0].mp.toFixed(2)}% vs meta ${bajoMeta[0].metaP.toFixed(1)}%).`
+      : `<strong class="text-emerald-700">100% de los asesores con venta</strong> superan hoy su meta individual de margen.`;
+
+    iaList.innerHTML = [f1, f2, f3]
+      .filter(Boolean)
+      .map(t => `<p class="flex items-start gap-1.5"><span class="text-brand-teal font-bold">&bull;</span><span>${t}</span></p>`)
+      .join('');
+  })();
 
   _destruirChartsRent();
 

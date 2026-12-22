@@ -96,7 +96,11 @@
       if (!res.ok) return;
       const data = await res.json();
       rolUsuario = String(data?.user?.rol || data?.rol || '').toUpperCase();
-      if (!_ROLES_PERMITIDOS.includes(rolUsuario)) {
+      const vistasLive = data?.user?.permisos?.vistas;
+      const permitidoEq = Array.isArray(vistasLive)
+        ? vistasLive.includes('equivalencias_ml')
+        : _ROLES_PERMITIDOS.includes(rolUsuario);
+      if (!permitidoEq) {
         _eqAuthChecked = true;
         return;
       }

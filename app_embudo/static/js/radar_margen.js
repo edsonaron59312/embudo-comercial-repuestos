@@ -330,7 +330,8 @@
       renderTablaPaginada();
     });
     document.getElementById('rm-btn-excel').addEventListener('click', () => {
-      if (typeof window.exportarModuloActivoExcel === 'function') window.exportarModuloActivoExcel();
+      if (typeof window.exportarRadarMargenExcel === 'function') window.exportarRadarMargenExcel();
+      else if (typeof window.exportarModuloActivoExcel === 'function') window.exportarModuloActivoExcel();
     });
     document.getElementById('rm-btn-pdf').addEventListener('click', () => {
       if (typeof window.imprimirModuloActivoPDF === 'function') window.imprimirModuloActivoPDF();
@@ -579,6 +580,9 @@
       try { u = JSON.parse(localStorage.getItem('tc_auth_user') || 'null'); }
       catch (_) { u = null; }
     }
+    if (u && u.permisos && Array.isArray(u.permisos.vistas)) {
+      return u.permisos.vistas.includes('radar_margen');
+    }
     const r = String((u && u.rol) || '').trim().toUpperCase();
     return r === 'ADMIN_MAESTRO' || r === 'GERENCIA_REPUESTOS';
   }
@@ -604,8 +608,11 @@
       const res = await fetch('/api/auth/me');
       if (!res.ok) return false;
       const data = await res.json();
+      const vistasLive = data && data.user && data.user.permisos && data.user.permisos.vistas;
       const rol = data && data.user ? data.user.rol : '';
-      _accesoRadarPermitido = ROLES_PERMITIDOS_RADAR.has(rol);
+      _accesoRadarPermitido = Array.isArray(vistasLive)
+        ? vistasLive.includes('radar_margen')
+        : ROLES_PERMITIDOS_RADAR.has(rol);
       return _accesoRadarPermitido;
     } catch (_) {
       _accesoRadarPermitido = false;
@@ -668,6 +675,120 @@
     }
     return ok;
   }
+
+  window.exportarRadarMargenExcel = async function () {
+    if (!_rmItemsFiltrados || !_rmItemsFiltrados.length) {
+      if (typeof mostrarToast === 'function') mostrarToast('No hay operaciones en el Radar de Margen para exportar.', 'warn');
+      return;
+    }
+
+    const selArea = document.getElementById('rm-area');
+    const areaTxt = (selArea && selArea.selectedIndex >= 0) ? selArea.options[selArea.selectedIndex].textContent.trim() : 'Repuestos';
+    const modoF = (document.getElementById('rm-modo-fecha')?.value || 'dia').trim();
+    let corteTxt = '';
+    let corteSlug = '';
+    if (modoF === 'rango') {
+      const f1 = document.getElementById('rm-fini')?.value || '';
+      const f2 = document.getElementById('rm-ffin')?.value || '';
+      corteTxt = `Rango ${f1} al ${f2}`;
+      corteSlug = `${f1}_${f2}`;
+    } else if (modoF === 'mes') {
+      const fm = document.getElementById('rm-mes')?.value || '';
+      corteTxt = `Mes ${fm}`;
+      corteSlug = fm;
+    } else {
+      const fd = document.getElementById('rm-dia')?.value || '';
+      corteTxt = `Dia ${fd}`;
+      corteSlug = fd;
+    }
+
+    const soloAlertas = (document.getElementById('rm-modo')?.value || '1') === '1';
+    const selAse = document.getElementById('rm-asesor');
+    const aseTxt = (selAse && selAse.value) ? selAse.options[selAse.selectedIndex].textContent.trim() : 'Todos';
+    const selInter = document.getElementById('rm-tracusa');
+    const interTxt = (selInter && selInter.selectedIndex >= 0) ? selInter.options[selInter.selectedIndex].textContent.trim() : 'Excluir Intercompany';
+    const incNc = Boolean(document.getElementById('rm-inc-nc')?.checked);
+    const q = (document.getElementById('rm-buscador')?.value || '').trim();
+
+    const filtrosPartes = [
+      `Area: ${areaTxt}`,
+      corteTxt,
+      `Umbral: < ${_rmUmbralActual}%`,
+      `Vista: ${soloAlertas ? 'Solo Alertas' : 'Todas las operaciones'}`,
+      `Asesor: ${aseTxt}`,
+      `Vinculadas: ${interTxt}`,
+      `Incluir NC: ${incNc ? 'SI' : 'NO'}`,
+    ];
+    if (q) filtrosPartes.push(`Busqueda: ${q}`);
+
+    let sQty = 0, sV = 0, sC = 0, sM = 0;
+    const filas = _rmItemsFiltrados.map(it => {
+      const qty = Number(it.cantidad || 0);
+      const cu = Number(it.costo_unit_usd || 0);
+      const ct = Number(it.costo_usd || 0);
+      const vu = Number(it.venta_unit_usd || 0);
+      const vt = Number(it.venta_usd || 0);
+      const mu = Number(it.margen_usd || 0);
+      const mp = Number(it.margen_pct || 0);
+      sQty += qty;
+      sC += ct;
+      sV += vt;
+      sM += mu;
+      return [
+        it.fecha || '',
+        it.hora || '',
+        it.tipo || '',
+        it.comprobante || '',
+        it.vendedor || '',
+        it.cliente || '',
+        it.codigo || '',
+        it.descripcion || '',
+        qty,
+        cu,
+        ct,
+        vu,
+        vt,
+        mu,
+        `${mp.toFixed(1)}%`,
+      ];
+    });
+
+    const totPct = sV !== 0 ? ((sM / sV) * 100).toFixed(1) : '0.0';
+    filas.push([
+      `TOTAL FILTRADO (${_rmItemsFiltrados.length.toLocaleString('en-US')} operaciones)`,
+      '', '', '', '', '', '', '',
+      sQty,
+      '',
+      Number(sC.toFixed(2)),
+      '',
+      Number(sV.toFixed(2)),
+      Number(sM.toFixed(2)),
+      `${totPct}%`,
+    ]);
+
+    const kpisTxt = `RESUMEN EJECUTIVO   |   Operaciones: ${_rmItemsFiltrados.length.toLocaleString('en-US')}   |   Unidades: ${sQty.toLocaleString('en-US')}   |   Costo Total: ${fmtUSD(sC)}   |   Venta Total: ${fmtUSD(sV)}   |   Margen Total: ${fmtUSD(sM)} (${totPct}%)`;
+
+    if (typeof window.enviarPayloadExcelModulo === 'function') {
+      await window.enviarPayloadExcelModulo({
+        titulo: 'Radar de Margenes y Alertas Pricing',
+        subtitulo: filtrosPartes.join('   •   '),
+        nombre_archivo: `Radar_Margen_${corteSlug || 'reporte'}`,
+        hojas: [
+          {
+            nombre: 'Radar_Margen_SKU',
+            kpis_texto: kpisTxt,
+            columnas: [
+              'Fecha', 'Hora', 'Tipo Doc', 'Comprobante', 'Asesor',
+              'Cliente', 'Codigo SKU', 'Descripcion Repuesto', 'Cant.',
+              'Costo Unit. USD', 'Costo Total USD', 'Venta Unit. USD',
+              'Venta Total USD', 'Margen USD', '% Margen',
+            ],
+            filas,
+          },
+        ],
+      });
+    }
+  };
 
   window.cerrarRadarMargen = function () { toggleRadar(false); };
   document.addEventListener('keydown', (e) => {

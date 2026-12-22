@@ -1721,7 +1721,7 @@ def exportar_excel_completo(df_cot, df_ped, df_nc, out_file, periodo_lbl, ultima
 
 def sincronizar_entidad(
     conn_sql, conn_sq, sql_ids_delta, build_sql_fn, tabla_sq, key_col, clave_wm,
-    fecha_inicio, fecha_fin, sql_now, force_full, col_nombre_asesor
+    fecha_inicio, fecha_fin, sql_now, force_full, col_nombre_asesor, skus_out=None
 ):
     wm_prev = None if force_full else obtener_watermark(conn_sq, clave_wm)
     es_full = wm_prev is None
@@ -1734,6 +1734,8 @@ def sincronizar_entidad(
             stmt, conn_sql, params={"fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin}
         )
         df_delta = enriquecer_con_asesores(df_delta, col_cod="Cod_Asesor", col_nombre=col_nombre_asesor)
+        if skus_out is not None and not df_delta.empty and "Codigo_Repuesto" in df_delta.columns:
+            skus_out.update(s for s in df_delta["Codigo_Repuesto"].dropna().astype(str).str.strip().unique() if s)
         upsert_sqlite(conn_sq, tabla_sq, key_col, df_delta, es_full=True)
         guardar_watermark(conn_sq, clave_wm, sql_now, len(df_delta))
         print(f"  [{tabla_sq}] FULL -> {len(df_delta):,} filas en {time.time() - t_ent:.2f}s", flush=True)
@@ -1768,6 +1770,8 @@ def sincronizar_entidad(
 
     df_delta = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     df_delta = enriquecer_con_asesores(df_delta, col_cod="Cod_Asesor", col_nombre=col_nombre_asesor)
+    if skus_out is not None and not df_delta.empty and "Codigo_Repuesto" in df_delta.columns:
+        skus_out.update(s for s in df_delta["Codigo_Repuesto"].dropna().astype(str).str.strip().unique() if s)
     upsert_sqlite(conn_sq, tabla_sq, key_col, df_delta, es_full=False, ids_a_reemplazar=ids)
     guardar_watermark(conn_sq, clave_wm, sql_now, len(df_delta))
     print(
@@ -1813,19 +1817,37 @@ def sincronizar_stock_actual(engine=None):
 
 
 
-def actualizar_costos_kardex_sqlite(conn_sql, conn_sq, tablas, tabla_cot=None, tag_mes=None):
-    """Actualiza Costo_Ref_Unit_USD con el ultimo costo valorizado en USD de WH_Kardex."""
-    skus = set()
+def actualizar_costos_kardex_sqlite(
+    conn_sql, conn_sq, tablas, tabla_cot=None, tag_mes=None, skus_objetivo=None, es_full=True
+):
+    """Actualiza Costo_Ref_Unit_USD con el ultimo costo valorizado en USD de WH_Kardex.
+
+    En modo incremental (es_full=False y skus_objetivo provisto), solo consulta e impacta
+    los SKUs tocados en el delta usando indice funcional sobre TRIM(Codigo_Repuesto),
+    reduciendo el paso de ~195s a <0.2s.
+    """
     for tbl in tablas:
         try:
-            rows = conn_sq.execute(
-                f"SELECT DISTINCT TRIM(Codigo_Repuesto) FROM {tbl} WHERE Codigo_Repuesto IS NOT NULL AND TRIM(Codigo_Repuesto) <> ''"
-            ).fetchall()
-            for r in rows:
-                if r[0]:
-                    skus.add(str(r[0]).strip())
+            conn_sq.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{tbl}_cod_trim ON {tbl} (TRIM(Codigo_Repuesto))"
+            )
         except Exception:
             pass
+
+    if not es_full and skus_objetivo is not None:
+        skus = {str(s).strip() for s in skus_objetivo if s and str(s).strip()}
+    else:
+        skus = set()
+        for tbl in tablas:
+            try:
+                rows = conn_sq.execute(
+                    f"SELECT DISTINCT TRIM(Codigo_Repuesto) FROM {tbl} WHERE Codigo_Repuesto IS NOT NULL AND TRIM(Codigo_Repuesto) <> ''"
+                ).fetchall()
+                for r in rows:
+                    if r[0]:
+                        skus.add(str(r[0]).strip())
+            except Exception:
+                pass
 
     if not skus:
         return 0
@@ -1892,16 +1914,32 @@ def actualizar_costos_kardex_sqlite(conn_sql, conn_sq, tablas, tabla_cot=None, t
 
     if tabla_cot:
         try:
-            conn_sq.execute(
-                f"""
-                UPDATE {tabla_cot}
-                SET Margen_Cotizado_Pct = CASE
-                    WHEN COALESCE(Monto_Cotizado_Neto_USD, 0) > 0 AND COALESCE(Costo_Ref_Unit_USD, 0) > 0
-                    THEN (Monto_Cotizado_Neto_USD - (Costo_Ref_Unit_USD * COALESCE(Cantidad_Cotizada, 0))) / Monto_Cotizado_Neto_USD
-                    ELSE Margen_Cotizado_Pct
-                END
-                """
-            )
+            if not es_full and len(costos_map) <= 500:
+                cods_upd = list(costos_map.keys())
+                ph = ",".join("?" for _ in cods_upd)
+                conn_sq.execute(
+                    f"""
+                    UPDATE {tabla_cot}
+                    SET Margen_Cotizado_Pct = CASE
+                        WHEN COALESCE(Monto_Cotizado_Neto_USD, 0) > 0 AND COALESCE(Costo_Ref_Unit_USD, 0) > 0
+                        THEN (Monto_Cotizado_Neto_USD - (Costo_Ref_Unit_USD * COALESCE(Cantidad_Cotizada, 0))) / Monto_Cotizado_Neto_USD
+                        ELSE Margen_Cotizado_Pct
+                    END
+                    WHERE TRIM(Codigo_Repuesto) IN ({ph})
+                    """,
+                    cods_upd,
+                )
+            else:
+                conn_sq.execute(
+                    f"""
+                    UPDATE {tabla_cot}
+                    SET Margen_Cotizado_Pct = CASE
+                        WHEN COALESCE(Monto_Cotizado_Neto_USD, 0) > 0 AND COALESCE(Costo_Ref_Unit_USD, 0) > 0
+                        THEN (Monto_Cotizado_Neto_USD - (Costo_Ref_Unit_USD * COALESCE(Cantidad_Cotizada, 0))) / Monto_Cotizado_Neto_USD
+                        ELSE Margen_Cotizado_Pct
+                    END
+                    """
+                )
         except Exception:
             pass
 
@@ -1930,6 +1968,7 @@ def main():
 
     print(f"[{datetime.now():%H:%M:%S}] Iniciando sync del periodo {periodo_lbl}...", flush=True)
     engine = crear_engine()
+    skus_delta = set()
     with engine.connect() as conn_sql:
         sql_now = pd.read_sql(text("SELECT CONVERT(VARCHAR(19), GETDATE(), 120) AS Ahora"), conn_sql).iloc[0]["Ahora"]
 
@@ -1937,36 +1976,64 @@ def main():
             conn_sql, conn_sq, SQL_IDS_COT_DELTA, build_sql_cotizaciones,
             tabla_cot, "Nro_Cotizacion", f"cot_{tag_mes}",
             fecha_inicio, fecha_fin, sql_now, args.full, "Asesor_Cotizo",
+            skus_out=skus_delta,
         )
         n_ped, full_ped = sincronizar_entidad(
             conn_sql, conn_sq, SQL_IDS_PED_DELTA, build_sql_pedidos,
             tabla_ped, "Nro_Pedido", f"ped_{tag_mes}",
             fecha_inicio, fecha_fin, sql_now, args.full, "Asesor",
+            skus_out=skus_delta,
         )
         n_nc, full_nc = sincronizar_entidad(
             conn_sql, conn_sq, SQL_IDS_NC_DELTA, build_sql_notas_credito,
             tabla_nc, "Nro_NC", f"nc_{tag_mes}",
             fecha_inicio, fecha_fin, sql_now, args.full, "Asesor_NC",
+            skus_out=skus_delta,
         )
 
+        es_full_kardex = bool(args.full or full_cot or full_ped or full_nc)
         try:
-            actualizar_costos_kardex_sqlite(conn_sql, conn_sq, [tabla_cot, tabla_ped, tabla_nc], tabla_cot=tabla_cot, tag_mes=tag_mes)
+            actualizar_costos_kardex_sqlite(
+                conn_sql,
+                conn_sq,
+                [tabla_cot, tabla_ped, tabla_nc],
+                tabla_cot=tabla_cot,
+                tag_mes=tag_mes,
+                skus_objetivo=None if es_full_kardex else skus_delta,
+                es_full=es_full_kardex,
+            )
         except Exception as exc_k:
             print(f"[SYNC] Aviso actualizando costos Kardex: {exc_k}", flush=True)
 
-    df_cot_total = pd.read_sql(f"SELECT * FROM {tabla_cot}", conn_sq)
-    df_ped_total = pd.read_sql(f"SELECT * FROM {tabla_ped}", conn_sq)
-    df_nc_total = pd.read_sql(f"SELECT * FROM {tabla_nc}", conn_sq)
-    conn_sq.close()
+    skip_excel = os.environ.get("EMBUDO_SKIP_EXCEL") == "1"
+    debe_exportar_excel = (not skip_excel) and (
+        n_cot > 0 or n_ped > 0 or n_nc > 0 or not os.path.exists(out_file) or full_cot or full_ped or full_nc
+    )
 
-    if os.environ.get("EMBUDO_SKIP_EXCEL") != "1" and (n_cot > 0 or n_ped > 0 or n_nc > 0 or not os.path.exists(out_file) or full_cot or full_ped or full_nc):
+    if debe_exportar_excel:
+        df_cot_total = pd.read_sql(f"SELECT * FROM {tabla_cot}", conn_sq)
+        df_ped_total = pd.read_sql(f"SELECT * FROM {tabla_ped}", conn_sq)
+        df_nc_total = pd.read_sql(f"SELECT * FROM {tabla_nc}", conn_sq)
+        cnt_cot, cnt_ped, cnt_nc = len(df_cot_total), len(df_ped_total), len(df_nc_total)
+        conn_sq.close()
         exportar_excel_completo(df_cot_total, df_ped_total, df_nc_total, out_file, periodo_lbl, sql_now)
     else:
-        print("  Sin cambios nuevos en Cotizaciones, Pedidos ni NC. Excel ya estaba al dia.", flush=True)
+        def _fast_cnt(tbl_name: str) -> int:
+            try:
+                r = conn_sq.execute(f"SELECT COUNT(*) FROM {tbl_name}").fetchone()
+                return int(r[0] or 0) if r else 0
+            except Exception:
+                return 0
+        cnt_cot = _fast_cnt(tabla_cot)
+        cnt_ped = _fast_cnt(tabla_ped)
+        cnt_nc = _fast_cnt(tabla_nc)
+        conn_sq.close()
+        if not skip_excel:
+            print("  Sin cambios nuevos en Cotizaciones, Pedidos ni NC. Excel ya estaba al dia.", flush=True)
 
     try:
         try:
-            (sincronizar_stock_actual() if os.environ.get("EMBUDO_SKIP_STOCK") != "1" else None)
+            (sincronizar_stock_actual(engine=engine) if os.environ.get("EMBUDO_SKIP_STOCK") != "1" else None)
         except Exception as exc_st:
             print(f'[SYNC] Aviso stock_actual: {exc_st}')
         from velocimetro_oficial import sincronizar_mes as sincronizar_velocimetro_oficial
@@ -1978,7 +2045,7 @@ def main():
 
     print(
         f"Proceso completado en {time.time() - t0:.2f}s | "
-        f"Cotizaciones: {len(df_cot_total):,} | Pedidos: {len(df_ped_total):,} | NC: {len(df_nc_total):,}",
+        f"Cotizaciones: {cnt_cot:,} | Pedidos: {cnt_ped:,} | NC: {cnt_nc:,}",
         flush=True,
     )
 

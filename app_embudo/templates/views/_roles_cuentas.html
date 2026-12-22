@@ -1,0 +1,242 @@
+<!-- VISTA SEPARADA: ROLES, CUENTAS Y PERMISOS DE MODULOS -->
+<div id="vista-roles_cuentas" class="hidden space-y-5">
+  <!-- Cabecera y KPIs -->
+  <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 class="text-base font-extrabold text-slate-900 tracking-tight">Roles, Cuentas y Permisos de Módulos</h2>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200">RBAC Dinámico</span>
+        </div>
+        <p class="text-xs text-slate-500 mt-0.5">Administra cuentas de usuario, crea o edita roles, activa/desactiva módulos globalmente y personaliza qué puede ver cada cuenta.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="window.cargarRolesCuentas && window.cargarRolesCuentas()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition">Actualizar</button>
+        <button type="button" onclick="window.rcAbrirModalRol && window.rcAbrirModalRol(null)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white transition">+ Nuevo Rol</button>
+        <button type="button" onclick="window.rcAbrirModalUsuario && window.rcAbrirModalUsuario(null)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-teal hover:opacity-90 text-white shadow-sm transition">+ Nueva Cuenta</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
+      <div class="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Cuentas Activas</p>
+        <p id="rc-kpi-usuarios" class="text-xl font-extrabold text-slate-900 mt-0.5">0 <span class="text-xs font-medium text-slate-400">/ 0</span></p>
+      </div>
+      <div class="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Roles Activos</p>
+        <p id="rc-kpi-roles" class="text-xl font-extrabold text-slate-900 mt-0.5">0 <span class="text-xs font-medium text-slate-400">/ 0</span></p>
+      </div>
+      <div class="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Módulos Activos</p>
+        <p id="rc-kpi-modulos" class="text-xl font-extrabold text-emerald-700 mt-0.5">0 <span class="text-xs font-medium text-slate-400">/ 0</span></p>
+      </div>
+      <div class="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Excepciones por Cuenta</p>
+        <p id="rc-kpi-overrides" class="text-xl font-extrabold text-sky-700 mt-0.5">0</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tabs -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="inline-flex bg-white border border-slate-200 rounded-lg p-1 shadow-sm">
+      <button id="rc-tab-cuentas" type="button" onclick="window.rcCambiarTab('cuentas')" class="px-3.5 py-1.5 rounded-md text-xs font-bold transition bg-brand-dark text-white shadow-sm">Cuentas de Usuario</button>
+      <button id="rc-tab-roles" type="button" onclick="window.rcCambiarTab('roles')" class="px-3.5 py-1.5 rounded-md text-xs font-bold transition text-slate-600 hover:text-slate-900">Roles y Permisos</button>
+      <button id="rc-tab-modulos" type="button" onclick="window.rcCambiarTab('modulos')" class="px-3.5 py-1.5 rounded-md text-xs font-bold transition text-slate-600 hover:text-slate-900">Todos los Módulos</button>
+    </div>
+    <p class="text-[11px] text-slate-500">Los cambios se guardan en <code>config_negocio.db</code> y se aplican al recargar la sesión del usuario.</p>
+  </div>
+
+  <!-- TAB 1: CUENTAS DE USUARIO -->
+  <section id="rc-panel-cuentas" class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="text-sm font-bold text-slate-900">Cuentas del Sistema</h3>
+        <p class="text-xs text-slate-500">Edita el rol, zona o contraseña, activa/desactiva la cuenta o asigna permisos individuales de módulos (agregar extra o quitar).</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="rc-filtro-rol" onchange="window.rcRenderCuentas()" class="border border-slate-300 rounded-md px-2.5 py-1.5 text-xs bg-white">
+          <option value="">Todos los roles</option>
+        </select>
+        <input id="rc-buscar-cuenta" oninput="window.rcRenderCuentas()" type="text" placeholder="Buscar usuario o nombre..." class="border border-slate-300 rounded-md px-3 py-1.5 text-xs bg-white w-52" autocomplete="off" />
+      </div>
+    </div>
+
+    <div class="overflow-x-auto border border-slate-200 rounded-lg">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-brand-dark text-white">
+          <tr>
+            <th class="px-3 py-2">Usuario</th>
+            <th class="px-3 py-2">Nombre Completo</th>
+            <th class="px-3 py-2">Rol</th>
+            <th class="px-3 py-2 text-center">Zona</th>
+            <th class="px-3 py-2 text-center">Cód. Asesor</th>
+            <th class="px-3 py-2 text-center">Módulos</th>
+            <th class="px-3 py-2 text-center">Estado</th>
+            <th class="px-3 py-2 text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="rc-tbody-cuentas" class="divide-y divide-slate-200">
+          <tr><td colspan="8" class="p-6 text-center text-slate-400">Cargando cuentas...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 2: ROLES Y PERMISOS -->
+  <section id="rc-panel-roles" class="hidden space-y-4">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Lista de Roles -->
+      <div class="lg:col-span-4 bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-slate-900">Roles</h3>
+          <button type="button" onclick="window.rcAbrirModalRol(null)" class="text-[11px] font-bold text-brand-teal hover:underline">+ Crear rol</button>
+        </div>
+        <div id="rc-lista-roles" class="space-y-2 max-h-[560px] overflow-y-auto thin-scroll pr-1"></div>
+      </div>
+
+      <!-- Detalle y Matriz de Modulos del Rol seleccionado -->
+      <div class="lg:col-span-8 bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+        <div id="rc-rol-detalle-header" class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">Selecciona un rol</h3>
+            <p class="text-xs text-slate-500">Elige un rol de la lista para agregar o quitar sus módulos y permisos.</p>
+          </div>
+        </div>
+        <div id="rc-rol-capacidades" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+        <div id="rc-rol-modulos-toolbar" class="hidden flex flex-wrap items-center justify-between gap-2 pt-1">
+          <p class="text-xs font-bold text-slate-700">Módulos habilitados para este rol</p>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="window.rcRolMarcarTodos(true)" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100">Activar todos</button>
+            <button type="button" onclick="window.rcRolMarcarTodos(false)" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100">Quitar todos</button>
+            <button type="button" onclick="window.rcGuardarModulosRol()" class="px-3 py-1 rounded text-[11px] font-bold bg-brand-teal text-white hover:opacity-90 shadow-sm">Guardar cambios</button>
+          </div>
+        </div>
+        <div id="rc-rol-modulos-grid" class="space-y-4"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: TODOS LOS MODULOS (INTERRUPTOR GLOBAL) -->
+  <section id="rc-panel-modulos" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+      <div>
+        <h3 class="text-sm font-bold text-slate-900">Catálogo Completo de Módulos del Portal</h3>
+        <p class="text-xs text-slate-500">Activa o desactiva módulos a nivel global. Si un módulo está desactivado aquí, ningún rol ni cuenta podrá verlo.</p>
+      </div>
+      <input id="rc-buscar-modulo" oninput="window.rcRenderModulosGlobales()" type="text" placeholder="Buscar módulo..." class="border border-slate-300 rounded-md px-3 py-1.5 text-xs bg-white w-56" autocomplete="off" />
+    </div>
+    <div id="rc-modulos-globales-grid" class="space-y-4"></div>
+  </section>
+</div>
+
+<!-- MODAL: CREAR / EDITAR CUENTA -->
+<div id="rc-modal-usuario" class="hidden fixed inset-0 z-[120] bg-slate-950/60 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+    <div class="px-5 py-3.5 bg-brand-dark text-white flex items-center justify-between">
+      <h3 id="rc-mu-titulo" class="text-sm font-bold">Nueva Cuenta de Usuario</h3>
+      <button type="button" onclick="window.rcCerrarModal('rc-modal-usuario')" class="text-slate-300 hover:text-white text-lg leading-none">&times;</button>
+    </div>
+    <form id="rc-form-usuario" onsubmit="window.rcGuardarUsuario(event)" class="p-5 space-y-3 text-xs">
+      <input type="hidden" id="rc-mu-id" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Usuario (login)</label>
+          <input id="rc-mu-username" required type="text" placeholder="ej. asesor.576" class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 font-mono" autocomplete="off" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Nombre completo</label>
+          <input id="rc-mu-nombre" required type="text" placeholder="Nombre y apellido" class="w-full border border-slate-300 rounded-md px-2.5 py-1.5" autocomplete="off" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Rol</label>
+          <select id="rc-mu-rol" required class="w-full border border-slate-300 rounded-md px-2 py-1.5 bg-white"></select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Alcance Zona</label>
+          <select id="rc-mu-ubi" class="w-full border border-slate-300 rounded-md px-2 py-1.5 bg-white">
+            <option value="TODAS">TODAS</option>
+            <option value="CENTRO">CENTRO</option>
+            <option value="NORTE">NORTE</option>
+            <option value="SUR">SUR</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Código de Asesor (opc.)</label>
+          <input id="rc-mu-cod" type="text" placeholder="ej. 575" class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 font-mono" autocomplete="off" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Contraseña <span id="rc-mu-pass-hint" class="font-normal text-slate-400">(mín. 8 car.)</span></label>
+          <input id="rc-mu-pass" type="password" placeholder="••••••••" class="w-full border border-slate-300 rounded-md px-2.5 py-1.5" autocomplete="new-password" />
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+        <button type="button" onclick="window.rcCerrarModal('rc-modal-usuario')" class="px-3.5 py-1.5 rounded-md border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50">Cancelar</button>
+        <button type="submit" class="px-4 py-1.5 rounded-md bg-brand-teal text-white font-bold hover:opacity-90">Guardar Cuenta</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: CREAR / EDITAR ROL -->
+<div id="rc-modal-rol" class="hidden fixed inset-0 z-[120] bg-slate-950/60 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+    <div class="px-5 py-3.5 bg-brand-dark text-white flex items-center justify-between">
+      <h3 id="rc-mr-titulo" class="text-sm font-bold">Nuevo Rol</h3>
+      <button type="button" onclick="window.rcCerrarModal('rc-modal-rol')" class="text-slate-300 hover:text-white text-lg leading-none">&times;</button>
+    </div>
+    <form id="rc-form-rol" onsubmit="window.rcGuardarRol(event)" class="p-5 space-y-3 text-xs">
+      <input type="hidden" id="rc-mr-edit-cod" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Código de Rol</label>
+          <input id="rc-mr-codigo" required type="text" placeholder="ej. ANALISTA_PRICING" class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 font-mono uppercase" autocomplete="off" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Nombre visible</label>
+          <input id="rc-mr-nombre" required type="text" placeholder="Analista de Pricing" class="w-full border border-slate-300 rounded-md px-2.5 py-1.5" autocomplete="off" />
+        </div>
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">Descripción</label>
+        <input id="rc-mr-desc" type="text" placeholder="Describe qué puede hacer este rol" class="w-full border border-slate-300 rounded-md px-2.5 py-1.5" autocomplete="off" />
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer"><input id="rc-mr-margen" type="checkbox" class="rounded" /> <span class="font-semibold text-slate-700">Ver márgenes</span></label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer"><input id="rc-mr-costos" type="checkbox" class="rounded" /> <span class="font-semibold text-slate-700">Ver costos</span></label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer"><input id="rc-mr-exportar" type="checkbox" class="rounded" /> <span class="font-semibold text-slate-700">Exportar Excel/PDF</span></label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer"><input id="rc-mr-admin" type="checkbox" class="rounded" /> <span class="font-semibold text-slate-700">Editar Admin / RBAC</span></label>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+        <button type="button" onclick="window.rcCerrarModal('rc-modal-rol')" class="px-3.5 py-1.5 rounded-md border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50">Cancelar</button>
+        <button type="submit" class="px-4 py-1.5 rounded-md bg-brand-teal text-white font-bold hover:opacity-90">Guardar Rol</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: PERMISOS DE MODULOS POR CUENTA (OVERRIDES) -->
+<div id="rc-modal-permisos-usuario" class="hidden fixed inset-0 z-[120] bg-slate-950/60 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
+    <div class="px-5 py-3.5 bg-brand-dark text-white flex items-center justify-between shrink-0">
+      <div>
+        <h3 id="rc-mpu-titulo" class="text-sm font-bold">Módulos de la Cuenta</h3>
+        <p id="rc-mpu-sub" class="text-[11px] text-slate-300">Agrega módulos extra o quita módulos que hereda de su rol.</p>
+      </div>
+      <button type="button" onclick="window.rcCerrarModal('rc-modal-permisos-usuario')" class="text-slate-300 hover:text-white text-lg leading-none">&times;</button>
+    </div>
+    <div class="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span> Hereda del rol</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Permitido extra (+)</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Quitado (-)</span>
+      </div>
+      <button type="button" onclick="window.rcLimpiarOverridesUsuario()" class="text-sky-700 font-semibold hover:underline">Restablecer todo al rol</button>
+    </div>
+    <div id="rc-mpu-body" class="p-5 overflow-y-auto thin-scroll space-y-4 flex-1 text-xs"></div>
+    <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+      <button type="button" onclick="window.rcCerrarModal('rc-modal-permisos-usuario')" class="px-3.5 py-1.5 rounded-md border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-white">Cancelar</button>
+      <button type="button" onclick="window.rcGuardarPermisosUsuario()" class="px-4 py-1.5 rounded-md bg-brand-teal text-white text-xs font-bold hover:opacity-90">Guardar Permisos</button>
+    </div>
+  </div>
+</div>

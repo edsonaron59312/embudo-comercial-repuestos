@@ -155,9 +155,17 @@ function cambiarVelUbi(ubi) {
     const btn = document.getElementById('btn-vel-' + u);
     if (!btn) return;
     btn.className = (ubi === u)
-      ? 'px-3.5 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white shadow-sm'
-      : 'px-3.5 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200';
+      ? 'px-2.5 py-1 text-[11px] font-semibold rounded-md bg-brand-dark text-white shadow-sm'
+      : 'px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200';
   });
+  const selTopUbi = document.getElementById('f-ubi');
+  if (selTopUbi && selTopUbi.value && ubi !== selTopUbi.value.toUpperCase()) {
+    selTopUbi.value = '';
+    if (typeof cargarDashboard === 'function') {
+      cargarDashboard();
+      return;
+    }
+  }
   renderVelocimetros();
 }
 
@@ -272,7 +280,7 @@ function renderVelocimetros() {
     } else {
       if (r.Estado_Asesor !== 'ACTIVO' && cod !== '999' && !movOfiInact) return false;
     }
-    if (velUbiActiva !== 'TODAS' && r.Ubi !== velUbiActiva) return false;
+    if (velUbiActiva !== 'TODAS' && String(r.Ubi || '').trim().toUpperCase() !== velUbiActiva) return false;
     return true;
   });
   listaBase = _aplicarCuotaNuevoVel(listaBase, all);
@@ -404,22 +412,52 @@ function renderVelocimetros() {
 
   if (!lista.length) {
     cont.innerHTML = toolbarHtml + '<div class="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500 mt-4">No hay asesores que coincidan con el filtro seleccionado.</div>';
+    try {
+      _renderDiagnosticoInteligenteVel({ enriquecida, totCot, totFac, totMeta, totEsp, avZonaPct, difEspZona, corteMetas });
+    } catch (e) { console.warn('Diagnostico Vel:', e); }
     return;
   }
 
   const grupos = {};
   lista.forEach(r => {
     const ubiNorm = String(r.Ubi || 'OTRA').toUpperCase();
+    const codNorm = String(r.Cod_Asesor_Norm || '').trim();
+    const nomNorm = String(r.Asesor || '').trim().toUpperCase();
     const fac = Number(r.Neto_Post_NC_USD || 0);
-    const esNorteSinVenta = (ubiNorm === 'NORTE') && (fac <= 0);
-    const zonaFinal = esNorteSinVenta ? 'SIN FACTURACION / CUOTA PENDIENTE' : (r.Zona || 'SIN ZONA');
-    const key = `${r.Ubi || 'OTRA'} | ${zonaFinal}`;
+    const esOficina = (codNorm === '001' || nomNorm.startsWith('OFICINA'));
+    const esAsesorNuevo = (codNorm === '999' || nomNorm.includes('ASESOR NUEVO'));
+    const esNorteSinVenta = (ubiNorm === 'NORTE') && (fac <= 0) && !esAsesorNuevo;
+
+    let zonaFinal = r.Zona || 'SIN ZONA';
+    let alFinal = false;
+
+    if (ubiNorm === 'CENTRO') {
+      if (esOficina) {
+        zonaFinal = 'OFICINA LIMA';
+        alFinal = true;
+      } else {
+        zonaFinal = 'ATE / AYACUCHO';
+      }
+    } else if (ubiNorm === 'NORTE') {
+      if (esAsesorNuevo) {
+        zonaFinal = 'ASESOR NUEVO (NORTE)';
+        alFinal = true;
+      } else if (esNorteSinVenta) {
+        zonaFinal = 'SIN FACTURACION / CUOTA PENDIENTE';
+        alFinal = true;
+      } else {
+        zonaFinal = 'NORTE (TRUJILLO · CHICLAYO · PIURA)';
+      }
+    }
+
+    const key = `${ubiNorm} | ${zonaFinal}`;
     if (!grupos[key]) {
       grupos[key] = {
         ubi: r.Ubi || 'OTRA',
         zona: zonaFinal,
         items: [],
-        _alFinal: esNorteSinVenta,
+        _alFinal: alFinal,
+        _esNortePrincipal: (ubiNorm === 'NORTE' && !alFinal),
       };
     }
     grupos[key].items.push(r);
@@ -595,6 +633,17 @@ function renderVelocimetros() {
           </div>
         `;
 
+      const codAse = String(r.Cod_Asesor_Norm || '').trim();
+      const zonaAse = String(r.Zona || '').trim();
+      const ubiAse = String(r.Ubi || '').trim().toUpperCase();
+      const esFreddyAyacucho = (codAse === '941' || zonaAse.toUpperCase() === 'AYACUCHO');
+      const mostrarSedeAbajo = esFreddyAyacucho || (ubiAse === 'NORTE' && !g._alFinal && zonaAse);
+      const sedeTagHtml = mostrarSedeAbajo
+        ? `<div class="px-3 py-1 ${esFreddyAyacucho ? 'bg-emerald-50/90 border-t border-emerald-200/80 text-emerald-800' : 'bg-sky-50/80 border-t border-sky-200/70 text-sky-800'} text-center">
+             <span class="text-[10px] font-extrabold uppercase tracking-wider">${escHtml(zonaAse)}</span>
+           </div>`
+        : '';
+
       return `
         <div data-cod="${escHtml(r.Cod_Asesor_Norm || '')}" data-val="${escHtml(r.Asesor)}" onclick="_velAbrirAsesor(this.dataset.cod, this.dataset.val)"
           style="border-top: 3px solid ${accentColor};"
@@ -626,9 +675,14 @@ function renderVelocimetros() {
           <div class="grid grid-cols-3 divide-x divide-slate-200/80 bg-slate-50/90 border-t border-slate-100">
             ${footerCols}
           </div>
+          ${sedeTagHtml}
         </div>
       `;
     }).join('');
+
+    const gridCls = g._esNortePrincipal
+      ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-2 gap-4 max-w-4xl'
+      : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4';
 
     return `
       <div class="space-y-3">
@@ -636,10 +690,179 @@ function renderVelocimetros() {
           <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold uppercase tracking-wide">${escHtml(g.zona)} (${g.items.length})</span>
           <span class="px-2.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-brand-teal text-[11px] font-bold uppercase">ZONA ${escHtml(g.ubi)}</span>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">${cards}</div>
+        <div class="${gridCls}">${cards}</div>
       </div>
     `;
   }).join('');
 
   cont.innerHTML = `<div class="space-y-5">${toolbarHtml}${bloquesHtml}</div>`;
+  try {
+    _renderDiagnosticoInteligenteVel({ enriquecida, totCot, totFac, totMeta, totEsp, avZonaPct, difEspZona, corteMetas });
+  } catch (e) {
+    console.warn('Diagnostico Vel:', e);
+  }
 }
+
+function _velPuedeVerMargen() {
+  try {
+    const u = JSON.parse(localStorage.getItem('tc_auth_user') || 'null');
+    if (u && u.permisos && typeof u.permisos.ver_margen === 'boolean') return u.permisos.ver_margen;
+    const r = String((u && u.rol) || '').toUpperCase();
+    return r !== 'ALMACEN';
+  } catch (_) {
+    return true;
+  }
+}
+
+function _renderDiagnosticoInteligenteVel(ctx) {
+  const box = document.getElementById('vel-ia-box');
+  const tagEl = document.getElementById('vel-ia-tag');
+  const listEl = document.getElementById('vel-ia-list');
+  const chipsEl = document.getElementById('vel-ia-chips');
+  if (!box || !listEl) return;
+
+  const {
+    enriquecida,
+    totCot,
+    totFac,
+    totMeta,
+    totEsp,
+    avZonaPct,
+    difEspZona,
+    corteMetas,
+  } = ctx;
+
+  const esOfiRow = (r) => {
+    const c = String(r.Cod_Asesor_Norm || '').trim();
+    const n = String(r.Asesor || '').trim().toUpperCase();
+    return c === '001' || c === '030' || n.startsWith('OFICINA');
+  };
+
+  const asesConCuota = (enriquecida || []).filter(r => !esOfiRow(r) && Number(r.Meta_Mes_USD || 0) > 0);
+  const asesTodos = (enriquecida || []).filter(r => !esOfiRow(r));
+  const zonaLbl = velUbiActiva === 'TODAS' ? 'Consolidado Nacional (3 Zonas)' : `Zona ${velUbiActiva}`;
+  const corteAct = (typeof corteHastaFiltro !== 'undefined' && corteHastaFiltro) ? String(corteHastaFiltro) : '';
+  const txtCorteTag = corteAct
+    ? `${zonaLbl} · Corte cierre ${corteAct} (Meta 100%)`
+    : `${zonaLbl} · Corte ${corteMetas || 'actual'}`;
+  if (tagEl) tagEl.textContent = txtCorteTag;
+
+  if (!asesTodos.length) {
+    listEl.innerHTML = '<p>No hay asesores con actividad o cuota asignada para los filtros actuales.</p>';
+    if (chipsEl) chipsEl.innerHTML = '';
+    return;
+  }
+
+  // 1. Pincelada de Cuota, Ritmo al Corte y Proyeccion de Cierre
+  const factorCorteGlobal = (totMeta > 0 && totEsp > 0) ? (totEsp / totMeta) : 0;
+  const proyZona = (factorCorteGlobal > 0.05 && factorCorteGlobal < 0.995 && totFac > 0)
+    ? (totFac / factorCorteGlobal)
+    : null;
+  const proyZonaPct = (proyZona !== null && totMeta > 0) ? ((proyZona / totMeta) * 100) : null;
+  const faltaMetaMes = Math.max(0, totMeta - totFac);
+
+  const p1 = totMeta > 0
+    ? `En <strong class="text-slate-900">${escHtml(zonaLbl)}</strong> llevas <strong class="text-emerald-700">${fmtUSD0(totFac)}</strong> facturados netos (<strong class="text-slate-900">${avZonaPct.toFixed(1)}%</strong> de la meta de <strong class="text-slate-900">${fmtUSD0(totMeta)}</strong>), ubicandote <strong class="${difEspZona >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${difEspZona >= 0 ? '+' : '-'}${fmtUSD0(Math.abs(difEspZona))} ${difEspZona >= 0 ? 'por encima' : 'por debajo'}</strong> del esperado al corte (${fmtUSD0(totEsp)}).${proyZona !== null ? ` A este ritmo proyectas cerrar en <strong class="${proyZonaPct >= 100 ? 'text-emerald-700' : 'text-amber-700'}">${fmtUSD0(proyZona)} (${proyZonaPct.toFixed(1)}%)</strong>.` : (faltaMetaMes > 0 ? ` Restan <strong class="text-amber-700">${fmtUSD0(faltaMetaMes)}</strong> para el 100%.` : ' <strong class="text-emerald-700">Meta superada al 100%.</strong>')}`
+    : `En <strong class="text-slate-900">${escHtml(zonaLbl)}</strong> la facturacion neta acumulada es de <strong class="text-emerald-700">${fmtUSD0(totFac)}</strong> sobre una bolsa cotizada de <strong class="text-slate-900">${fmtUSD0(totCot)}</strong>.`;
+
+  // 2. Pincelada de Traccion del Equipo, Lideres y Foco de Recuperacion
+  const enRitmoCnt = asesConCuota.filter(r => r._estadoKey === 'ritmo' || r._estadoKey === 'sobre').length;
+  const sobreMetaCnt = asesConCuota.filter(r => r._estadoKey === 'sobre').length;
+  const enRiesgoList = asesConCuota.filter(r => r._estadoKey === 'riesgo').sort((a, b) => a._difEsp - b._difEsp);
+
+  const liderPct = asesConCuota.slice().sort((a, b) => b._avPct - a._avPct || b.Neto_Post_NC_USD - a.Neto_Post_NC_USD)[0] || null;
+  const liderUsd = asesTodos.slice().sort((a, b) => b.Neto_Post_NC_USD - a.Neto_Post_NC_USD)[0] || null;
+  const focoRiesgo = enRiesgoList[0] || null;
+
+  let p2 = `Traccion del equipo: <strong class="text-emerald-700">${fmtInt(enRitmoCnt)} de ${fmtInt(asesConCuota.length)}</strong> asesores con cuota van en ritmo${sobreMetaCnt > 0 ? ` (<strong class="text-emerald-700">${fmtInt(sobreMetaCnt)} ya superaron el 100%</strong>)` : ''} y <strong class="${enRiesgoList.length > 0 ? 'text-rose-700' : 'text-emerald-700'}">${fmtInt(enRiesgoList.length)} estan bajo el corte</strong>.`;
+  if (liderPct) {
+    p2 += ` Lidera en cumplimiento <strong class="text-slate-900">${escHtml(liderPct.Asesor)}</strong> (<strong class="text-emerald-700">${liderPct._avPct.toFixed(1)}%</strong> · ${fmtUSD0(liderPct.Neto_Post_NC_USD)})`;
+    if (liderUsd && liderUsd.Cod_Asesor_Norm !== liderPct.Cod_Asesor_Norm) {
+      p2 += ` y en volumen <strong class="text-slate-900">${escHtml(liderUsd.Asesor)}</strong> (<strong class="text-emerald-700">${fmtUSD0(liderUsd.Neto_Post_NC_USD)}</strong>)`;
+    }
+    p2 += '.';
+  }
+  if (focoRiesgo) {
+    const bolsaFoco = Math.max(0, Number(focoRiesgo.Monto_Cotizado_USD || 0) - Number(focoRiesgo.Neto_Post_NC_USD || 0));
+    p2 += ` Principal foco de empuje: <strong class="text-amber-800">${escHtml(focoRiesgo.Asesor)}</strong> (<strong class="text-rose-700">-${fmtUSD0(Math.abs(focoRiesgo._difEsp))}</strong> vs esperado${bolsaFoco > 0 ? `, con ${fmtUSD0(bolsaFoco)} cotizados abiertos por convertir` : ''}).`;
+  }
+
+  // 3. Pincelada de Calidad Comercial: Margen, Notas de Credito y Pedidos Pendientes
+  const verMg = _velPuedeVerMargen();
+  const totNcUsd = asesTodos.reduce((s, r) => s + Math.abs(Number(r._ncOficial || 0)), 0);
+  const totNcDocs = asesTodos.reduce((s, r) => s + Number(r.NC_Docs || 0), 0);
+  const totPendDocs = asesTodos.reduce((s, r) => s + Number(r.Ped_Pendientes || 0), 0);
+  const topNcAse = asesTodos.filter(r => Math.abs(Number(r._ncOficial || 0)) >= 1).sort((a, b) => Math.abs(b._ncOficial) - Math.abs(a._ncOficial))[0] || null;
+  const topPendAse = asesTodos.filter(r => Number(r.Ped_Pendientes || 0) > 0).sort((a, b) => Number(b.Ped_Pendientes || 0) - Number(a.Ped_Pendientes || 0))[0] || null;
+
+  const partesP3 = [];
+  if (verMg) {
+    const conMg = asesTodos.filter(r => r._mg && r._mg.mgVal !== null && r.Neto_Post_NC_USD > 0);
+    const okMg = conMg.filter(r => r._mg.estadoMg === 'ok').length;
+    const lowMgList = conMg.filter(r => r._mg.estadoMg === 'low').sort((a, b) => {
+      const da = Number(a._mg.mgVal || 0) - Number(a._mg.metaVal || 40);
+      const db = Number(b._mg.mgVal || 0) - Number(b._mg.metaVal || 40);
+      return da - db;
+    });
+    if (conMg.length) {
+      const mObjLow = lowMgList.length ? Number(lowMgList[0]._mg.metaVal || 40) : 40;
+      const mValLow = lowMgList.length ? Number(lowMgList[0]._mg.mgVal || 0) : 0;
+      partesP3.push(`Rentabilidad: <strong class="text-emerald-700">${okMg} de ${conMg.length}</strong> asesores cumplen su meta individual de margen${lowMgList.length ? ` (revisar <strong class="text-amber-800">${escHtml(lowMgList[0].Asesor)}</strong> en ${mValLow.toFixed(1)}% vs meta ${mObjLow.toFixed(1)}%)` : ''}.`);
+    }
+  }
+  if (totNcUsd >= 1) {
+    partesP3.push(`Notas de Credito restaron <strong class="text-rose-700">-${fmtUSD0(totNcUsd)}</strong>${totNcDocs > 0 ? ` (${fmtInt(totNcDocs)} NC)` : ''}${topNcAse ? `, concentradas en <strong class="text-slate-900">${escHtml(topNcAse.Asesor)}</strong> (-${fmtUSD0(Math.abs(topNcAse._ncOficial))})` : ''}.`);
+  } else {
+    partesP3.push('Sin impacto relevante de Notas de Credito en esta seleccion.');
+  }
+  if (totPendDocs > 0) {
+    partesP3.push(`Caja inmediata: hay <strong class="text-amber-800">${fmtInt(totPendDocs)} pedidos aprobados pendientes de facturar</strong>${topPendAse ? ` (lidera ${escHtml(topPendAse.Asesor)} con ${fmtInt(topPendAse.Ped_Pendientes)})` : ''}.`);
+  }
+
+  const p3 = partesP3.join(' ');
+
+  listEl.innerHTML = [p1, p2, p3]
+    .filter(Boolean)
+    .map(txt => `<p class="flex items-start gap-1.5"><span class="text-brand-teal font-bold">&bull;</span><span>${txt}</span></p>`)
+    .join('');
+
+  // 4 Pildoras Interactivas de Accion Directa (adaptables a modo claro y modo oscuro)
+  if (chipsEl) {
+    const mkClick = (ase, tab) => (ase && ase.Cod_Asesor_Norm)
+      ? `onclick="window.abrirDrawerAsesor && window.abrirDrawerAsesor('${escHtml(ase.Cod_Asesor_Norm)}','${escHtml(ase.Asesor)}'${tab ? `,'${tab}'` : ''})" class="tc-ia-chip cursor-pointer rounded-lg px-3 py-2 transition"`
+      : 'class="tc-ia-chip rounded-lg px-3 py-2"';
+
+    chipsEl.innerHTML = `
+      <div ${mkClick(liderPct)}>
+        <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-emerald-700">1. Lider % Cumplimiento</p>
+        <p class="text-xs font-bold text-slate-900 truncate mt-0.5">${liderPct ? escHtml(liderPct.Asesor) : 'Sin cuota'}</p>
+        <p class="text-[10.5px] text-slate-600 tabular-nums">${liderPct ? `${liderPct._avPct.toFixed(1)}% (${fmtUSD0(liderPct.Neto_Post_NC_USD)} / ${fmtUSD0(liderPct.Meta_Mes_USD)})` : '-'}</p>
+      </div>
+      <div ${mkClick(liderUsd)}>
+        <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-brand-teal">2. Lider Facturacion USD</p>
+        <p class="text-xs font-bold text-slate-900 truncate mt-0.5">${liderUsd ? escHtml(liderUsd.Asesor) : '-'}</p>
+        <p class="text-[10.5px] text-slate-600 tabular-nums">${liderUsd ? `${fmtUSD0(liderUsd.Neto_Post_NC_USD)}${liderUsd._proyCierre ? ' · Proy. ' + fmtUSDk(liderUsd._proyCierre) : ''}` : '-'}</p>
+      </div>
+      <div ${mkClick(focoRiesgo)}>
+        <p class="text-[9.5px] font-extrabold uppercase tracking-wider ${focoRiesgo ? 'text-amber-700' : 'text-emerald-700'}">3. Foco Recuperacion Corte</p>
+        <p class="text-xs font-bold text-slate-900 truncate mt-0.5">${focoRiesgo ? escHtml(focoRiesgo.Asesor) : '100% equipo en ritmo'}</p>
+        <p class="text-[10.5px] ${focoRiesgo ? 'text-rose-700 font-semibold' : 'text-emerald-700 font-semibold'} tabular-nums">${focoRiesgo ? `-${fmtUSD0(Math.abs(focoRiesgo._difEsp))} vs esperado (${focoRiesgo._avPct.toFixed(1)}%)` : 'Todos sobre la marca esperada'}</p>
+      </div>
+      <div ${mkClick(topNcAse || topPendAse, topNcAse ? 'mov' : '')}>
+        <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-rose-700">4. NC y Pedidos Retenidos</p>
+        <p class="text-xs font-bold text-slate-900 truncate mt-0.5">${totNcUsd >= 1 ? `-${fmtUSD0(totNcUsd)} en NC` : '$0 en NC'} &middot; ${fmtInt(totPendDocs)} pend.</p>
+        <p class="text-[10.5px] text-slate-600 truncate">${topNcAse ? `Mayor NC: ${escHtml(topNcAse.Asesor)}` : (topPendAse ? `Pend.: ${escHtml(topPendAse.Asesor)} (${topPendAse.Ped_Pendientes})` : 'Operacion limpia al dia')}</p>
+      </div>
+    `;
+  }
+}
+
+window.toggleDiagnosticoIA = function toggleDiagnosticoIA(boxId) {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  const colapsado = box.classList.toggle('tc-ia-collapsed');
+  const header = box.querySelector('.tc-ia-header');
+  const label = box.querySelector('.tc-ia-toggle-lbl');
+  if (header) header.setAttribute('aria-expanded', String(!colapsado));
+  if (label) label.textContent = colapsado ? 'Ver diagnostico' : 'Ocultar';
+};

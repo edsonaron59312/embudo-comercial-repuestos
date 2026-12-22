@@ -68,28 +68,53 @@ function _obtenerRangoGlobalTablero() {
 
   const selPer = document.getElementById('f-periodo');
   const selDia = document.getElementById('f-dia');
+  const rawPer = String(selPer?.value || '').trim();
+  const diaSel = String(
+    (typeof fechaFiltro !== 'undefined' && fechaFiltro) ? fechaFiltro : (selDia?.value || '')
+  ).trim();
 
-  let ym = String(selPer?.value || '').trim().replace('_', '-');
-  if (!/^20\d{2}-\d{2}$/.test(ym)) ym = hoyYM;
-
-  const diaSel = String(selDia?.value || '').trim();
   if (diaSel && diaSel.includes('..')) {
     const partes = diaSel.split('..');
-    if (partes[0] && partes[0].startsWith(ym)) {
-      return { desde: partes[0], hasta: partes[1] || partes[0], key: `${ym}|${diaSel}` };
+    if (partes[0] && /^20\d{2}-\d{2}-\d{2}$/.test(partes[0])) {
+      return { desde: partes[0], hasta: partes[1] || partes[0], key: `${rawPer}|${diaSel}` };
     }
   }
+
+  if (/^20\d{2}-\d{2}-\d{2}$/.test(diaSel)) {
+    return { desde: diaSel, hasta: diaSel, key: `${rawPer}|${diaSel}` };
+  }
+
+  if (/^20\d{2}-\d{2}$/.test(diaSel)) {
+    const [aSub, mSub] = diaSel.split('-').map(Number);
+    const ultSub = _fmtFechaLocal(new Date(aSub, mSub, 0));
+    return {
+      desde: `${diaSel}-01`,
+      hasta: diaSel === hoyYM ? hoyStr : ultSub,
+      key: `${rawPer}|${diaSel}`,
+    };
+  }
+
+  const upPer = rawPer.toUpperCase();
+  if (upPer.startsWith('ANIO_')) {
+    const anioSel = upPer.replace('ANIO_', '');
+    if (/^20\d{2}$/.test(anioSel)) {
+      const hastaAnio = anioSel === String(hoy.getFullYear()) ? hoyStr : `${anioSel}-12-31`;
+      return { desde: `${anioSel}-01-01`, hasta: hastaAnio, key: `${rawPer}|${diaSel}` };
+    }
+  }
+  if (upPer === 'HISTORICO') {
+    return { desde: '2025-01-01', hasta: hoyStr, key: `${rawPer}|${diaSel}` };
+  }
+
+  let ym = rawPer.replace('_', '-');
+  if (!/^20\d{2}-\d{2}$/.test(ym)) ym = hoyYM;
 
   const [anioNum, mesNum] = ym.split('-').map(Number);
   const ultimoDiaMes = _fmtFechaLocal(new Date(anioNum, mesNum, 0));
   const desde = `${ym}-01`;
-  let hasta = ym === hoyYM ? hoyStr : ultimoDiaMes;
+  const hasta = ym === hoyYM ? hoyStr : ultimoDiaMes;
 
-  if (/^20\d{2}-\d{2}-\d{2}$/.test(diaSel) && diaSel.startsWith(ym)) {
-    return { desde: diaSel, hasta: diaSel, key: `${ym}|${diaSel}` };
-  }
-
-  return { desde, hasta, key: `${ym}|${diaSel}` };
+  return { desde, hasta, key: `${rawPer}|${diaSel}` };
 }
 
 function _leerFiltrosGlobalesTopbar() {
@@ -590,3 +615,154 @@ function renderTablaComprobantes(items, totalOtrosCanales) {
     `;
   }
 }
+
+window.exportarComprobantesExcel = async function () {
+  if (!compCacheItems || !compCacheItems.length) {
+    if (typeof mostrarToast === 'function') mostrarToast('No hay comprobantes filtrados para exportar.', 'warn');
+    return;
+  }
+
+  const fDesde = (document.getElementById('comp-f-desde')?.value || '').trim();
+  const fHasta = (document.getElementById('comp-f-hasta')?.value || '').trim();
+  const tipo = (document.getElementById('comp-f-tipo')?.value || '').trim();
+  const buscar = (document.getElementById('comp-f-buscar')?.value || '').trim();
+  const soloRep = document.getElementById('comp-f-solo-repuestos')?.checked !== false;
+  const fg = _leerFiltrosGlobalesTopbar();
+
+  const empLbl = COMP_NOMBRES_EMP[compEmpresaActiva] || compEmpresaActiva;
+  const canalLbl = (COMP_NOMBRES_CANAL[compCanalActivo] || compCanalActivo)
+    + (compCanalActivo === 'INTERCOMPANY' && compVinculadaActiva !== 'TODAS' ? ` (${compVinculadaActiva})` : '');
+
+  const filtrosPartes = [
+    `Empresa: ${empLbl}`,
+    `Canal: ${canalLbl}`,
+    `Rango: ${fDesde} al ${fHasta}`,
+    `Tipo: ${tipo || 'Todos'}`,
+    `Solo Repuestos: ${soloRep ? 'SI' : 'NO'}`,
+    `Reglas Negocio: ${_reglasNegocioActivasComp() ? 'ON' : 'OFF'}`,
+  ];
+  if (fg.ubi) filtrosPartes.push(`Ubi: ${fg.ubi}`);
+  if (fg.zona) filtrosPartes.push(`Zona: ${fg.zona}`);
+  if (fg.estado) filtrosPartes.push(`Estado: ${fg.estado}`);
+  if (fg.asesorTxt || fg.asesorVal) filtrosPartes.push(`Asesor: ${fg.asesorTxt || fg.asesorVal}`);
+  if (buscar) filtrosPartes.push(`Busqueda: ${buscar}`);
+
+  let totVenUsd = 0, totNcUsd = 0, totVenPen = 0, totNcPen = 0;
+  const resumenMap = {};
+
+  const filasDet = compCacheItems.map(it => {
+    const mto = Number(it.subtotal || 0);
+    const esNc = it.tipo === 'NC';
+    const esPen = it.moneda === 'PEN';
+    const netoSigno = esNc ? -Math.abs(mto) : Math.abs(mto);
+
+    if (esNc) {
+      if (esPen) totNcPen += Math.abs(mto);
+      else totNcUsd += Math.abs(mto);
+    } else {
+      if (esPen) totVenPen += Math.abs(mto);
+      else totVenUsd += Math.abs(mto);
+    }
+
+    const rKey = `${it.canal || 'OTROS'}|${it.tipo || 'FA'}`;
+    if (!resumenMap[rKey]) {
+      resumenMap[rKey] = { canal: it.canal || 'OTROS', tipo: it.tipo || 'FA', docs: 0, usd: 0, pen: 0 };
+    }
+    resumenMap[rKey].docs += 1;
+    if (esPen) resumenMap[rKey].pen += netoSigno;
+    else resumenMap[rKey].usd += netoSigno;
+
+    const strMonto = esPen
+      ? `S/ ${Math.abs(mto).toFixed(2)}`
+      : `$${Math.abs(mto).toFixed(2)}`;
+    const strNeto = esPen
+      ? `${netoSigno < 0 ? '-' : ''}S/ ${Math.abs(netoSigno).toFixed(2)}`
+      : `${netoSigno < 0 ? '-' : ''}$${Math.abs(netoSigno).toFixed(2)}`;
+
+    return [
+      it.compania_nom || empLbl,
+      it.tipo || 'FA',
+      it.nro_documento || '',
+      it.comprobante || '',
+      it.fecha_emision || '',
+      it.ruc || '',
+      it.cliente || '',
+      it.canal || '',
+      it.vendedor_cod || '',
+      it.vendedor || '',
+      it.zona || '',
+      it.ubi || '',
+      it.pedido || '',
+      it.moneda || 'USD',
+      strMonto,
+      strNeto,
+    ];
+  });
+
+  const totNetoUsd = totVenUsd - totNcUsd;
+  const totNetoPen = totVenPen - totNcPen;
+  if (totVenUsd > 0 || totNcUsd > 0) {
+    filasDet.push([
+      `TOTAL NETO USD (${compCacheItems.length.toLocaleString('en-US')} comprobantes)`,
+      '', '', '', '', '', '', '', '', '', '', '', '', 'USD',
+      `$${totVenUsd.toFixed(2)}`,
+      `${totNetoUsd < 0 ? '-' : ''}$${Math.abs(totNetoUsd).toFixed(2)}`,
+    ]);
+  }
+  if (totVenPen > 0 || totNcPen > 0) {
+    filasDet.push([
+      'TOTAL NETO SOLES (PEN)',
+      '', '', '', '', '', '', '', '', '', '', '', '', 'PEN',
+      `S/ ${totVenPen.toFixed(2)}`,
+      `${totNetoPen < 0 ? '-' : ''}S/ ${Math.abs(totNetoPen).toFixed(2)}`,
+    ]);
+  }
+
+  let kpisTxt = `RESUMEN EJECUTIVO   |   Comprobantes: ${compCacheItems.length.toLocaleString('en-US')}   |   Facturas/BV USD: ${fmtUSD(totVenUsd)}   |   NC USD: ${fmtUSD(totNcUsd)}   |   Facturado Neto USD: ${fmtUSD(totNetoUsd)}`;
+  if (totVenPen > 0 || totNcPen > 0) {
+    kpisTxt += `   |   Neto PEN: S/ ${totNetoPen.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  const filasRes = Object.values(resumenMap)
+    .sort((a, b) => a.canal.localeCompare(b.canal) || a.tipo.localeCompare(b.tipo))
+    .map(g => [
+      g.canal,
+      g.tipo,
+      g.docs,
+      `${g.usd < 0 ? '-' : ''}$${Math.abs(g.usd).toFixed(2)}`,
+      `${g.pen < 0 ? '-' : ''}S/ ${Math.abs(g.pen).toFixed(2)}`,
+    ]);
+  filasRes.push([
+    'TOTAL GENERAL',
+    '',
+    compCacheItems.length,
+    `${totNetoUsd < 0 ? '-' : ''}$${Math.abs(totNetoUsd).toFixed(2)}`,
+    `${totNetoPen < 0 ? '-' : ''}S/ ${Math.abs(totNetoPen).toFixed(2)}`,
+  ]);
+
+  if (typeof window.enviarPayloadExcelModulo === 'function') {
+    await window.enviarPayloadExcelModulo({
+      titulo: 'Listado de Comprobantes Electronicos',
+      subtitulo: filtrosPartes.join('   •   '),
+      nombre_archivo: `Comprobantes_${empLbl}_${fDesde}_${fHasta}`,
+      hojas: [
+        {
+          nombre: 'Comprobantes_Electronicos',
+          kpis_texto: kpisTxt,
+          columnas: [
+            'Empresa', 'Tipo', 'Comprobante', 'ID ERP', 'Fecha Emision',
+            'RUC / DNI', 'Cliente', 'Canal', 'Cod Vend.', 'Vendedor',
+            'Sede', 'Region', 'Pedido', 'Moneda', 'Valor Venta (Sin IGV)', 'Neto Contable',
+          ],
+          filas: filasDet,
+        },
+        {
+          nombre: 'Resumen_Canal_Tipo',
+          kpis_texto: kpisTxt,
+          columnas: ['Canal Comercial', 'Tipo Doc', 'Cantidad Docs', 'Neto USD (Sin IGV)', 'Neto PEN (Sin IGV)'],
+          filas: filasRes,
+        },
+      ],
+    });
+  }
+};

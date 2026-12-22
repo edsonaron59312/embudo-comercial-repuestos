@@ -25,13 +25,15 @@ _CACHE_CLI_TTL_SEC = 300
 def get_clientes_analytics(
     periodo: str = "",
     ubi: str = "TODAS",
+    zona: str = "",
+    estado_asesor: str = "",
     asesor: str = "",
     dia: str = "",
     meses_hist: int = 6,
     aplicar_reglas: int = 1,
 ):
     import time as _t_cli
-    _ck = (periodo, ubi, asesor, dia, meses_hist, aplicar_reglas)
+    _ck = (periodo, ubi, zona, estado_asesor, asesor, dia, meses_hist, aplicar_reglas)
     _hit = _CACHE_CLI_ANALYTICS.get(_ck)
     if _hit and (_t_cli.time() - _hit[0]) < _CACHE_CLI_TTL_SEC:
         return _hit[1]
@@ -91,7 +93,7 @@ def get_clientes_analytics(
         for t, p_lbl in zip(tablas_win, periodos_win):
             raw = pd.read_sql_query(f"SELECT * FROM {t}", conn)
             prep = _preparar_df_clientes(raw, periodo_lbl=p_lbl, aplicar_reglas=usar_reglas, reglas_activas=reglas_act)
-            prep = _filtrar_scope_clientes(prep, ubi=ubi, asesor=asesor)
+            prep = _filtrar_scope_clientes(prep, ubi=ubi, asesor=asesor, zona=zona, estado_asesor=estado_asesor)
             if (es_multi or t == tabla_act) and dia.strip():
                 prep = _filtrar_fecha(prep, dia.strip())
             dfs_por_mes[p_lbl] = prep

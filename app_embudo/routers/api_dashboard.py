@@ -32,7 +32,10 @@ from app_embudo.domains.embudo.router import (
     router as embudo_router,
 )
 from app_embudo.domains.exportaciones.router import (
+    exportar_cotizaciones_xlsx,
     exportar_excel_modulo,
+    exportar_pedidos_xlsx,
+    listar_cotizaciones_completo,
     router as exportaciones_router,
 )
 from app_embudo.domains.pricing_radar.router import (

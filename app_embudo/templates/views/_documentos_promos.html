@@ -1,25 +1,125 @@
 <!-- VISTA 5: COTIZACIONES (DOC) -->
         <div id="vista-cotizaciones" class="hidden space-y-4">
           <section id="cot-kpis-bar" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
-            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Cotizaciones Generadas</p><p id="vc-kpi-total" class="text-xl font-bold text-slate-900 mt-0.5">-</p></div>
-            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Monto Total Cotizado</p><p id="vc-kpi-monto" class="text-xl font-bold text-brand-teal mt-0.5">-</p></div>
-            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Ticket Promedio</p><p id="vc-kpi-ticket" class="text-xl font-bold text-slate-800 mt-0.5">-</p></div>
-            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3"><p class="text-[11px] font-bold text-slate-500 uppercase">Con Pedido / Facturadas</p><p id="vc-kpi-cerradas" class="text-xl font-bold text-emerald-700 mt-0.5">-</p></div>
-            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3 col-span-2 sm:col-span-1"><p class="text-[11px] font-bold text-slate-500 uppercase">Conversion USD</p><p id="vc-kpi-conv" class="text-xl font-bold text-slate-900 mt-0.5">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3.5"><p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Cotizaciones Generadas</p><p id="vc-kpi-total" class="text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3.5"><p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Monto Total Cotizado</p><p id="vc-kpi-monto" class="text-xl font-extrabold text-brand-teal mt-0.5 tabular-nums">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3.5"><p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Ticket Promedio</p><p id="vc-kpi-ticket" class="text-xl font-extrabold text-slate-800 mt-0.5 tabular-nums">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3.5"><p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Con Pedido / Facturadas</p><p id="vc-kpi-cerradas" class="text-xl font-extrabold text-emerald-700 mt-0.5 tabular-nums">-</p></div>
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3.5 col-span-2 sm:col-span-1"><p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Conversion USD</p><p id="vc-kpi-conv" class="text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">-</p></div>
           </section>
-          <section class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-            <div id="cot-panel-lista" class="xl:col-span-4 bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col max-h-[78vh]">
-              <div class="p-3 border-b border-slate-200 space-y-2 bg-slate-50 rounded-t-xl">
-                <div class="flex items-center justify-between"><h2 class="text-xs font-bold uppercase text-slate-700">Listado (<span id="vc-count-list">0</span>)</h2><select id="vc-orden" onchange="renderListaCotizacionesDoc()" class="border border-slate-300 text-xs rounded px-2 py-1 bg-white"><option value="fecha_desc">Mas recientes</option><option value="monto_desc">Mayor monto USD</option><option value="monto_asc">Menor monto USD</option></select></div>
-                <div class="flex gap-2"><input id="vc-buscar" oninput="renderListaCotizacionesDoc()" type="text" placeholder="Buscar Nro, cotizador, cliente..." class="border border-slate-300 text-xs rounded px-2.5 py-1.5 flex-1 bg-white" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')"><select id="vc-estatus" onchange="renderListaCotizacionesDoc()" class="border border-slate-300 text-xs rounded px-2 py-1.5 bg-white"><option value="">Todos</option></select></div>
+
+          <section id="cot-panel-lista" class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <!-- Cabecera y Chips de Estado -->
+            <div class="px-4 py-3.5 border-b border-slate-200 bg-slate-50/70 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="flex items-center gap-2.5 flex-wrap">
+                    <h2 class="text-sm font-extrabold text-slate-900 tracking-tight">Listado Completo de Cotizaciones</h2>
+                    <span id="vc-count-list" class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-bold tabular-nums">0</span>
+                    <span id="vc-resumen-filtrado" class="text-[11px] text-slate-500 font-medium"></span>
+                  </div>
+                  <p class="text-[11px] text-slate-500 mt-0.5">Haz clic en cualquier fila o en <strong class="text-slate-700">Ver items</strong> para abrir el detalle completo del documento.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="window.descargarCotizacionesExcelCompleto && window.descargarCotizacionesExcelCompleto({ source: 'cotizaciones' })" title="Descargar Excel con 2 vistas: Hoja 1 Resumen de Cotizaciones + Hoja 2 Detalle de Items (Cotizado vs Vendido / Quitado / Agregado)" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 text-xs font-bold transition shadow-xs whitespace-nowrap">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
+                    <span>Excel (Resumen + Detalle Items)</span>
+                  </button>
+                </div>
               </div>
-              <div id="vc-lista-cards" class="divide-y divide-slate-200 overflow-y-auto thin-scroll flex-1"></div>
+
+              <!-- Pills de filtro rapido por grupo de estatus -->
+              <div id="vc-pills-bar" class="flex flex-wrap items-center gap-1.5">
+                <button type="button" data-vc-pill="" onclick="seleccionarGrupoCotizaciones('')" class="vc-pill px-2.5 py-1 rounded-lg text-[11px] font-bold border transition bg-slate-900 text-white border-slate-900 shadow-xs">Todas <span class="opacity-80 ml-0.5 tabular-nums" data-pill-cnt="todas">0</span></button>
+                <button type="button" data-vc-pill="vigentes" onclick="seleccionarGrupoCotizaciones('vigentes')" class="vc-pill px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition bg-white text-slate-700 border-slate-200 hover:bg-sky-50">Vigentes <span class="opacity-75 ml-0.5 tabular-nums" data-pill-cnt="vigentes">0</span></button>
+                <button type="button" data-vc-pill="pedido" onclick="seleccionarGrupoCotizaciones('pedido')" class="vc-pill px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition bg-white text-slate-700 border-slate-200 hover:bg-sky-50">Con Pedido <span class="opacity-75 ml-0.5 tabular-nums" data-pill-cnt="pedido">0</span></button>
+                <button type="button" data-vc-pill="facturadas" onclick="seleccionarGrupoCotizaciones('facturadas')" class="vc-pill px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition bg-white text-slate-700 border-slate-200 hover:bg-emerald-50">Facturadas <span class="opacity-75 ml-0.5 tabular-nums" data-pill-cnt="facturadas">0</span></button>
+                <button type="button" data-vc-pill="vencidas" onclick="seleccionarGrupoCotizaciones('vencidas')" class="vc-pill px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition bg-white text-slate-700 border-slate-200 hover:bg-amber-50">Vencidas <span class="opacity-75 ml-0.5 tabular-nums" data-pill-cnt="vencidas">0</span></button>
+                <button type="button" data-vc-pill="anuladas" onclick="seleccionarGrupoCotizaciones('anuladas')" class="vc-pill px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition bg-white text-slate-700 border-slate-200 hover:bg-rose-50">Anuladas <span class="opacity-75 ml-0.5 tabular-nums" data-pill-cnt="anuladas">0</span></button>
+                <button type="button" data-vc-pill="reasignadas" onclick="seleccionarGrupoCotizaciones('reasignadas')" class="vc-pill px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition bg-white text-amber-800 border-amber-200 hover:bg-amber-50">Reasignadas <span class="opacity-75 ml-0.5 tabular-nums" data-pill-cnt="reasignadas">0</span></button>
+                <button type="button" data-vc-pill="arrastre" onclick="seleccionarGrupoCotizaciones('arrastre')" class="vc-pill px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50">Arrastre <span class="opacity-75 ml-0.5 tabular-nums" data-pill-cnt="arrastre">0</span></button>
+              </div>
+
+              <!-- Barra de busqueda y controles -->
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="relative flex-1 min-w-[240px]">
+                  <svg class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z"/></svg>
+                  <input id="vc-buscar" oninput="buscarCotizacionesDebounced()" type="text" placeholder="Buscar por Nro Cotizacion, cliente, RUC, asesor, cotizador, SKU, pedido o factura..." class="w-full border border-slate-300 text-xs rounded-lg pl-8 pr-8 py-1.5 bg-white focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" />
+                  <button id="vc-btn-clear-search" type="button" onclick="limpiarBusquedaCotizaciones()" title="Limpiar busqueda" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold px-1">&times;</button>
+                </div>
+                <select id="vc-estatus" onchange="cargarListadoCotizacionesServidor(true)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+                  <option value="">Todos los estatus ERP</option>
+                </select>
+                <select id="vc-orden" onchange="cargarListadoCotizacionesServidor(true)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+                  <option value="fecha_desc">Mas recientes primero</option>
+                  <option value="fecha_asc">Mas antiguas primero</option>
+                  <option value="monto_desc">Mayor monto USD</option>
+                  <option value="monto_asc">Menor monto USD</option>
+                  <option value="items_desc">Mas items</option>
+                </select>
+                <select id="vc-page-size" onchange="cargarListadoCotizacionesServidor(true)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white" title="Filas por pagina">
+                  <option value="50">50 / pag.</option>
+                  <option value="100" selected>100 / pag.</option>
+                  <option value="200">200 / pag.</option>
+                </select>
+              </div>
             </div>
-            <div id="cot-panel-doc" class="xl:col-span-8 bg-white rounded-xl shadow-sm border border-slate-200 min-h-[78vh]">
-              <div id="doc-placeholder" class="p-12 text-center text-slate-400"><p class="text-sm font-semibold text-slate-600">Selecciona una cotizacion del panel izquierdo</p></div>
+
+            <!-- Tabla a ancho completo -->
+            <div class="overflow-x-auto max-h-[66vh] overflow-y-auto thin-scroll">
+              <table class="w-full text-xs text-left border-collapse" data-export-name="Listado_Cotizaciones">
+                <thead class="bg-slate-900 text-slate-100 sticky top-0 z-10">
+                  <tr>
+                    <th class="px-3.5 py-2.5 font-semibold whitespace-nowrap">Cotizacion</th>
+                    <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Emision</th>
+                    <th class="px-3 py-2.5 font-semibold min-w-[210px]">Cliente / RUC</th>
+                    <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Asesor / Sede</th>
+                    <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Cotizador</th>
+                    <th class="px-3 py-2.5 text-center font-semibold whitespace-nowrap">Items</th>
+                    <th class="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Monto Cotizado</th>
+                    <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Trazabilidad (Ped / Fac)</th>
+                    <th class="px-3 py-2.5 text-center font-semibold whitespace-nowrap">Estatus</th>
+                    <th class="px-3 py-2.5 text-center font-semibold whitespace-nowrap sticky-col-r bg-slate-900">Detalle</th>
+                  </tr>
+                </thead>
+                <tbody id="vc-lista-cards" class="divide-y divide-slate-100 bg-white">
+                  <tr><td colspan="10" class="px-4 py-10 text-center text-slate-400 text-xs">Cargando cotizaciones...</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Paginacion server-side -->
+            <div id="vc-paginacion" class="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span id="vc-pag-info" class="text-slate-600 font-medium">-</span>
+              <div id="vc-pag-controles" class="flex items-center gap-1"></div>
+            </div>
+          </section>
+
+          <!-- Slide-Over Drawer para ver Items y Detalle de Cotizacion -->
+          <div id="vc-drawer-backdrop" onclick="cerrarDetalleCotizacion()" class="hidden fixed inset-0 bg-slate-950/50 backdrop-blur-[1px] z-40 transition-opacity no-print"></div>
+          <aside id="vc-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="vc-drawer-title" class="hidden fixed inset-y-0 right-0 w-full max-w-5xl bg-white shadow-2xl border-l border-slate-200 z-50 flex flex-col">
+            <div class="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0 no-print">
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="cerrarDetalleCotizacion()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                  <span>Volver a la lista</span>
+                </button>
+                <span id="vc-drawer-title" class="text-xs font-mono font-bold text-slate-700 hidden sm:inline"></span>
+                <span id="vc-nav-pos" class="text-[11px] font-medium text-slate-500 tabular-nums"></span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button id="vc-btn-prev" type="button" onclick="navegarCotizacionLista(-1)" title="Cotizacion anterior (Flecha Arriba)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none text-slate-700 text-xs font-semibold transition">&uarr; Anterior</button>
+                <button id="vc-btn-next" type="button" onclick="navegarCotizacionLista(1)" title="Cotizacion siguiente (Flecha Abajo)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none text-slate-700 text-xs font-semibold transition">Siguiente &darr;</button>
+                <button type="button" onclick="_copiarResumenCotizacion(window._ultimoResumenCot)" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">Copiar Resumen</button>
+                <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-brand-dark hover:bg-slate-800 text-white text-xs font-semibold transition">Imprimir / PDF</button>
+                <button type="button" onclick="cerrarDetalleCotizacion()" title="Cerrar (Esc)" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition text-base leading-none font-bold">&times;</button>
+              </div>
+            </div>
+            <div class="flex-1 overflow-y-auto thin-scroll bg-white">
+              <div id="doc-placeholder" class="p-12 text-center text-slate-400"><p class="text-sm font-semibold text-slate-600">Selecciona una cotizacion de la lista para visualizar sus items y detalle</p></div>
               <div id="doc-render" class="hidden"></div>
             </div>
-          </section>
+          </aside>
         </div>
 
         <!-- VISTA 6: PROMOCIONES Y REGALOS (PANETONES, ETC.) -->
@@ -205,6 +305,11 @@
             <button type="button" onclick="cargarComprobantesElectronicos()"
               class="px-4 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90 transition">
               Buscar
+            </button>
+            <button type="button" onclick="window.exportarComprobantesExcel && window.exportarComprobantesExcel()"
+              title="Descargar todos los comprobantes filtrados en Excel (.xlsx)"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-bold border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 transition">
+              Exportar Excel
             </button>
           </div>
 

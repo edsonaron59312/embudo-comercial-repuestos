@@ -12,15 +12,180 @@ const TITULOS_VISTA = {
   velocimetros: 'Seguimiento por Zonas - Velocimetros de Asesores',
   estado15d: 'Control 15 Dias, Arrastre y Graficos de Balas',
   historico: 'Evolucion Historica Mensual',
+  almacen: 'Evolutivo de Ventas Almacen (2025 vs 2026)',
   calendario: 'Calendario Operativo y Matrices por Hora',
   comprobantes: 'Listado de comprobantes electronicos',
   cotizaciones: 'Visor de Cotizaciones (Documentos)',
   promociones: 'Control de Promociones y Regalos (Unidades)',
   mlpricing: 'Motor Hibrido de Elasticidad y Piloto A/B en Tiempo Real',
-  admin: 'Administrador de Reglas de Negocio'
+  admin: 'Administrador de Reglas de Negocio',
+  roles_cuentas: 'Roles, Cuentas y Permisos de Modulos'
 };
 
-let charts = {}, filtrosInit = false, vistaActual = 'general', dimResumen = 'asesor', calDim = 'asesor', calMetrica = 'cots', dimBalas = 'asesor', modoBalas = 'operativo', modoEmbudoDia = 'operativo', tabActiva = 'pedidos', lastData = null, lastHistorico = null, lastHistQuery = '', lastPromos = null, cotSeleccionada = null, fechaFiltro = '', sbColapsado = false, aplicarReglas = true;
+let charts = {}, filtrosInit = false, vistaActual = 'general', dimResumen = 'asesor', calDim = 'asesor', calMetrica = 'cots', dimBalas = 'asesor', modoBalas = 'operativo', modoEmbudoDia = 'operativo', tabActiva = 'pedidos', lastData = null, lastHistorico = null, lastHistQuery = '', lastPromos = null, cotSeleccionada = null, fechaFiltro = '', corteHastaFiltro = '', sbColapsado = false, aplicarReglas = true;
+
+function _fmtFechaCortaEs(iso) {
+  if (!iso || iso.length < 10) return iso || '';
+  const mIdx = parseInt(iso.slice(5, 7), 10) - 1;
+  const dStr = iso.slice(8, 10);
+  return `${dStr} ${MESES_CORTO[mIdx] || iso.slice(5, 7)}`;
+}
+
+function obtenerFechaAyerParaPeriodo() {
+  const perRaw = String((document.getElementById('f-periodo') || {}).value || (lastData && lastData.periodo) || '').trim().replace('_', '-');
+  if (!/^\d{4}-\d{2}$/.test(perRaw)) return '';
+  const now = new Date();
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const hoyIso = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  if (hoyIso.startsWith(perRaw + '-')) {
+    const dHoy = now.getDate();
+    if (dHoy > 1) return `${perRaw}-${pad2(dHoy - 1)}`;
+  }
+  const dias = (lastData && lastData.filtros && Array.isArray(lastData.filtros.dias)) ? lastData.filtros.dias : [];
+  if (dias.length >= 2) return String(dias[dias.length - 2] || '');
+  if (dias.length === 1) return String(dias[0] || '');
+  return '';
+}
+
+function poblarOpcionesCorteAcumulado(data) {
+  const perRaw = String((data && data.periodo) || (document.getElementById('f-periodo') || {}).value || '').trim().replace('_', '-');
+  const selTop = document.getElementById('f-corte-hasta');
+  const selMR = document.getElementById('sel-mr-corte-dia');
+  const esMultimes = Boolean(data && data.es_multimes) || !/^\d{4}-\d{2}$/.test(perRaw);
+
+  if (esMultimes) {
+    if (selTop) selTop.innerHTML = '<option value="">En vivo (Incluye Hoy)</option>';
+    if (selMR) {
+      selMR.innerHTML = '<option value="">Corte: Periodo multimes</option>';
+      selMR.disabled = true;
+    }
+    return;
+  }
+
+  const [yrS, moS] = perRaw.split('-');
+  const yr = parseInt(yrS, 10) || 2026;
+  const mo = parseInt(moS, 10) || 1;
+  const daysInMonth = new Date(yr, mo, 0).getDate();
+  const now = new Date();
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const hoyIso = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const diasData = (data && data.filtros && Array.isArray(data.filtros.dias)) ? data.filtros.dias : [];
+  const maxDataDay = diasData.length ? (parseInt(String(diasData[diasData.length - 1]).slice(8, 10), 10) || daysInMonth) : daysInMonth;
+  let maxDay = daysInMonth;
+  if (hoyIso.startsWith(perRaw + '-')) {
+    maxDay = Math.min(daysInMonth, Math.max(now.getDate(), maxDataDay));
+  } else {
+    maxDay = Math.min(daysInMonth, maxDataDay);
+  }
+  const ayerIso = obtenerFechaAyerParaPeriodo();
+
+  let optsHtml = '<option value="">Corte: En vivo (Incluye Hoy)</option>';
+  let optsTopHtml = '<option value="">En vivo (Incluye Hoy)</option>';
+  for (let d = maxDay; d >= 1; d--) {
+    const iso = `${perRaw}-${pad2(d)}`;
+    const tagExtra = (iso === ayerIso) ? ' · Ayer (Sin Hoy)' : ((iso === hoyIso) ? ' · Hoy' : '');
+    const lbl = `Al cierre ${_fmtFechaCortaEs(iso)}${tagExtra} · Meta 100%`;
+    optsHtml += `<option value="${iso}">${escHtml(lbl)}</option>`;
+    optsTopHtml += `<option value="${iso}">${escHtml(`${_fmtFechaCortaEs(iso)} (${iso})`)}</option>`;
+  }
+  if (selTop) {
+    selTop.innerHTML = optsTopHtml;
+    selTop.value = corteHastaFiltro || '';
+  }
+  if (selMR) {
+    selMR.disabled = false;
+    selMR.innerHTML = optsHtml;
+    selMR.value = corteHastaFiltro || '';
+  }
+}
+
+function sincronizarControlesCorteAcumulado() {
+  const perRaw = String((document.getElementById('f-periodo') || {}).value || (lastData && lastData.periodo) || '').trim().replace('_', '-');
+  const esMesUnico = /^\d{4}-\d{2}$/.test(perRaw) && !(lastData && lastData.es_multimes);
+  if (!esMesUnico && corteHastaFiltro) corteHastaFiltro = '';
+
+  const selTop = document.getElementById('f-corte-hasta');
+  if (selTop) {
+    if (corteHastaFiltro && !Array.from(selTop.options).some(o => o.value === corteHastaFiltro)) {
+      const opt = document.createElement('option');
+      opt.value = corteHastaFiltro;
+      opt.textContent = `${_fmtFechaCortaEs(corteHastaFiltro)} (${corteHastaFiltro})`;
+      selTop.appendChild(opt);
+    }
+    selTop.value = corteHastaFiltro || '';
+  }
+  const selMR = document.getElementById('sel-mr-corte-dia');
+  if (selMR) selMR.value = corteHastaFiltro || '';
+
+  const ayerIso = obtenerFechaAyerParaPeriodo();
+  const esAyerActivo = Boolean(corteHastaFiltro && ayerIso && corteHastaFiltro === ayerIso);
+  const hayCorte = Boolean(corteHastaFiltro);
+  const txtAyerCorto = ayerIso ? _fmtFechaCortaEs(ayerIso) : 'Ayer';
+
+  const btnMR = document.getElementById('btn-mr-corte-ayer');
+  const lblMR = document.getElementById('lbl-mr-corte-ayer');
+  if (btnMR) {
+    btnMR.disabled = !esMesUnico || !ayerIso;
+    btnMR.className = esAyerActivo
+      ? 'no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-amber-100 text-amber-950 border-amber-400 shadow-xs'
+      : 'no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition bg-slate-50 text-slate-700 border-slate-300 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-900';
+  }
+  if (lblMR) {
+    lblMR.textContent = esAyerActivo
+      ? `Corte Ayer (${txtAyerCorto}) · ON`
+      : (ayerIso ? `Corte Ayer (${txtAyerCorto} · Sin Hoy)` : 'Corte Ayer (Sin Hoy)');
+  }
+
+  const badgeMR = document.getElementById('badge-corte-mr');
+  if (badgeMR) {
+    if (hayCorte) {
+      badgeMR.textContent = `Corte acumulado al ${_fmtFechaCortaEs(corteHastaFiltro)} (${corteHastaFiltro}) · Meta Mes 100%`;
+      badgeMR.classList.remove('hidden');
+    } else {
+      badgeMR.textContent = '';
+      badgeMR.classList.add('hidden');
+    }
+  }
+
+  const btnTop = document.getElementById('ui-btn-corte-ayer');
+  const lblTop = document.getElementById('ui-lbl-corte-ayer');
+  if (btnTop) {
+    btnTop.classList.toggle('hidden', !esMesUnico || !ayerIso);
+    btnTop.className = (!esMesUnico || !ayerIso ? 'hidden ' : '') + (hayCorte
+      ? 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-bold border transition bg-amber-100 text-amber-950 border-amber-400 shadow-xs'
+      : 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold border transition bg-white text-slate-700 border-slate-300 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-900');
+  }
+  if (lblTop) {
+    lblTop.textContent = hayCorte
+      ? `Corte ${_fmtFechaCortaEs(corteHastaFiltro)} · Meta 100%`
+      : (ayerIso ? `Corte Ayer (${txtAyerCorto})` : 'Corte Ayer');
+  }
+}
+
+function aplicarCorteAcumuladoMes(fechaIso) {
+  const val = String(fechaIso || '').trim();
+  corteHastaFiltro = val;
+  if (val && fechaFiltro) {
+    sincronizarSelectFecha('');
+  }
+  sincronizarControlesCorteAcumulado();
+  cargarDashboard();
+}
+
+function toggleCorteAyerMetaCompleta() {
+  const ayerIso = obtenerFechaAyerParaPeriodo();
+  if (!ayerIso) return;
+  if (corteHastaFiltro) {
+    aplicarCorteAcumuladoMes('');
+  } else {
+    aplicarCorteAcumuladoMes(ayerIso);
+  }
+}
+
+window.obtenerFechaAyerParaPeriodo = obtenerFechaAyerParaPeriodo;
+window.aplicarCorteAcumuladoMes = aplicarCorteAcumuladoMes;
+window.toggleCorteAyerMetaCompleta = toggleCorteAyerMetaCompleta;
+window.sincronizarControlesCorteAcumulado = sincronizarControlesCorteAcumulado;
 
 function toggleMobileSidebar(abrir) {
   const sb = document.getElementById('sidebar'), ov = document.getElementById('sidebar-overlay');
@@ -78,6 +243,7 @@ function renderChart(id, cfg) {
 
 function sincronizarSelectFecha(val) {
   fechaFiltro = val || '';
+  if (fechaFiltro) corteHastaFiltro = '';
   const sel = document.getElementById('f-dia');
   sel.querySelectorAll('option[data-temp="1"]').forEach(o => o.remove());
   if (fechaFiltro && !Array.from(sel.options).some(o => o.value === fechaFiltro)) {
@@ -88,6 +254,7 @@ function sincronizarSelectFecha(val) {
     sel.appendChild(opt);
   }
   sel.value = fechaFiltro;
+  sincronizarControlesCorteAcumulado();
 }
 
 function seleccionarDiaCalendario(val) {
@@ -99,10 +266,12 @@ function seleccionarAsesor(nombre) { const s = document.getElementById('f-asesor
 function seleccionarUsuario(login) { const s = document.getElementById('f-usuario'); s.value = (s.value === login) ? '' : login; cargarDashboard(); }
 
 function limpiarFiltros() {
+  corteHastaFiltro = '';
   sincronizarSelectFecha('');
-  ['f-ubi', 'f-zona', 'f-estado-ase', 'f-usuario', 'f-asesor', 'f-linea', 'f-buscar-doc', 'vc-buscar', 'cal-buscar-persona', 'f-buscar-cartera', 'f-sem-cartera', 'f-promo-buscar', 'f-promo-aceite'].forEach(id => {
+  ['f-corte-hasta', 'sel-mr-corte-dia', 'f-ubi', 'f-zona', 'f-estado-ase', 'f-usuario', 'f-asesor', 'f-linea', 'f-buscar-doc', 'vc-buscar', 'cal-buscar-persona', 'f-buscar-cartera', 'f-sem-cartera', 'f-promo-buscar', 'f-promo-aceite'].forEach(id => {
     const el = document.getElementById(id); if (el) el.value = '';
   });
+  sincronizarControlesCorteAcumulado();
   cargarDashboard();
 }
 
@@ -113,14 +282,25 @@ function cambiarVista(vista) {
     const _rmPanel = document.getElementById('panel-radar-margen');
     if (_rmPanel) _rmPanel.classList.add('hidden');
   }
+  ['panel-consulta-stock', 'panel-transito-almacenes', 'panel-ordenes-compra'].forEach(pid => {
+    const p = document.getElementById(pid);
+    if (p) p.classList.add('hidden');
+  });
+  ['nav-consulta-stock', 'nav-transito-almacenes', 'nav-ordenes-compra'].forEach(nid => {
+    const nb = document.getElementById(nid);
+    if (nb && nb.style.display !== 'none') {
+      nb.className = 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white';
+    }
+  });
   vistaActual = vista;
   toggleMobileSidebar(false);
-  document.getElementById('page-title').textContent = TITULOS_VISTA[vista] || 'Embudo Comercial';
+  document.getElementById('page-title').textContent = TITULOS_VISTA[vista] || 'TRACTO PULSO · Inteligencia Comercial';
   const esMetasRent = (vista === 'velocimetros' || vista === 'rentabilidad');
-  ['general', 'rentabilidad', 'clientes', 'velocimetros', 'estado15d', 'historico', 'calendario', 'cotizaciones', 'comprobantes', 'promociones', 'mlpricing', 'admin'].forEach(v => {
+  ['general', 'rentabilidad', 'clientes', 'velocimetros', 'estado15d', 'historico', 'calendario', 'cotizaciones', 'comprobantes', 'promociones', 'mlpricing', 'almacen', 'admin', 'roles_cuentas'].forEach(v => {
     const elVista = document.getElementById('vista-' + v);
     if (elVista) elVista.classList.toggle('hidden', vista !== v);
-    const btn = document.getElementById('nav-' + v);
+    const navId = (v === 'roles_cuentas') ? 'nav-roles-cuentas' : ('nav-' + v);
+    const btn = document.getElementById(navId);
     if (!btn) return;
     const ocultoFijo = btn.getAttribute('data-always-hidden') === '1';
     const activo = (v === 'velocimetros') ? esMetasRent : (vista === v);
@@ -143,28 +323,38 @@ function cambiarVista(vista) {
   if (vista === 'velocimetros' && lastData) renderVelocimetros();
   if (vista === 'estado15d' && lastData) renderEstado15d();
   if (vista === 'historico') cargarHistorico();
+  if (vista === 'almacen' && typeof cargarVistaAlmacen === 'function') cargarVistaAlmacen();
   if (vista === 'calendario' && lastData) { renderCalendario(); renderMatricesCalendario(); }
-  if (vista === 'cotizaciones' && lastData) {
-    renderListaCotizacionesDoc();
-    if (!cotSeleccionada && lastData.docs_cot.length > 0) cargarDocumentoCotizacion(lastData.docs_cot[0].Nro_Cotizacion);
+  if (vista === 'cotizaciones') {
+    if (typeof cerrarDetalleCotizacion === 'function' && !window._vcAbrirDirecto) {
+      cerrarDetalleCotizacion();
+    }
+    if (lastData) renderListaCotizacionesDoc(true);
   }
   if (vista === 'comprobantes' && typeof cargarComprobantesElectronicos === 'function') cargarComprobantesElectronicos();
   if (vista === 'promociones') cargarPromociones();
   if (vista === 'mlpricing' && typeof cargarMLPricingRealtime === 'function') cargarMLPricingRealtime();
   if (vista === 'admin') { cargarAdminReglas(); if (typeof cargarSesionesActivas === 'function') cargarSesionesActivas(); }
+  if (vista === 'roles_cuentas' && typeof window.cargarRolesCuentas === 'function') window.cargarRolesCuentas();
   setTimeout(() => Object.values(charts).forEach(c => c && c.resize()), 80);
 }
 
 function irAPeriodoMes(periodoKey) {
   document.getElementById('f-periodo').value = periodoKey;
   filtrosInit = false;
+  corteHastaFiltro = '';
   sincronizarSelectFecha('');
   cotSeleccionada = null;
   cambiarVista('general');
   cargarDashboard();
 }
 
-function abrirCotizacionComoDocumento(nro) { cambiarVista('cotizaciones'); cargarDocumentoCotizacion(nro); }
+function abrirCotizacionComoDocumento(nro) {
+  window._vcAbrirDirecto = true;
+  cambiarVista('cotizaciones');
+  window._vcAbrirDirecto = false;
+  cargarDocumentoCotizacion(nro);
+}
 
 function mostrarAlerta(msg, esError = false) {
   const box = document.getElementById('alert-box');
@@ -177,9 +367,11 @@ function mostrarAlerta(msg, esError = false) {
 function obtenerFiltrosQuery() {
   const _elDia = document.getElementById('f-dia');
   if (_elDia && filtrosInit) fechaFiltro = _elDia.value || '';
+  if (fechaFiltro) corteHastaFiltro = '';
   return new URLSearchParams({
     periodo: document.getElementById('f-periodo').value,
     dia: fechaFiltro,
+    corte_hasta: corteHastaFiltro || '',
     ubi: document.getElementById('f-ubi').value,
     zona: document.getElementById('f-zona').value,
     estado_asesor: document.getElementById('f-estado-ase').value,
@@ -195,25 +387,33 @@ async function cargarDashboard() {
   if (_dashAbortCtrl) _dashAbortCtrl.abort();
   _dashAbortCtrl = new AbortController();
   const qs = obtenerFiltrosQuery();
-  let res;
-  try {
-    res = await fetch('/api/dashboard?' + qs.toString(), { signal: _dashAbortCtrl.signal });
-  } catch (e) {
-    if (e && e.name === 'AbortError') return;
-    throw e;
-  }
-  const data = await res.json();
-  if (data.detail || data.error) { mostrarAlerta(data.detail || data.error, true); return; }
-  lastData = data;
+  const runPromise = (async () => {
+    let res;
+    try {
+      res = await fetch('/api/dashboard?' + qs.toString(), { signal: _dashAbortCtrl.signal });
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      throw e;
+    }
+    const data = await res.json();
+    if (data.detail || data.error) { mostrarAlerta(data.detail || data.error, true); return; }
+    lastData = data;
+    if (data.corte_hasta_activo !== undefined) {
+      corteHastaFiltro = String(data.corte_hasta_activo || '');
+    }
 
   const excl = data.reglas_resumen || {};
   const txtExcl = data.reglas_aplicadas && ((excl.filas_cli_excluidas || 0) + (excl.filas_prod_excluidas || 0) > 0)
     ? ` | Reglas excluyeron ${fmtInt(excl.filas_cli_excluidas)} filas cli. y ${fmtInt(excl.filas_prod_excluidas)} filas prod.` : '';
-  document.getElementById('sync-info').textContent = `Periodo: ${data.periodo} ${fechaFiltro ? '| Subfiltro: ' + fechaFiltro : '| Completo'} | Sync SQL: ${data.ultima_sync}${txtExcl}`;
-  document.getElementById('sb-sync-time').textContent = `Sync: ${data.ultima_sync}`;
+  const txtSubPeriodo = fechaFiltro
+    ? `| Subfiltro: ${fechaFiltro}`
+    : (corteHastaFiltro ? `| Corte al cierre: ${corteHastaFiltro} (Meta Mes 100%)` : '| Completo');
+  document.getElementById('sync-info').textContent = `Periodo: ${data.periodo} ${txtSubPeriodo} | Sincr. SQL: ${data.ultima_sync}${txtExcl}`;
+  document.getElementById('sb-sync-time').textContent = `Sincr.: ${data.ultima_sync}`;
 
   const fTxt = [];
   if (fechaFiltro) fTxt.push(`Fecha: ${fechaFiltro}`);
+  if (corteHastaFiltro) fTxt.push(`Corte: ${corteHastaFiltro} (Meta 100%)`);
   if (document.getElementById('f-ubi').value) fTxt.push(`Ubi: ${document.getElementById('f-ubi').value}`);
   if (document.getElementById('f-zona').value) fTxt.push(`Zona: ${document.getElementById('f-zona').value}`);
   if (document.getElementById('f-estado-ase').value) fTxt.push(`Estado: ${document.getElementById('f-estado-ase').value}`);
@@ -248,31 +448,36 @@ async function cargarDashboard() {
     selU.innerHTML = '<option value="">Todos los Cotizadores</option>' + data.filtros.usuarios.map(u => `<option value="${escHtml(u.login)}">${escHtml(u.label)}</option>`).join('');
     if (prevU) selU.value = prevU;
 
-    selP.onchange = () => { filtrosInit = false; sincronizarSelectFecha(''); cotSeleccionada = null; cargarDashboard(); };
-    selD.onchange = () => { fechaFiltro = selD.value; cargarDashboard(); };
+    selP.onchange = () => { filtrosInit = false; corteHastaFiltro = ''; sincronizarSelectFecha(''); cotSeleccionada = null; cargarDashboard(); };
+    selD.onchange = () => { fechaFiltro = selD.value; if (fechaFiltro) corteHastaFiltro = ''; sincronizarControlesCorteAcumulado(); cargarDashboard(); };
     ['f-ubi', 'f-zona', 'f-estado-ase', 'f-usuario', 'f-asesor', 'f-linea'].forEach(id => { document.getElementById(id).onchange = cargarDashboard; });
     filtrosInit = true;
   }
+  poblarOpcionesCorteAcumulado(data);
+  sincronizarControlesCorteAcumulado();
 
   renderTableroGeneral();
   if (vistaActual === 'velocimetros') renderVelocimetros();
-    if (vistaActual === 'mlpricing' && typeof cargarMLPricingRealtime === 'function') cargarMLPricingRealtime();
+  if (vistaActual === 'mlpricing' && typeof cargarMLPricingRealtime === 'function') await cargarMLPricingRealtime();
   if (vistaActual === 'rentabilidad' && typeof renderRentabilidad === 'function') renderRentabilidad();
-  if (vistaActual === 'clientes' && typeof cargarClientesAnalytics === 'function') cargarClientesAnalytics();
+  if (vistaActual === 'clientes' && typeof cargarClientesAnalytics === 'function') await cargarClientesAnalytics();
   if (vistaActual === 'estado15d') renderEstado15d();
-  if (vistaActual === 'historico') cargarHistorico();
+  if (vistaActual === 'historico') await cargarHistorico();
   if (vistaActual === 'calendario') { renderCalendario(); renderMatricesCalendario(); }
   if (vistaActual === 'cotizaciones') {
-    if (data.docs_cot.length > 0) {
-      const ok = data.docs_cot.some(x => x.Nro_Cotizacion === cotSeleccionada);
-      cargarDocumentoCotizacion(ok ? cotSeleccionada : data.docs_cot[0].Nro_Cotizacion);
-    } else {
-      cotSeleccionada = null;
-      document.getElementById('doc-placeholder').classList.remove('hidden');
-      document.getElementById('doc-render').classList.add('hidden');
+    if (typeof cerrarDetalleCotizacion === 'function') cerrarDetalleCotizacion();
+    await renderListaCotizacionesDoc(true);
+  }
+  if (vistaActual === 'promociones') await cargarPromociones();
+  })();
+  window._dashLoadPromise = runPromise;
+  try {
+    return await runPromise;
+  } finally {
+    if (window._dashLoadPromise === runPromise) {
+      window._dashLoadPromise = null;
     }
   }
-  if (vistaActual === 'promociones') cargarPromociones();
 }
 
 async function abrirDetalleDocumento(tipo, nro) {

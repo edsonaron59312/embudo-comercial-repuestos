@@ -61,6 +61,7 @@
   // ---------------------------------------------------------------------------
   const FILTER_SPECS = [
     { id: 'f-dia', label: 'Fecha' },
+    { id: 'f-corte-hasta', label: 'Corte (Meta 100%)' },
     { id: 'f-ubi', label: 'Ubi' },
     { id: 'f-zona', label: 'Zona' },
     { id: 'f-estado-ase', label: 'Estado' },
@@ -111,6 +112,9 @@
         const targetId = btn.getAttribute('data-clear-filter');
         if (targetId === 'f-dia' && typeof sincronizarSelectFecha === 'function') {
           sincronizarSelectFecha('');
+        } else if (targetId === 'f-corte-hasta' && typeof aplicarCorteAcumuladoMes === 'function') {
+          aplicarCorteAcumuladoMes('');
+          return;
         } else {
           const sel = document.getElementById(targetId);
           if (sel) sel.value = '';
@@ -147,11 +151,13 @@
     { id: 'v-cal', label: 'Calendario Operativo y Matrices por Hora', tag: 'Vista', run: () => cambiarVista('calendario') },
     { id: 'v-vel', label: 'Metas, Velocimetros y Rentabilidad', tag: 'Vista', run: () => cambiarVista('velocimetros') },
     { id: 'v-cli', label: 'Clientes, Pareto ABC e Inactivos', tag: 'Vista', run: () => cambiarVista('clientes') },
-    { id: 'v-hist', label: 'Evolucion Historica Mensual', tag: 'Vista', run: () => cambiarVista('historico') },
+    { id: 'v-hist', label: 'Evolucion Historica Mensual', tag: 'Vista', run: () => { cambiarVista('historico'); if (typeof cambiarSubvistaHistorico === 'function') cambiarSubvistaHistorico('mensual'); } },
+    { id: 'v-hist-dia', label: 'Pulso Diario del Mes — Venta Dia a Dia (lun-01, mar-02...)', tag: 'Vista', run: () => typeof irAPulsoDiarioHistorico === 'function' ? irAPulsoDiarioHistorico() : cambiarVista('historico') },
     { id: 'v-cot', label: 'Visor de Cotizaciones (Documentos)', tag: 'Vista', run: () => cambiarVista('cotizaciones') },
     { id: 'v-comp', label: 'Listado de Comprobantes Electronicos (FE / PDF)', tag: 'Vista', run: () => cambiarVista('comprobantes') },
     { id: 'v-prom', label: 'Promociones y Regalos', tag: 'Vista', run: () => cambiarVista('promociones') },
     { id: 'v-adm', label: 'Administrador de Reglas, Metas y Logs', tag: 'Admin', run: () => cambiarVista('admin') },
+    { id: 'a-corte-ayer', label: 'Alternar Corte al Cierre de Ayer (Sin Hoy · Meta Mes 100%)', tag: 'Corte', run: () => typeof toggleCorteAyerMetaCompleta === 'function' && toggleCorteAyerMetaCompleta() },
     { id: 'a-clear', label: 'Limpiar todos los filtros activos', tag: 'Accion', run: () => typeof limpiarFiltros === 'function' && limpiarFiltros() },
     { id: 'a-sync', label: 'Sincronizar datos desde Spring ERP ahora', tag: 'Accion', run: () => typeof ejecutarSync === 'function' && ejecutarSync() },
     { id: 'a-reglas', label: 'Alternar Reglas de Negocio (ON / OFF)', tag: 'Accion', run: () => typeof toggleReglasNegocio === 'function' && toggleReglasNegocio() },

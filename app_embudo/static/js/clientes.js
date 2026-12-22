@@ -73,12 +73,25 @@ async function cargarClientesAnalytics() {
 
   const per = (document.getElementById('f-periodo') || {}).value || '';
   const ubi = (document.getElementById('f-ubi') || {}).value || 'TODAS';
+  const zona = (document.getElementById('f-zona') || {}).value || '';
+  const estAse = (document.getElementById('f-estado-ase') || {}).value || '';
   const ase = (document.getElementById('f-asesor') || {}).value || '';
-  const dia = (document.getElementById('f-dia') || {}).value || '';
+  const dia = (typeof fechaFiltro !== 'undefined' && fechaFiltro)
+    ? fechaFiltro
+    : ((document.getElementById('f-dia') || {}).value || '');
 
   const reglasOn = (typeof aplicarReglas !== 'undefined') ? (aplicarReglas ? '1' : '0') : '1';
   _cliBusqueda = '';
-  const qs = new URLSearchParams({ periodo: per, ubi: ubi || 'TODAS', asesor: ase, dia: dia, meses_hist: '6', aplicar_reglas: reglasOn });
+  const qs = new URLSearchParams({
+    periodo: per,
+    ubi: ubi || 'TODAS',
+    zona: zona,
+    estado_asesor: estAse,
+    asesor: ase,
+    dia: dia,
+    meses_hist: '6',
+    aplicar_reglas: reglasOn,
+  });
   try {
     await _cliVerificarPermisoMargen();
     const res = await fetch('/api/clientes_analytics?' + qs.toString());
@@ -149,27 +162,128 @@ function _obtenerListaFiltradaClientes() {
   return base;
 }
 
-function exportarClientesCSV() {
+async function exportarClientesCSV() {
   const rows = _obtenerListaFiltradaClientes();
-  if (!rows.length) return;
-  const headers = ['Rank', 'ABC', 'Cliente', 'RUC', 'Asesor', 'Zona', 'Facturado_USD', 'Pct_Part', 'Pct_Acum', 'Prom_3M_USD', 'Var_3M_Pct', 'Margen_USD', 'Margen_Pct', 'Pedidos', 'Ultima_Compra', 'Dias_Recencia'];
-  const lines = [headers.join(',')];
-  rows.forEach(r => {
-    const vals = [
-      r.rank || '', r.clase_abc, `"${String(r.cliente || '').replace(/"/g, '""')}"`,
-      `"${String(r.ruc || '')}"`, `"${String(r.asesor || '')}"`, `"${String(r.zona || '')}"`,
-      r.venta_usd, r.pct_part, r.pct_acum, r.prom_3m_usd,
-      r.var_vs_3m_pct !== null ? r.var_vs_3m_pct : '',
-      r.margen_usd, r.margen_pct, r.pedidos, r.ultima_compra, r.dias_recencia
+  if (!rows.length) {
+    if (typeof mostrarToast === 'function') mostrarToast('No hay clientes filtrados para exportar.', 'warn');
+    return;
+  }
+
+  const per = ((_cliData && _cliData.kpis && _cliData.kpis.periodo) || (document.getElementById('f-periodo') || {}).value || 'periodo');
+  const segLabels = {
+    todos: 'Todos',
+    A: 'Clase A (80%)',
+    B: 'Clase B (15%)',
+    C: 'Clase C (5%)',
+    riesgo: 'En Riesgo / Caida',
+    mg_bajo: 'Margen Critico <38%',
+  };
+  const filtrosPartes = [
+    `Periodo: ${per}`,
+    `Segmento: ${segLabels[_cliSegmento] || _cliSegmento}`,
+    `Orden: ${_cliOrden}`,
+    `Reglas Negocio: ${(typeof aplicarReglas === 'undefined' || aplicarReglas) ? 'ON' : 'OFF'}`,
+  ];
+  const fUbi = (document.getElementById('f-ubi')?.value || '').trim();
+  const fZona = (document.getElementById('f-zona')?.value || '').trim();
+  const fAse = (document.getElementById('f-asesor')?.value || '').trim();
+  const fDia = ((typeof fechaFiltro !== 'undefined' && fechaFiltro) ? fechaFiltro : (document.getElementById('f-dia')?.value || '')).trim();
+  if (fDia) filtrosPartes.push(`Fecha: ${fDia}`);
+  if (fUbi && fUbi !== 'TODAS') filtrosPartes.push(`Ubi: ${fUbi}`);
+  if (fZona) filtrosPartes.push(`Zona: ${fZona}`);
+  if (fAse) filtrosPartes.push(`Asesor: ${fAse}`);
+  if (_cliBusqueda) filtrosPartes.push(`Busqueda: ${_cliBusqueda}`);
+
+  const columnas = [
+    'Rank', 'Clase ABC', 'RUC / Doc', 'Cliente', 'Asesor', 'Sede',
+    'Facturado Neto USD', '% Part.', '% Acum.', 'Prom. 3M USD', 'Var. vs 3M %',
+  ];
+  if (_cliPuedeVerMargen) {
+    columnas.push('Margen Real USD', '% Margen');
+  }
+  columnas.push('Pedidos', 'Ultima Compra', 'Dias Recencia');
+
+  let totVenta = 0, totMargen = 0, totPed = 0;
+  const filas = rows.map(r => {
+    const vta = Number(r.venta_usd || 0);
+    const mgU = Number(r.margen_usd || 0);
+    const ped = Number(r.pedidos || 0);
+    totVenta += vta;
+    totMargen += mgU;
+    totPed += ped;
+
+    const abcLbl = r.clase_abc === 'R' ? 'FUGA' : (r.clase_abc || '');
+    const fila = [
+      r.rank || '',
+      abcLbl,
+      String(r.ruc || ''),
+      String(r.cliente || ''),
+      String(r.asesor || ''),
+      String(r.zona || ''),
+      Number(vta.toFixed(2)),
+      `${Number(r.pct_part || 0).toFixed(2)}%`,
+      `${Number(r.pct_acum || 0).toFixed(2)}%`,
+      Number(Number(r.prom_3m_usd || 0).toFixed(2)),
+      r.var_vs_3m_pct !== null && r.var_vs_3m_pct !== undefined ? `${Number(r.var_vs_3m_pct).toFixed(1)}%` : 'NUEVO',
     ];
-    lines.push(vals.join(','));
+    if (_cliPuedeVerMargen) {
+      fila.push(Number(mgU.toFixed(2)), `${Number(r.margen_pct || 0).toFixed(2)}%`);
+    }
+    fila.push(ped, r.ultima_compra || '-', Number(r.dias_recencia || 0));
+    return fila;
   });
-  const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `cartera_clientes_${(_cliData.kpis && _cliData.kpis.periodo) || 'periodo'}.csv`;
-  a.click();
+
+  const mgPondTot = totVenta > 0 ? ((totMargen / totVenta) * 100).toFixed(2) : '0.00';
+  const filaTotal = [
+    '', '', '', `TOTAL CARTERA FILTRADA (${rows.length.toLocaleString('en-US')} clientes)`, '', '',
+    Number(totVenta.toFixed(2)), '', '', '', '',
+  ];
+  if (_cliPuedeVerMargen) {
+    filaTotal.push(Number(totMargen.toFixed(2)), `${mgPondTot}%`);
+  }
+  filaTotal.push(totPed, '', '');
+  filas.push(filaTotal);
+
+  let kpisTxt = `RESUMEN EJECUTIVO   |   Clientes Exportados: ${rows.length.toLocaleString('en-US')}   |   Facturado Neto: ${fmtUSD0(totVenta)}   |   Pedidos: ${fmtInt(totPed)}`;
+  if (_cliPuedeVerMargen) {
+    kpisTxt += `   |   Margen Real: ${fmtUSD0(totMargen)} (${mgPondTot}%)`;
+  }
+
+  const hojas = [
+    {
+      nombre: 'Cartera_Clientes_Pareto',
+      kpis_texto: kpisTxt,
+      columnas,
+      filas,
+    },
+  ];
+
+  const evo = (_cliData && _cliData.evolucion_retencion) || [];
+  if (evo.length) {
+    hojas.push({
+      nombre: 'Evolucion_Retencion',
+      columnas: ['Periodo', 'Clientes Activos', 'Base Recurrente USD', 'Clientes Nuevos USD', 'Recuperados USD', '% Retencion'],
+      filas: evo.map(e => [
+        e.periodo || '',
+        Number(e.clientes_activos || 0),
+        Number(Number(e.recurrente_usd || 0).toFixed(2)),
+        Number(Number(e.nuevo_usd || 0).toFixed(2)),
+        Number(Number(e.recuperado_usd || 0).toFixed(2)),
+        `${Number(e.retencion_pct || 0).toFixed(1)}%`,
+      ]),
+    });
+  }
+
+  if (typeof window.enviarPayloadExcelModulo === 'function') {
+    await window.enviarPayloadExcelModulo({
+      titulo: 'Directorio Analitico de Clientes y Pareto ABC',
+      subtitulo: filtrosPartes.join('   •   '),
+      nombre_archivo: `Cartera_Clientes_Pareto_${per}`,
+      hojas,
+    });
+  }
 }
+window.exportarClientesExcel = exportarClientesCSV;
 
 function renderVistaClientes() {
   if (!_cliData) return;
@@ -229,7 +343,7 @@ function renderVistaClientes() {
           <button type="button" onclick="cargarClientesInactivos(30)" class="cli-inac-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-200 text-slate-700 hover:bg-[#074F69] hover:text-white transition" data-dias="30">30 - 59 dias</button>
           <button type="button" onclick="cargarClientesInactivos(60)" class="cli-inac-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-200 text-slate-700 hover:bg-[#074F69] hover:text-white transition" data-dias="60">60 - 89 dias</button>
           <button type="button" onclick="cargarClientesInactivos(90)" class="cli-inac-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-200 text-slate-700 hover:bg-[#074F69] hover:text-white transition" data-dias="90">90+ dias</button>
-          <button type="button" onclick="exportarClientesInactivosCSV()" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#074F69] text-white hover:bg-slate-800 transition">Exportar CSV</button>
+          <button type="button" onclick="exportarClientesInactivosCSV()" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#074F69] text-white hover:bg-slate-800 transition">Exportar Excel</button>
           <button type="button" onclick="togglePanelInactivos()" id="cli-inac-toggle" class="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-300 text-slate-600 hover:bg-slate-100">Ver lista</button>
         </div>
       </div>
@@ -273,7 +387,7 @@ function renderVistaClientes() {
               <option value="recencia" ${_cliOrden === 'recencia' ? 'selected' : ''}>Orden: Mayor Inactividad</option>
             </select>
             <button type="button" onclick="exportarClientesCSV()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-brand-teal text-white text-xs font-semibold transition">
-              Exportar Excel (CSV)
+              Exportar Excel (.xlsx)
             </button>
           </div>
         </div>
@@ -920,33 +1034,60 @@ async function cargarClientesInactivos(dias) {
   }
 }
 
-function exportarClientesInactivosCSV() {
+async function exportarClientesInactivosCSV() {
   if (!_cliInactivosData.length) {
-    cargarClientesInactivos(_cliInactivosDias);
-    return;
+    await cargarClientesInactivos(_cliInactivosDias);
+    if (!_cliInactivosData.length) return;
   }
-  const rows = [['RUC', 'Cliente', 'Ultimo_Asesor', 'Ultima_Compra', 'Dias_Sin_Compra', 'Facturas_2026', 'Venta_2026_USD', 'Telefono', 'Celular', 'Correo', 'Direccion']];
-  _cliInactivosData.forEach(x => {
-    rows.push([
-      x.ruc,
-      String(x.cliente || '').replace(/"/g, '""'),
-      x.asesor,
-      x.ultima_compra,
-      x.dias_sin_compra,
-      x.facturas_2026,
-      x.venta_2026_usd,
-      x.telefono,
-      x.celular,
-      x.correo,
-      String(x.direccion || '').replace(/"/g, '""')
-    ]);
+  const rangoTxt = _cliInactivosDias === 30 ? '30 a 59 dias' : (_cliInactivosDias === 60 ? '60 a 89 dias' : '90+ dias');
+  const fUbi = (document.getElementById('f-ubi')?.value || '').trim();
+  const fZona = (document.getElementById('f-zona')?.value || '').trim();
+  const fAse = (document.getElementById('f-asesor')?.value || '').trim();
+  const filtrosPartes = [`Inactividad: ${rangoTxt}`];
+  if (fUbi) filtrosPartes.push(`Ubi: ${fUbi}`);
+  if (fZona) filtrosPartes.push(`Zona: ${fZona}`);
+  if (fAse) filtrosPartes.push(`Asesor: ${fAse}`);
+
+  let tot26 = 0;
+  const filas = _cliInactivosData.map(x => {
+    const v26 = Number(x.venta_2026_usd || 0);
+    tot26 += v26;
+    return [
+      String(x.ruc || ''),
+      String(x.cliente || ''),
+      String(x.asesor || ''),
+      String(x.ultima_compra || ''),
+      Number(x.dias_sin_compra || 0),
+      Number(x.facturas_2026 || 0),
+      Number(v26.toFixed(2)),
+      String(x.telefono || ''),
+      String(x.celular || ''),
+      String(x.correo || ''),
+      String(x.direccion || ''),
+    ];
   });
-  const csv = '\uFEFF' + rows.map(r => r.map(v => '"' + String(v ?? '') + '"').join(',')).join('\r\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `cartera_sin_atencion_${_cliInactivosDias}d.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  filas.push([
+    '', `TOTAL CARTERA DORMIDA (${_cliInactivosData.length.toLocaleString('en-US')} clientes)`,
+    '', '', '', '', Number(tot26.toFixed(2)), '', '', '', '',
+  ]);
+
+  if (typeof window.enviarPayloadExcelModulo === 'function') {
+    await window.enviarPayloadExcelModulo({
+      titulo: `Cartera sin Atencion — Clientes Dormidos (${rangoTxt})`,
+      subtitulo: filtrosPartes.join('   •   '),
+      nombre_archivo: `Cartera_Sin_Atencion_${_cliInactivosDias}d`,
+      hojas: [
+        {
+          nombre: 'Clientes_Sin_Atencion',
+          kpis_texto: `RESUMEN EJECUTIVO   |   Clientes Dormidos (${rangoTxt}): ${_cliInactivosData.length.toLocaleString('en-US')}   |   Facturacion Acumulada 2026: ${fmtUSD0(tot26)}`,
+          columnas: [
+            'RUC / Doc', 'Cliente', 'Ultimo Asesor', 'Ultima Compra',
+            'Dias Sin Compra', 'Facturas 2026', 'Facturado 2026 USD',
+            'Telefono', 'Celular', 'Correo', 'Direccion',
+          ],
+          filas,
+        },
+      ],
+    });
+  }
 }

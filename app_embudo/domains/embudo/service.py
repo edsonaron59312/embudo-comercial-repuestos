@@ -46,6 +46,7 @@ def _enriquecer_resumen_con_velocimetro_oficial(
     estado_ase_f="",
     asesor_f="",
     aplicar_reglas=True,
+    mantener_cuota_mes=False,
 ):
     if es_multimes or linea_f or usuario_f:
         return resumen_list
@@ -152,11 +153,21 @@ def _enriquecer_resumen_con_velocimetro_oficial(
                         out = {}
                         if df_sub.empty:
                             return out
-                        g = df_sub.groupby("id_vendedor", as_index=False).agg(
+                        df_w = df_sub.copy()
+                        _vb_num = pd.to_numeric(df_w["venta_bruta_usd"], errors="coerce").fillna(0.0)
+                        _nc_num = pd.to_numeric(df_w["notas_credito_usd"], errors="coerce").fillna(0.0)
+                        _vn_num = pd.to_numeric(df_w["venta_neta_usd"], errors="coerce").fillna(0.0)
+                        _comp_s = df_w["comprobante"].fillna("").astype(str).str.strip() if "comprobante" in df_w.columns else pd.Series("", index=df_w.index)
+                        df_w["_comp_fa"] = _comp_s.where((_vb_num > 0.001) & (_comp_s != ""), None)
+                        df_w["_comp_nc"] = _comp_s.where(((_nc_num.abs() > 0.001) | (_vn_num < -0.001)) & (_comp_s != ""), None)
+
+                        g = df_w.groupby("id_vendedor", as_index=False).agg(
                             venta_bruta_usd=("venta_bruta_usd", "sum"),
                             notas_credito_usd=("notas_credito_usd", "sum"),
                             venta_neta_usd=("venta_neta_usd", "sum"),
                             costo_usd=("costo_usd", "sum"),
+                            fac_docs=("_comp_fa", "nunique"),
+                            nc_docs=("_comp_nc", "nunique"),
                             actualizado_en=("actualizado_en", "max"),
                         )
                         for row in g.to_dict(orient="records"):
@@ -171,6 +182,8 @@ def _enriquecer_resumen_con_velocimetro_oficial(
                                 "notas_credito_usd": round(float(row["notas_credito_usd"] or 0.0), 2),
                                 "venta_neta_usd": vn,
                                 "costo_usd": co,
+                                "fac_docs": int(row.get("fac_docs") or 0),
+                                "nc_docs": int(row.get("nc_docs") or 0),
                                 "margen_pct": round(((vn - co) / vn) * 100.0, 2) if vn != 0 else 0.0,
                                 "cuota_usd": cuota_m,
                                 "actualizado_en": row.get("actualizado_en") or "",
@@ -193,9 +206,10 @@ def _enriquecer_resumen_con_velocimetro_oficial(
                                 "actualizado_en": "",
                             }
                     if f_ini and f_fin:
-                        df_r = df_det[(df_det["fecha"] >= f_ini) & (df_det["fecha"] <= f_fin)]
+                        _f_dia_col = df_det["fecha"].astype(str).str.slice(0, 10)
+                        df_r = df_det[(_f_dia_col >= f_ini) & (_f_dia_col <= f_fin)]
                         mapa_rango = _agrupar_por_vend(df_r)
-            elif f_ini and f_fin:
+            if mapa_rango is None and f_ini and f_fin:
                 existe_d = c_vel.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='velocimetro_oficial_diario'"
                 ).fetchone()
@@ -253,7 +267,9 @@ def _enriquecer_resumen_con_velocimetro_oficial(
                 cuota_mes_v = float(vm.get("cuota_usd") or 0.0) if vm else 0.0
                 meta_esp_v = float(rec.get("Meta_Esperada_USD") or 0.0)
                 meta_mes_v = float(rec.get("Meta_Mes_USD") or 0.0)
-                if meta_esp_v > 0:
+                if mantener_cuota_mes:
+                    cuota_din = round(cuota_mes_v if cuota_mes_v > 0 else meta_mes_v, 2)
+                elif meta_esp_v > 0:
                     cuota_din = round(meta_esp_v, 2)
                 elif meta_mes_v > 0:
                     cuota_din = round(meta_mes_v, 2)
@@ -267,15 +283,21 @@ def _enriquecer_resumen_con_velocimetro_oficial(
                 rec["Oficial_NC_USD"] = round(float(vr.get("notas_credito_usd") or 0.0), 2) if vr else 0.0
                 rec["Oficial_Venta_Neta_USD"] = round(float(vr.get("venta_neta_usd") or 0.0), 2) if vr else 0.0
                 rec["Oficial_Costo_USD"] = round(float(vr.get("costo_usd") or 0.0), 2) if vr else 0.0
+                rec["Oficial_Facturas_Docs"] = int(vr.get("fac_docs") or 0) if vr else 0
+                rec["Oficial_NC_Docs"] = int(vr.get("nc_docs") or 0) if vr else 0
                 rec["Oficial_Cuota_USD"] = cuota_din
                 rec["Oficial_Margen_Pct"] = round(float(vr.get("margen_pct") or 0.0), 2) if vr else 0.0
                 rec["Oficial_Actualizado_En"] = (vr.get("actualizado_en") if vr else (vm.get("actualizado_en") if vm else "")) or ""
-        elif vm:
+        elif vm and not (f_ini and f_fin):
             rec["Oficial_Activo"] = True
             rec["Oficial_Venta_Bruta_USD"] = round(float(vm.get("venta_bruta_usd") or 0.0), 2)
             rec["Oficial_NC_USD"] = round(float(vm.get("notas_credito_usd") or 0.0), 2)
             rec["Oficial_Venta_Neta_USD"] = round(float(vm.get("venta_neta_usd") or 0.0), 2)
             rec["Oficial_Costo_USD"] = round(float(vm.get("costo_usd") or 0.0), 2)
+            if "fac_docs" in vm:
+                rec["Oficial_Facturas_Docs"] = int(vm.get("fac_docs") or 0)
+            if "nc_docs" in vm:
+                rec["Oficial_NC_Docs"] = int(vm.get("nc_docs") or 0)
             rec["Oficial_Cuota_USD"] = round(float(vm.get("cuota_usd") or 0.0), 2)
             rec["Oficial_Margen_Pct"] = round(float(vm.get("margen_pct") or 0.0), 2)
             rec["Oficial_Actualizado_En"] = vm.get("actualizado_en") or ""

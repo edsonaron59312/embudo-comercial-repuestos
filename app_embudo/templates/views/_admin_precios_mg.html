@@ -23,6 +23,7 @@
         <button type="button" onclick="cargarAuditoriaPreciosMgAdmin(true)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-teal text-white hover:opacity-90">Sincronizar Precios Spring ERP</button>
         <button type="button" onclick="exportarPreciosMgCSV('lineas')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-700 text-white hover:bg-slate-800">CSV Lineas</button>
         <button type="button" onclick="exportarPreciosMgCSV('plantilla_erp')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800">CSV Plantilla Global ERP</button>
+        <button type="button" onclick="exportarPreciosMgExcel()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm transition">Exportar Excel (.xlsx)</button>
       </div>
     </div>
 
@@ -136,7 +137,7 @@
             <th class="px-2 py-2 text-right whitespace-nowrap">Stock Disp/Tot</th>
             <th class="px-2 py-2 text-right whitespace-nowrap text-rose-300">Comprom.</th>
             <th class="px-2 py-2 text-center whitespace-nowrap">Mon.</th>
-            <th class="px-2 py-2 text-right whitespace-nowrap bg-slate-900">Costo Kardex</th>
+            <th class="px-2 py-2 text-right whitespace-nowrap bg-slate-900" title="Mayor entre Costo Promedio Móvil y Último Costo de Entrada en Kardex (solo con stock > 0)">Costo Techo Pricing</th>
             <th class="px-2 py-2 text-right whitespace-nowrap bg-slate-900">Precio Global</th>
             <th class="px-2 py-2 text-right whitespace-nowrap bg-slate-900">Mg% Lista</th>
             <th class="px-2 py-2 text-right whitespace-nowrap">Ult. Venta</th>
@@ -152,4 +153,4 @@
     </div>
   </section>
 </div>
-<script src="/static/js/admin_precios_mg.js?v=20261206"></script>
+<script src="{{ asset_url('js/admin_precios_mg.js') if asset_url is defined else '/static/js/admin_precios_mg.js?v=20261207122005' }}"></script>

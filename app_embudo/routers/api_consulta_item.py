@@ -2,7 +2,20 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app_embudo.core.security import DataScope, get_data_scope, require_roles
 from app_embudo.integrations.spring_erp import open_spring_connection
 
-router = APIRouter(prefix="/api/consulta-item", tags=["Consulta Stock y Precio Live"], dependencies=[Depends(require_roles("ADMIN_MAESTRO", "GERENCIA_REPUESTOS"))])
+router = APIRouter(
+    prefix="/api/consulta-item",
+    tags=["Consulta Stock y Precio Live"],
+    dependencies=[
+        Depends(
+            require_roles(
+                "ADMIN_MAESTRO",
+                "GERENCIA_REPUESTOS",
+                "JEFE_ABASTECIMIENTO",
+                "JEFE_COMERCIAL",
+            )
+        )
+    ],
+)
 
 
 def _clean_str(val):
@@ -279,6 +292,51 @@ def resumen_item_live(codigo: str, scope: DataScope = Depends(get_data_scope)):
         except Exception:
             pass
 
+        # 6b. En Transito entre Almacenes hacia destino (WH_TransaccionHeader TIE pendientes)
+        trans_dest_map = {}
+        total_en_transito_alm = 0.0
+        try:
+            cur.execute("""
+                SELECT
+                    LTRIM(RTRIM(ISNULL(h.TransferenciaAlmacenCodigo, ''))) AS AlmDest,
+                    LTRIM(RTRIM(ISNULL(ad.DescripcionLocal, h.TransferenciaAlmacenCodigo))) AS AlmDestDesc,
+                    LTRIM(RTRIM(ISNULL(ad.AlmacenRegion, ''))) AS RegCod,
+                    SUM(
+                        CASE
+                            WHEN ISNULL(d.Cantidad, 0) - ISNULL(d.CantidadRecibida, 0) > 0
+                            THEN ISNULL(d.Cantidad, 0) - ISNULL(d.CantidadRecibida, 0)
+                            ELSE 0
+                        END
+                    ) AS EnCamino
+                FROM WH_TransaccionDetalle d WITH (NOLOCK)
+                INNER JOIN WH_TransaccionHeader h WITH (NOLOCK)
+                    ON d.CompaniaSocio = h.CompaniaSocio
+                   AND d.TipoDocumento = h.TipoDocumento
+                   AND d.NumeroDocumento = h.NumeroDocumento
+                LEFT JOIN WH_AlmacenMast ad WITH (NOLOCK)
+                    ON ad.AlmacenCodigo = h.TransferenciaAlmacenCodigo
+                WHERE d.Item = ?
+                  AND h.TransaccionCodigo = 'TIE'
+                  AND ISNULL(h.Estado, '') <> 'AN'
+                  AND ISNULL(h.TransferenciaAnuladaFlag, 'N') <> 'S'
+                  AND ISNULL(d.TransferenciaAnuladaFlag, 'N') <> 'S'
+                  AND ISNULL(h.TransferenciaRecibidaFlag, 'N') = 'N'
+                  AND ISNULL(h.TransferenciaAlmacenCodigo, '') <> ''
+                  AND h.FechaDocumento >= DATEADD(DAY, -365, GETDATE())
+                GROUP BY
+                    LTRIM(RTRIM(ISNULL(h.TransferenciaAlmacenCodigo, ''))),
+                    LTRIM(RTRIM(ISNULL(ad.DescripcionLocal, h.TransferenciaAlmacenCodigo))),
+                    LTRIM(RTRIM(ISNULL(ad.AlmacenRegion, '')))
+            """, (cod,))
+            for r in cur.fetchall():
+                alm_k = _clean_str(r[0])
+                val_tr = round(_to_float(r[3]), 2)
+                if alm_k and val_tr > 0:
+                    total_en_transito_alm += val_tr
+                    trans_dest_map[alm_k] = (val_tr, _clean_str(r[1]) or alm_k, _clean_str(r[2]) or "OTROS")
+        except Exception:
+            pass
+
         # 7. Detalle x Almacen y Lotes (WH_ItemAlmacenLote)
         cur.execute("""
             SELECT
@@ -337,6 +395,7 @@ def resumen_item_live(codigo: str, scope: DataScope = Depends(get_data_scope)):
                     "stock_comprometido_ped": comp_ped,
                     "pendientes": round(max(pend_ped, pend_oc, st_ped), 2),
                     "en_requisicion": en_req,
+                    "en_transito_llegada": trans_dest_map.get(alm_cod, (0.0, "", ""))[0],
                     "stock_disponible": 0.0,
                     "lotes": [],
                 }
@@ -355,6 +414,30 @@ def resumen_item_live(codigo: str, scope: DataScope = Depends(get_data_scope)):
                 "costo_usd": round(c_prom, 2) if scope.ver_costos else 0.0,
                 "fecha_ingreso": _fmt_date(r[10]),
             })
+
+        # Asegurar que almacenes destino con mercaderia en camino aparezcan aunque hoy tengan 0 stock fisico
+        for alm_dest_k, (val_tr, desc_dest, reg_dest) in trans_dest_map.items():
+            if alm_dest_k not in almacenes_map:
+                st_prot, st_ped = protegido_map.get(alm_dest_k, (0.0, 0.0))
+                comp_ped, pend_ped = ped_alm_map.get(alm_dest_k, (0.0, 0.0))
+                pend_oc = oc_alm_map.get(alm_dest_k, 0.0)
+                en_req = req_alm_map.get(alm_dest_k, 0.0)
+                almacenes_map[alm_dest_k] = {
+                    "almacen": alm_dest_k,
+                    "descripcion": desc_dest,
+                    "region": reg_dest,
+                    "region_desc": reg_dest,
+                    "venta_flag": True,
+                    "stock_actual": 0.0,
+                    "stock_protegido": st_prot,
+                    "stock_comprometido": 0.0,
+                    "stock_comprometido_ped": comp_ped,
+                    "pendientes": round(max(pend_ped, pend_oc, st_ped), 2),
+                    "en_requisicion": en_req,
+                    "en_transito_llegada": val_tr,
+                    "stock_disponible": 0.0,
+                    "lotes": [],
+                }
 
         total_stock_actual = 0.0
         total_protegido = 0.0
@@ -450,6 +533,7 @@ def resumen_item_live(codigo: str, scope: DataScope = Depends(get_data_scope)):
                 "total_requisicion": round(total_requisicion, 2),
                 "total_disponible": round(total_disponible, 2),
                 "total_en_oc": round(total_en_oc, 2),
+                "total_en_transito_alm": round(total_en_transito_alm, 2),
             },
             "almacenes": almacenes,
         }
@@ -464,7 +548,7 @@ def cargar_tab_item_live(tab_name: str, codigo: str):
     tab = _clean_str(tab_name).lower()
     if not cod:
         raise HTTPException(status_code=400, detail="Codigo requerido")
-    if tab not in ("ventas", "precios", "oc", "comprometidos", "alternativos"):
+    if tab not in ("ventas", "precios", "oc", "comprometidos", "alternativos", "transferencias"):
         raise HTTPException(status_code=400, detail="Pestana no valida")
 
     conn = open_spring_connection()
@@ -668,6 +752,125 @@ def cargar_tab_item_live(tab_name: str, codigo: str):
                     "precio_base": round(_to_float(r[8]), 2),
                     "estado": _clean_str(r[9]),
                 })
+            return {"tab": tab, "rows": rows_out}
+
+        if tab == "transferencias":
+            rows_out = []
+            # 1) Transferencias NT despachadas (TIE / TRA)
+            cur.execute("""
+                SELECT TOP 80
+                    LTRIM(RTRIM(ISNULL(h.TransaccionCodigo, 'TIE'))) AS TransCod,
+                    LTRIM(RTRIM(ISNULL(h.TipoDocumento, 'NT'))) AS TipoDoc,
+                    LTRIM(RTRIM(ISNULL(h.NumeroDocumento, ''))) AS NroDoc,
+                    h.FechaDocumento,
+                    DATEDIFF(DAY, h.FechaDocumento, GETDATE()) AS Dias,
+                    LTRIM(RTRIM(ISNULL(h.AlmacenCodigo, ''))) AS OrigCod,
+                    LTRIM(RTRIM(ISNULL(ao.DescripcionLocal, h.AlmacenCodigo))) AS OrigDesc,
+                    CASE WHEN h.TransaccionCodigo = 'TRA'
+                         THEN LTRIM(RTRIM(ISNULL(h.AlmacenTraslado, '')))
+                         ELSE LTRIM(RTRIM(ISNULL(h.TransferenciaAlmacenCodigo, ''))) END AS DestCod,
+                    LTRIM(RTRIM(ISNULL(h.TransferenciaRecibidaFlag, 'N'))) AS RecFlag,
+                    LTRIM(RTRIM(ISNULL(h.TransferenciaNumeroDocumento, ''))) AS NroTII,
+                    LTRIM(RTRIM(ISNULL(h.ComercialGuiaNumero, ''))) AS Guia,
+                    LTRIM(RTRIM(ISNULL(h.ReferenciaNumeroDocumento, ''))) AS RefRQ,
+                    ISNULL(d.Cantidad, 0) AS Enviada,
+                    ISNULL(d.CantidadRecibida, 0) AS Recibida,
+                    LTRIM(RTRIM(ISNULL(h.UltimoUsuario, ''))) AS Usuario,
+                    LTRIM(RTRIM(ISNULL(h.Comentario, ''))) AS Comentario
+                FROM WH_TransaccionDetalle d WITH (NOLOCK)
+                INNER JOIN WH_TransaccionHeader h WITH (NOLOCK)
+                    ON d.CompaniaSocio = h.CompaniaSocio
+                   AND d.TipoDocumento = h.TipoDocumento
+                   AND d.NumeroDocumento = h.NumeroDocumento
+                LEFT JOIN WH_AlmacenMast ao WITH (NOLOCK) ON ao.AlmacenCodigo = h.AlmacenCodigo
+                WHERE d.Item = ?
+                  AND ISNULL(h.Estado, '') <> 'AN'
+                  AND ISNULL(h.TransferenciaAnuladaFlag, 'N') <> 'S'
+                  AND (
+                      (h.TransaccionCodigo = 'TIE' AND ISNULL(h.TransferenciaAlmacenCodigo, '') <> '')
+                      OR (h.TransaccionCodigo = 'TRA' AND ISNULL(h.AlmacenTraslado, '') <> '' AND h.AlmacenCodigo <> h.AlmacenTraslado)
+                  )
+                ORDER BY
+                    CASE WHEN h.TransaccionCodigo = 'TIE' AND ISNULL(h.TransferenciaRecibidaFlag, 'N') = 'N' THEN 0 ELSE 1 END ASC,
+                    h.FechaDocumento DESC
+            """, (cod,))
+            for r in cur.fetchall():
+                tcod = _clean_str(r[0])
+                tdoc = _clean_str(r[1])
+                ndoc = _clean_str(r[2])
+                rec_f = "S" if tcod == "TRA" else _clean_str(r[8]).upper()
+                env = round(_to_float(r[12]), 2)
+                rec = env if (tcod == "TRA" or (rec_f == "S" and _to_float(r[13]) <= 0)) else round(_to_float(r[13]), 2)
+                pend = round(max(0.0, env - rec), 2) if rec_f != "S" else 0.0
+                rows_out.append({
+                    "etapa": "DIRECTO (TRA)" if tcod == "TRA" else ("RECIBIDO" if rec_f == "S" else "EN CAMINO (TIE)"),
+                    "documento": f"{tdoc}-{ndoc}",
+                    "tipo_doc": tdoc,
+                    "numero": ndoc,
+                    "guia": _clean_str(r[10]),
+                    "rq_ref": f"RQ-{_clean_str(r[11])}" if _clean_str(r[11]) else "",
+                    "fecha": _fmt_date(r[3]),
+                    "dias": int(_to_float(r[4], 0)) if rec_f != "S" else 0,
+                    "origen": _clean_str(r[5]),
+                    "origen_desc": _clean_str(r[6]),
+                    "destino": _clean_str(r[7]),
+                    "ingreso_tii": _clean_str(r[9]),
+                    "enviada": env,
+                    "recibida": rec,
+                    "en_camino": pend,
+                    "usuario": _clean_str(r[14]),
+                    "comentario": _clean_str(r[15]),
+                })
+
+            # 2) Requisiciones RQ de transferencia aprobadas/en revision pendientes de despachar
+            try:
+                cur.execute("""
+                    SELECT TOP 30
+                        LTRIM(RTRIM(rc.RequisicionNumero)) AS NroRQ,
+                        LTRIM(RTRIM(ISNULL(rc.Estado, ''))) AS EstCab,
+                        rc.FechaPreparacion,
+                        DATEDIFF(DAY, rc.FechaPreparacion, GETDATE()) AS Dias,
+                        LTRIM(RTRIM(ISNULL(rc.AlmacenCodigo, ''))) AS OrigCod,
+                        LTRIM(RTRIM(ISNULL(rc.DireccionDestino, ''))) AS DestCod,
+                        ISNULL(rd.CantidadPedida, 0) AS Pedida,
+                        ISNULL(rd.CantidadRecibida, 0) AS Atendida,
+                        LTRIM(RTRIM(ISNULL(rc.UltimoUsuario, ''))) AS Usuario,
+                        LTRIM(RTRIM(ISNULL(rc.Comentarios, ''))) AS Coment
+                    FROM WH_RequisicionDetalle rd WITH (NOLOCK)
+                    INNER JOIN WH_Requisiciones rc WITH (NOLOCK)
+                        ON rc.CompaniaSocio = rd.CompaniaSocio AND rc.RequisicionNumero = rd.RequisicionNumero
+                    WHERE rd.Item = ?
+                      AND rc.ComprasAlmacenFlag = 'A'
+                      AND ISNULL(rc.Estado, '') IN ('AP', 'RV')
+                      AND ISNULL(rd.Estado, '') NOT IN ('AN', 'CE', 'CO')
+                      AND (ISNULL(rd.CantidadPedida, 0) - ISNULL(rd.CantidadRecibida, 0)) > 0
+                    ORDER BY rc.FechaPreparacion DESC
+                """, (cod,))
+                for r in cur.fetchall():
+                    ped = round(_to_float(r[6]), 2)
+                    ate = round(_to_float(r[7]), 2)
+                    pend = round(max(0.0, ped - ate), 2)
+                    rows_out.insert(0, {
+                        "etapa": f"RQ POR DESPACHAR ({_clean_str(r[1])})",
+                        "documento": f"RQ-{_clean_str(r[0])}",
+                        "tipo_doc": "RQ",
+                        "numero": _clean_str(r[0]),
+                        "guia": "",
+                        "rq_ref": f"RQ-{_clean_str(r[0])}",
+                        "fecha": _fmt_date(r[2]),
+                        "dias": int(_to_float(r[3], 0)),
+                        "origen": _clean_str(r[4]),
+                        "origen_desc": _clean_str(r[4]),
+                        "destino": _clean_str(r[5]),
+                        "ingreso_tii": "",
+                        "enviada": ped,
+                        "recibida": ate,
+                        "en_camino": pend,
+                        "usuario": _clean_str(r[8]),
+                        "comentario": _clean_str(r[9]),
+                    })
+            except Exception:
+                pass
             return {"tab": tab, "rows": rows_out}
 
         # tab == "alternativos"

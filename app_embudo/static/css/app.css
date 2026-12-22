@@ -4,9 +4,12 @@
   --brand-teal: #074F69;
   --brand-teal-hover: #0A6585;
   --brand-accent: #0284c7;
-  --surface-canvas: #f8fafc;
-  --surface-card: #ffffff;
-  --border-subtle: rgba(226, 232, 240, 0.85);
+  --surface-canvas: #e9eef4;
+  --surface-card: #f4f7fa;
+  --surface-soft: #ecf1f6;
+  --surface-muted: #e2e9f0;
+  --border-subtle: rgba(203, 213, 225, 0.85);
+  --text-primary: #1e293b;
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -16,8 +19,79 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   background-color: var(--surface-canvas) !important;
-  color: #0f172a;
+  color: var(--text-primary);
   letter-spacing: -0.006em;
+}
+
+/* ==========================================================================
+   PALETA CORPORATIVA SUAVE / PASTEL (CONFORT VISUAL EN TODAS LAS VISTAS)
+   Reduce el brillo del blanco puro (#ffffff) y suaviza el contraste sin pasar a modo oscuro.
+   ========================================================================== */
+html:not(.dark-mode) body,
+html:not(.dark-mode) main,
+html:not(.dark-mode) #panel-radar-margen,
+html:not(.dark-mode) #panel-consulta-stock,
+html:not(.dark-mode) #panel-transito-almacenes {
+  background-color: var(--surface-canvas) !important;
+  color: var(--text-primary);
+}
+
+html:not(.dark-mode) main .bg-white,
+html:not(.dark-mode) main [class*="bg-white/"],
+html:not(.dark-mode) header .bg-white,
+html:not(.dark-mode) #tc-login-overlay .tc-login-card,
+html:not(.dark-mode) #alerta-facturacion-drawer,
+html:not(.dark-mode) #modal-radiografia > div,
+html:not(.dark-mode) #modal-detalle > div,
+html:not(.dark-mode) #modal-doc-transferencia > div {
+  background-color: var(--surface-card) !important;
+}
+
+html:not(.dark-mode) main .bg-slate-50,
+html:not(.dark-mode) main .bg-gray-50,
+html:not(.dark-mode) main [class*="bg-slate-50/"],
+html:not(.dark-mode) main [class*="bg-gray-50/"],
+html:not(.dark-mode) #modal-doc-transferencia .bg-slate-50,
+html:not(.dark-mode) #modal-detalle .bg-slate-50 {
+  background-color: var(--surface-soft) !important;
+}
+
+html:not(.dark-mode) main .bg-slate-100,
+html:not(.dark-mode) main .bg-gray-100,
+html:not(.dark-mode) main [class*="bg-slate-100/"],
+html:not(.dark-mode) main [class*="bg-gray-100/"] {
+  background-color: var(--surface-muted) !important;
+}
+
+html:not(.dark-mode) main .text-slate-900,
+html:not(.dark-mode) main .text-gray-900,
+html:not(.dark-mode) main .text-black,
+html:not(.dark-mode) #modal-doc-transferencia .text-slate-900,
+html:not(.dark-mode) #modal-detalle .text-slate-900 {
+  color: #1e293b !important;
+}
+
+html:not(.dark-mode) main .text-slate-800,
+html:not(.dark-mode) main .text-gray-800 {
+  color: #293548 !important;
+}
+
+html:not(.dark-mode) main .border-slate-200,
+html:not(.dark-mode) main .border-gray-200 {
+  border-color: #d5dfe9 !important;
+}
+
+html:not(.dark-mode) main .border-slate-100,
+html:not(.dark-mode) main .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e0e8f0 !important;
+}
+
+html:not(.dark-mode) input:not([type="checkbox"]):not([type="radio"]):not(#tc-login-user):not(#tc-login-pass),
+html:not(.dark-mode) select:not(#f-periodo),
+html:not(.dark-mode) textarea {
+  background-color: #f7f9fc !important;
+  border-color: #cbd5e1 !important;
+  color: #1e293b !important;
 }
 
 h1, h2, h3, #kpi-cot-u, #kpi-m-cot, #kpi-ped-u, #kpi-m-neto, #kpi-nc-usd {
@@ -76,11 +150,11 @@ code, pre, .font-mono {
    2. TOPBAR & PILDORAS DE FILTRO (Glassmorphism + Clean Inputs)
    ========================================================================== */
 #topbar {
-  background-color: rgba(255, 255, 255, 0.86) !important;
+  background-color: rgba(241, 245, 249, 0.90) !important;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(226, 232, 240, 0.85) !important;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02) !important;
+  border-bottom: 1px solid rgba(203, 213, 225, 0.85) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
 }
 html.dark-mode #topbar {
   background-color: rgba(15, 23, 42, 0.86) !important;
@@ -138,17 +212,45 @@ main input:focus {
 main .bg-white.rounded-xl,
 main .bg-white.rounded-2xl,
 main .bg-white.rounded-lg {
-  border-radius: 14px !important;
-  border: 1px solid rgba(226, 232, 240, 0.85) !important;
+  border-radius: 12px !important;
+  border: 1px solid rgba(203, 213, 225, 0.8) !important;
   box-shadow:
     0 1px 2px rgba(15, 23, 42, 0.025),
-    0 8px 24px -8px rgba(15, 23, 42, 0.045) !important;
+    0 6px 18px -10px rgba(15, 23, 42, 0.05) !important;
+}
+
+/* Compactar tarjetas KPI y barras superiores para dar protagonismo a las tablas */
+main {
+  padding-top: 0.75rem !important;
+  padding-bottom: 0.75rem !important;
+}
+main > div.space-y-5,
+main > section.space-y-5,
+main .space-y-5 {
+  row-gap: 0.75rem;
+}
+main .grid.gap-3 > div.rounded-xl,
+main .grid.gap-4 > div.rounded-xl,
+main .grid.gap-3 > div.rounded-lg,
+#tr-kpis-grid > div {
+  padding: 0.58rem 0.8rem !important;
+}
+main .grid > div.rounded-xl .text-2xl,
+main .grid > div.rounded-xl .text-xl,
+#tr-kpis-grid .text-xl {
+  font-size: 1.05rem !important;
+  line-height: 1.3 !important;
+  margin-top: 0.1rem !important;
+}
+main .grid > div.rounded-xl .text-lg {
+  font-size: 0.98rem !important;
+  line-height: 1.25 !important;
 }
 
 .tc-kpi-card {
   position: relative;
   overflow: hidden;
-  padding: 1.1rem 1.15rem !important;
+  padding: 0.62rem 0.85rem !important;
   transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, border-color 180ms ease;
 }
 .tc-kpi-card:hover {
@@ -201,12 +303,12 @@ main .bg-white.rounded-lg {
 }
 html:not(.dark-mode) .tc-segmented > button.bg-brand-dark,
 html:not(.dark-mode) .tc-segmented > button.bg-brand-teal {
-  background: #ffffff !important;
-  color: #0f172a !important;
+  background: #f8fafc !important;
+  color: #1e293b !important;
   box-shadow:
-    0 1px 3px rgba(15, 23, 42, 0.10),
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    0 0 0 1px rgba(15, 23, 42, 0.04) !important;
+    0 1px 3px rgba(15, 23, 42, 0.09),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 0 0 1px rgba(148, 163, 184, 0.25) !important;
 }
 html.dark-mode .tc-segmented {
   background-color: #0b1324 !important;
@@ -262,8 +364,8 @@ table tbody td {
 
 /* Hover sutil de alta gama en lugar del turquesa saturado */
 html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not([class*="bg-slate-100"]):hover > td {
-  background-color: #f1f5f9 !important;
-  color: #0f172a !important;
+  background-color: #e6eef6 !important;
+  color: #1e293b !important;
   transition: background-color 100ms ease;
 }
 html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not([class*="bg-slate-100"]):hover > td:first-child {
@@ -427,6 +529,106 @@ html.tc-density-compact table th {
   line-height: 1.25 !important;
 }
 
+/* ==========================================================================
+   7. TARJETAS DIAGNOSTICO INTELIGENTE (MODO CLARO Y MODO OSCURO)
+   ========================================================================== */
+html:not(.dark-mode) .tc-ia-box {
+  background: linear-gradient(135deg, #e7f2fa 0%, #f3f7fb 52%, #e6f5ee 100%) !important;
+  border: 1px solid #b8d8eb !important;
+  border-left: 4px solid #074F69 !important;
+  color: #1e293b !important;
+  box-shadow: 0 2px 10px -4px rgba(7, 79, 105, 0.08) !important;
+}
+html:not(.dark-mode) .tc-ia-icon {
+  background-color: #dceefa !important;
+  border: 1px solid #b8d8eb !important;
+  color: #074F69 !important;
+}
+html:not(.dark-mode) .tc-ia-badge {
+  background-color: #dceefa !important;
+  border: 1px solid #b8d8eb !important;
+  color: #074F69 !important;
+}
+html:not(.dark-mode) .tc-ia-chip {
+  background-color: #f7f9fc !important;
+  border: 1px solid #d5dfe9 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+html:not(.dark-mode) button.tc-ia-chip:hover {
+  border-color: #7dd3fc !important;
+  background-color: #f8fafc !important;
+}
+
+html.dark-mode .tc-ia-box {
+  background: linear-gradient(135deg, #0f172a 0%, #102a3f 55%, #0f172a 100%) !important;
+  border: 1px solid rgba(56, 189, 248, 0.28) !important;
+  border-left: 4px solid #38bdf8 !important;
+  color: #e2e8f0 !important;
+  box-shadow: 0 4px 16px -4px rgba(2, 8, 23, 0.5) !important;
+}
+html.dark-mode .tc-ia-icon {
+  background-color: rgba(56, 189, 248, 0.16) !important;
+  border: 1px solid rgba(125, 211, 252, 0.3) !important;
+  color: #7dd3fc !important;
+}
+html.dark-mode .tc-ia-badge {
+  background-color: rgba(255, 255, 255, 0.09) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #bae6fd !important;
+}
+html.dark-mode .tc-ia-chip {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+html.dark-mode button.tc-ia-chip:hover {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(125, 211, 252, 0.4) !important;
+}
+
+/* ==========================================================================
+   8. TABLA EJECUTIVA COMPACTA DE ALTA DENSIDAD (TABLERO GENERAL)
+   ========================================================================== */
+table.tc-compact-table thead th {
+  padding-top: 0.4rem !important;
+  padding-bottom: 0.4rem !important;
+  font-size: 10px !important;
+  letter-spacing: 0.04em !important;
+}
+table.tc-compact-table tbody td,
+table.tc-compact-table tfoot td {
+  padding-top: 0.32rem !important;
+  padding-bottom: 0.32rem !important;
+  line-height: 1.22 !important;
+}
+html:not(.dark-mode) table.tc-compact-table tfoot tr.tc-compact-tfoot > td {
+  background-color: #e2e8f0 !important;
+  color: #0f172a !important;
+  border-top: 1.5px solid #94a3b8 !important;
+}
+html.dark-mode table.tc-compact-table tfoot tr.tc-compact-tfoot > td {
+  background-color: #1e293b !important;
+  color: #f8fafc !important;
+  border-top: 1.5px solid #475569 !important;
+}
+html:not(.dark-mode) table.tc-compact-table tbody tr.tc-zone-hdr > td {
+  background-color: #f1f5f9 !important;
+  border-top: 1px solid #cbd5e1 !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+}
+html:not(.dark-mode) table.tc-compact-table tbody tr.tc-zone-hdr:hover > td {
+  background-color: #e2e8f0 !important;
+  box-shadow: none !important;
+}
+html.dark-mode table.tc-compact-table tbody tr.tc-zone-hdr > td {
+  background-color: #17253b !important;
+  border-top: 1px solid #334155 !important;
+  border-bottom: 1px solid #334155 !important;
+}
+html.dark-mode table.tc-compact-table tbody tr.tc-zone-hdr:hover > td {
+  background-color: #1e293b !important;
+  box-shadow: none !important;
+}
+
 /* Modo Presentacion Gerencial */
 html.tc-presentation-mode #sidebar,
 html.tc-presentation-mode #sidebar-overlay,
@@ -507,4 +709,28 @@ html.tc-auth-locked body > *:not(#tc-login-overlay) {
   #vista-cotizaciones { display: block !important; }
   #cot-panel-doc { width: 100% !important; max-width: 100% !important; border: none !important; box-shadow: none !important; }
   body { background: white !important; }
+}
+
+/* Colapsable para paneles Diagnostico Inteligente (contraido por defecto) */
+.tc-ia-box.tc-ia-collapsed .tc-ia-body {
+  display: none !important;
+}
+.tc-ia-box:not(.tc-ia-collapsed) .tc-ia-chevron {
+  transform: rotate(180deg);
+}
+html:not(.dark-mode) .tc-ia-toggle-btn {
+  background-color: #ffffff;
+  border: 1px solid #93c5fd;
+  color: #074F69;
+}
+html:not(.dark-mode) .tc-ia-toggle-btn:hover {
+  background-color: #dceefa;
+}
+html.dark-mode .tc-ia-toggle-btn {
+  background-color: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+html.dark-mode .tc-ia-toggle-btn:hover {
+  background-color: rgba(56, 189, 248, 0.18);
 }

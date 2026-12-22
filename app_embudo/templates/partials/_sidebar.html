@@ -4,8 +4,8 @@
         <div class="flex items-center gap-2.5 min-w-0 flex-1">
           <div class="w-8 h-8 rounded-lg bg-brand-teal text-white font-bold text-xs flex items-center justify-center shrink-0 tracking-tight"><svg viewBox="0 0 40 40" class="w-6 h-6" xmlns="http://www.w3.org/2000/svg"><path d="M7 8 H33 V15.5 H28.5 V13 H23.8 V28.5 H27 V33 H13 V28.5 H16.2 V13 H11.5 V15.5 H7 Z" fill="#D9531E" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="miter"/></svg></div>
           <div class="sb-label min-w-0">
-            <p class="text-xs font-bold text-white truncate">Embudo Repuestos</p>
-            <p class="text-[10px] text-slate-400 truncate">BI Analytics-By Edson Velasquez</p>
+            <p class="text-xs font-extrabold tracking-wide text-white truncate">TRACTO PULSO</p>
+            <p class="text-[10px] text-sky-300/90 font-medium truncate">Inteligencia Comercial</p>
           </div>
         </div>
         <button onclick="toggleMobileSidebar(false)" class="lg:hidden text-slate-400 hover:text-white p-1" title="Cerrar menu">
@@ -50,6 +50,21 @@
           <span class="sb-label truncate">Evolucion Historica</span>
         </button>
 
+        <button id="nav-almacen-dashboard" onclick="irADashboardAlmacen()" title="Dashboard de Almacen (Facturacion, Documentos y Zonas)" class="hidden sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/><path stroke-linecap="round" stroke-linejoin="round" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"/></svg>
+          <span class="sb-label truncate">Dashboard</span>
+        </button>
+
+        <button id="nav-almacen" onclick="irAEvolutivoAlmacen()" title="Evolutivo Almacen (Asesor y Sede)" class="hidden sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+          <span class="sb-label truncate">Evolutivo Almacen</span>
+        </button>
+
+        <button id="nav-almacen-facturas" onclick="irAFacturacionAlmacen()" title="Facturacion Almacen (Facturas e Items en USD)" class="hidden sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>
+          <span class="sb-label truncate">Facturacion (USD)</span>
+        </button>
+
 
         <button id="nav-cotizaciones" onclick="cambiarVista('cotizaciones')" title="Cotizaciones (Documentos)" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
@@ -69,28 +84,33 @@
           <span class="sb-label truncate">Promociones / Regalos</span>
         </button>
 
-        <button id="nav-mlpricing" onclick="cambiarVista('mlpricing')" title="Pricing ML y Piloto A/B en Tiempo Real" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+        <button id="nav-mlpricing" onclick="cambiarVista('mlpricing')" title="Precios Inteligentes y Piloto A/B en Tiempo Real" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
-          <span class="sb-label truncate">Pricing ML &amp; Piloto A/B</span>
+          <span class="sb-label truncate">Precios IA y Piloto A/B</span>
         </button>
 
         <button id="nav-admin" onclick="cambiarVista('admin')" title="Administrador de Reglas" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
           <span class="sb-label truncate">Administrador</span>
         </button>
+
+        <button id="nav-roles-cuentas" onclick="cambiarVista('roles_cuentas')" title="Roles, Cuentas y Permisos de Modulos" class="hidden sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+          <span class="sb-label truncate">Roles y Cuentas</span>
+        </button>
       </nav>
 
       <div class="p-2.5 border-t border-slate-800/80 space-y-2">
         <div class="sb-label px-2.5 py-2 rounded-lg bg-slate-900/75 border border-slate-800/90 text-[10px] text-slate-400 space-y-1">
           <div class="flex items-center justify-between gap-1.5">
-            <span class="font-semibold text-slate-200 tracking-tight">Arquitectura v5</span>
+            <span class="font-semibold text-slate-200 tracking-tight">Tracto Pulso v5</span>
             <span id="sb-worker-badge" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 font-semibold text-[9px]">
               <span id="sb-worker-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-              <span id="sb-worker-text">ETL Live</span>
+              <span id="sb-worker-text">ETL en Vivo</span>
             </span>
           </div>
           <p class="text-slate-400">33 Asesores · Spring ERP</p>
-          <p id="sb-sync-time" class="text-emerald-400 font-mono truncate">Sync: cargando...</p>
+          <p id="sb-sync-time" class="text-emerald-400 font-mono truncate">Sincr.: cargando...</p>
         </div>
         <button onclick="toggleDesktopSidebar()" title="Contraer o expandir menu" class="hidden lg:flex sb-item w-full items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">
           <svg id="icon-collapse" class="w-4 h-4 shrink-0 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>

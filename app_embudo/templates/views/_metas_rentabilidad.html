@@ -1,10 +1,22 @@
 <!-- SWITCH UNIFICADO METAS Y RENTABILIDAD -->
         <div id="bar-metas-rentabilidad" class="hidden mb-3 flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl border border-slate-200 px-3.5 py-2 shadow-sm">
-          <div class="tc-segmented">
-            <button id="sw-mr-vel" type="button" onclick="cambiarVista('velocimetros')" class="px-3.5 py-1.5 rounded-md text-xs font-bold transition bg-brand-dark text-white shadow-sm">Velocimetros y Metas</button>
-            <button id="sw-mr-rent" type="button" onclick="cambiarVista('rentabilidad')" class="px-3.5 py-1.5 rounded-md text-xs font-bold transition text-slate-600 hover:text-slate-900">Rentabilidad y Margen</button>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div class="tc-segmented">
+              <button id="sw-mr-vel" type="button" onclick="cambiarVista('velocimetros')" class="px-3.5 py-1.5 rounded-md text-xs font-bold transition bg-brand-dark text-white shadow-sm">Velocimetros y Metas</button>
+              <button id="sw-mr-rent" type="button" onclick="cambiarVista('rentabilidad')" class="px-3.5 py-1.5 rounded-md text-xs font-bold transition text-slate-600 hover:text-slate-900">Rentabilidad y Margen</button>
+            </div>
+            <span id="badge-corte-mr" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-300"></span>
           </div>
-          <span class="text-[11px] font-medium text-slate-400">Fuente unificada oficial · Avance de Cuota y Margen Real</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-mr-corte-ayer" type="button" onclick="toggleCorteAyerMetaCompleta()" title="Excluye las ventas del dia de hoy y muestra el avance acumulado al cierre de ayer contra el 100% de la Meta del Mes" class="no-print inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition bg-slate-50 text-slate-700 border-slate-300 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-900">
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              <span id="lbl-mr-corte-ayer">Corte Ayer (Sin Hoy)</span>
+            </button>
+            <select id="sel-mr-corte-dia" onchange="aplicarCorteAcumuladoMes(this.value)" title="Seleccionar fecha de cierre acumulado conservando el 100% de la Meta Mensual" class="no-print bg-white border border-slate-300 text-xs font-medium rounded-lg px-2.5 py-1.5 text-slate-700">
+              <option value="">Corte: En vivo (Incluye Hoy)</option>
+            </select>
+            <span class="hidden 2xl:inline text-[11px] font-medium text-slate-400">Fuente unificada oficial · Meta Mes 100%</span>
+          </div>
         </div>
 
         <!-- VISTA RENTABILIDAD Y MARGEN -->
@@ -20,6 +32,27 @@
               Sistema de Flujo de Ventas para TRACTOCAMIONES&reg;
             </div>
           </section>
+
+          <div id="rent-ia-box" class="hidden tc-ia-box tc-ia-collapsed rounded-xl px-4 py-3">
+            <div class="tc-ia-header flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none" onclick="toggleDiagnosticoIA('rent-ia-box')" role="button" aria-expanded="false">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="tc-ia-icon inline-flex items-center justify-center w-7 h-7 rounded-lg shrink-0">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                </span>
+                <p class="text-[10px] font-extrabold uppercase tracking-wider text-brand-teal">Diagnostico Inteligente de Rentabilidad &middot; Tracto Pulso</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="rent-ia-tag" class="tc-ia-badge px-2 py-0.5 rounded-full text-[10px] font-semibold"></span>
+                <button type="button" class="tc-ia-toggle-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-bold transition" onclick="event.stopPropagation(); toggleDiagnosticoIA('rent-ia-box')">
+                  <span class="tc-ia-toggle-lbl">Ver diagnostico</span>
+                  <svg class="tc-ia-chevron w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="tc-ia-body mt-2">
+              <div id="rent-ia-list" class="space-y-1 text-xs text-slate-700 leading-relaxed pl-9"></div>
+            </div>
+          </div>
 
           <section id="rent-resumen-bar" class="grid grid-cols-2 xl:grid-cols-4 gap-3"></section>
           <div id="rent-contenedor" class="space-y-6"></div>
@@ -41,6 +74,29 @@
                 <button id="btn-vel-esc-cot" onclick="cambiarVelEscala('cotizado')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Facturado vs Cotizado</button>
                 <button id="btn-vel-esc-lid" onclick="cambiarVelEscala('lider')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Relativo al Lider</button>
               </div>
+            </div>
+          </section>
+
+          <!-- DIAGNOSTICO INTELIGENTE EN VELOCIMETROS (ADAPTABLE A MODO CLARO Y OSCURO) -->
+          <section id="vel-ia-box" class="tc-ia-box tc-ia-collapsed rounded-xl px-4 py-3">
+            <div class="tc-ia-header flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none" onclick="toggleDiagnosticoIA('vel-ia-box')" role="button" aria-expanded="false">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="tc-ia-icon inline-flex items-center justify-center w-7 h-7 rounded-lg shrink-0">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                </span>
+                <p class="text-[10px] font-extrabold uppercase tracking-wider text-brand-teal">Diagnostico Inteligente &middot; Tracto Pulso</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="vel-ia-tag" class="tc-ia-badge px-2.5 py-0.5 rounded-full text-[10px] font-bold">Cargando pulso...</span>
+                <button type="button" class="tc-ia-toggle-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-bold transition" onclick="event.stopPropagation(); toggleDiagnosticoIA('vel-ia-box')">
+                  <span class="tc-ia-toggle-lbl">Ver diagnostico</span>
+                  <svg class="tc-ia-chevron w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="tc-ia-body mt-2.5 space-y-2.5">
+              <div id="vel-ia-list" class="space-y-1 text-xs text-slate-700 leading-relaxed pl-9">Analizando desempeno de cuotas y ritmo por asesor...</div>
+              <div id="vel-ia-chips" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2 pt-2 border-t border-slate-200/80"></div>
             </div>
           </section>
 

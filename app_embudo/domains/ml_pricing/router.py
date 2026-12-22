@@ -272,6 +272,7 @@ def get_ml_pricing_realtime(
         alertas_fuga = [dict(r) for r in con.execute(sql_alertas, params).fetchall()]
 
         # 3) Auditoria global en el mes: SKUs (incluso fuera del piloto) donde Precio_Base_USD en ERP cayo >8% vs Lista Ref Historica
+        # Respeta regla Costo Techo Pricing solo cuando stock_actual > 0
         sql_listas_erp = f"""
             SELECT
                 TRIM(c.Codigo_Repuesto) AS Codigo_Repuesto,
@@ -282,11 +283,21 @@ def get_ml_pricing_realtime(
                 ROUND(cat.Precio_Lista_Ref, 2) AS Lista_Historica_USD,
                 ROUND(MIN(c.Precio_Base_USD), 2) AS Lista_Min_Detectada_ERP,
                 ROUND(AVG(c.Precio_Cotizado_Unit_USD), 2) AS Precio_Cot_Prom_USD,
-                ROUND(cat.Costo_Kardex_Ref, 2) AS Costo_Kardex_USD,
+                ROUND(COALESCE(ce.stock_actual, 0), 2) AS Stock_Actual,
+                ROUND(
+                    CASE
+                        WHEN COALESCE(ce.stock_actual, 0) > 0 THEN
+                            MAX(COALESCE(ce.costo_techo_usd, ce.costo_usd, 0), COALESCE(cat.Costo_Kardex_Ref, 0))
+                        ELSE 0
+                    END, 2
+                ) AS Costo_Kardex_USD,
+                CASE WHEN COALESCE(ce.stock_actual, 0) > 0 THEN 0 ELSE 1 END AS Sin_Stock,
                 ROUND((1.0 - MIN(c.Precio_Base_USD) / cat.Precio_Lista_Ref) * 100.0, 1) AS Erosion_Lista_Pct
             FROM "{tabla_cot}" c
             INNER JOIN ml_catalogo_skus cat
                 ON TRIM(c.Codigo_Repuesto) = cat.Codigo_Repuesto
+            LEFT JOIN cache_maestro_stock_erp ce
+                ON UPPER(TRIM(ce.codigo)) = UPPER(TRIM(cat.Codigo_Repuesto))
             WHERE cat.cots_hist >= 8
               AND c.Precio_Base_USD < (cat.Precio_Lista_Ref * 0.92)
               AND {where_sql}
@@ -325,11 +336,24 @@ def buscar_sku_simulador(
     try:
         rows = con.execute(
             """
-            SELECT Codigo_Repuesto, Descripcion_Repuesto, Linea_Producto, Marca, Grupo_AB,
-                   Precio_Lista_Ref, Costo_Kardex_Ref, Piso_ML_1_3, Piso_ML_4_9, Piso_ML_10_Mas, cots_hist
-            FROM ml_catalogo_skus
-            WHERE Codigo_Repuesto LIKE ? OR Descripcion_Repuesto LIKE ?
-            ORDER BY (CASE WHEN UPPER(Codigo_Repuesto) = UPPER(?) THEN 0 ELSE 1 END), cots_hist DESC
+            SELECT cat.Codigo_Repuesto, cat.Descripcion_Repuesto, cat.Linea_Producto, cat.Marca, cat.Grupo_AB,
+                   cat.Precio_Lista_Ref,
+                   ROUND(COALESCE(ce.stock_actual, 0), 2) AS stock_actual,
+                   CASE
+                       WHEN COALESCE(ce.stock_actual, 0) > 0 THEN
+                           ROUND(MAX(COALESCE(ce.costo_techo_usd, ce.costo_usd, 0), COALESCE(cat.Costo_Kardex_Ref, 0)), 4)
+                       ELSE 0
+                   END AS Costo_Kardex_Ref,
+                   ROUND(COALESCE(ce.costo_techo_usd, 0), 4) AS costo_techo_usd,
+                   ROUND(COALESCE(ce.costo_promedio_usd, 0), 4) AS costo_promedio_usd,
+                   ROUND(COALESCE(ce.ultimo_costo_entrada_usd, 0), 4) AS ultimo_costo_entrada_usd,
+                   CASE WHEN COALESCE(ce.stock_actual, 0) > 0 THEN 0 ELSE 1 END AS sin_stock,
+                   cat.Piso_ML_1_3, cat.Piso_ML_4_9, cat.Piso_ML_10_Mas, cat.cots_hist
+            FROM ml_catalogo_skus cat
+            LEFT JOIN cache_maestro_stock_erp ce
+                ON UPPER(TRIM(ce.codigo)) = UPPER(TRIM(cat.Codigo_Repuesto))
+            WHERE cat.Codigo_Repuesto LIKE ? OR cat.Descripcion_Repuesto LIKE ?
+            ORDER BY (CASE WHEN UPPER(cat.Codigo_Repuesto) = UPPER(?) THEN 0 ELSE 1 END), cat.cots_hist DESC
             LIMIT ?
             """,
             (q_clean, q_clean, q.strip(), limit),
@@ -407,7 +431,58 @@ def simular_cotizacion_lote(
                 cli = dict(cli_row)
 
         p_lista = float(sku["Precio_Lista_Ref"])
-        costo = float(sku["Costo_Kardex_Ref"])
+        costo_kardex_ref = float(sku["Costo_Kardex_Ref"] or 0.0)
+        # Consultar stock real y Costo_Techo_Pricing en cache_maestro_stock_erp
+        st_info_row = None
+        try:
+            st_info_row = con.execute(
+                """
+                SELECT COALESCE(stock_actual, 0) AS stock_actual,
+                       COALESCE(costo_techo_usd, costo_usd, 0) AS costo_techo_usd,
+                       COALESCE(costo_promedio_usd, 0) AS costo_promedio_usd,
+                       COALESCE(ultimo_costo_entrada_usd, 0) AS ultimo_costo_entrada_usd,
+                       COALESCE(fecha_ultima_entrada, '') AS fecha_ultima_entrada,
+                       COALESCE(fuente_costo, '') AS fuente_costo
+                FROM cache_maestro_stock_erp
+                WHERE UPPER(TRIM(codigo)) = UPPER(TRIM(?))
+                LIMIT 1
+                """,
+                (sku["Codigo_Repuesto"],),
+            ).fetchone()
+        except Exception:
+            st_info_row = None
+
+        stock_actual_sku = float(st_info_row["stock_actual"]) if st_info_row else 0.0
+        costo_techo_erp = float(st_info_row["costo_techo_usd"]) if st_info_row else 0.0
+        costo_prom_erp = float(st_info_row["costo_promedio_usd"]) if st_info_row else 0.0
+        ult_ent_erp = float(st_info_row["ultimo_costo_entrada_usd"]) if st_info_row else 0.0
+        fecha_ult_ent = str(st_info_row["fecha_ultima_entrada"] or "") if st_info_row else ""
+        fuente_costo_erp = str(st_info_row["fuente_costo"] or "") if st_info_row else "SIN_STOCK"
+
+        sin_stock = stock_actual_sku <= 0
+        if sin_stock:
+            # Regla estricta: sin stock NO calcular costo
+            costo = 0.0
+            guardrail_kardex = 0.0
+            fuente_costo_eff = "SIN_STOCK"
+        else:
+            costo = max(costo_techo_erp, costo_kardex_ref)
+            guardrail_kardex = round(costo * 1.12, 2)
+            fuente_costo_eff = (
+                "TECHO_ULT_ENTRADA" if (ult_ent_erp > costo_prom_erp and ult_ent_erp >= costo_kardex_ref and ult_ent_erp > 0)
+                else ("COSTO_TECHO_ERP" if costo_techo_erp >= costo_kardex_ref and costo_techo_erp > 0 else "KARDEX_REF_ML")
+            )
+
+        # Enriquecer dict sku para que la UI vea los valores exactos
+        sku["stock_actual"] = round(stock_actual_sku, 2)
+        sku["sin_stock"] = sin_stock
+        sku["costo_techo_usd"] = round(costo_techo_erp, 4) if not sin_stock else 0.0
+        sku["costo_promedio_usd"] = round(costo_prom_erp, 4) if not sin_stock else 0.0
+        sku["ultimo_costo_entrada_usd"] = round(ult_ent_erp, 4) if not sin_stock else 0.0
+        sku["fecha_ultima_entrada"] = fecha_ult_ent if not sin_stock else ""
+        sku["fuente_costo"] = fuente_costo_eff
+        sku["Costo_Kardex_Ref"] = round(costo, 4)
+
         p_hist = float(sku["Precio_Cot_Hist"])
         sku_te = float(sku["sku_te"])
         cli_te = float(cli["cli_te"]) if cli else prior
@@ -424,10 +499,12 @@ def simular_cotizacion_lote(
             tramo_lbl = "UNITARIO / MOSTRADOR (1-3 und)"
             piso_tramo = float(sku["Piso_ML_1_3"])
 
-        # Si es Flota Pareto A comprando volumen (>=4), se habilita un escalon corporativo adicional de 2%, respetando piso Kardex
-        guardrail_kardex = round(costo * 1.12, 2)
-        if seg_cli == "FLOTA_PARETO_A" and qty >= 4:
-            piso_tramo = round(max(piso_tramo * 0.98, guardrail_kardex), 2)
+        # Proteger pisos dinamicos contra el Costo Techo Pricing cuando hay stock
+        if not sin_stock:
+            if seg_cli == "FLOTA_PARETO_A" and qty >= 4:
+                piso_tramo = round(max(piso_tramo * 0.98, guardrail_kardex), 2)
+            else:
+                piso_tramo = round(max(piso_tramo, guardrail_kardex), 2)
 
         # Propension contextual base (combinando log-odds Bayesiano de Cliente, SKU y efecto de tamano de ticket)
         monto_base_lote = p_lista * qty
@@ -463,10 +540,10 @@ def simular_cotizacion_lote(
             p_c = round(p_min_grid + i * step, 2)
             log_r = math.log(max(p_c / max(p_lista, 0.01), 0.25))
             prob = _expit(offset_ctx + beta_eff * log_r)
-            mg_unit = p_c - costo
-            mg_pct = (mg_unit / p_c * 100.0) if p_c > 0 else 0.0
-            util_esp = prob * mg_unit * qty
-            util_fac = mg_unit * qty
+            mg_unit = (p_c - costo) if not sin_stock else 0.0
+            mg_pct = (mg_unit / p_c * 100.0) if (not sin_stock and p_c > 0) else 0.0
+            util_esp = (prob * mg_unit * qty) if not sin_stock else 0.0
+            util_fac = (mg_unit * qty) if not sin_stock else 0.0
             pt = {
                 "precio_unit": p_c,
                 "desc_vs_lista_pct": round((1.0 - p_c / p_lista) * 100.0, 1),
@@ -501,23 +578,29 @@ def simular_cotizacion_lote(
             "precio_unit": round(p_prop, 2),
             "desc_vs_lista_pct": round((1.0 - p_prop / p_lista) * 100.0, 1),
             "prob_cierre_pct": round(prob_prop * 100.0, 1),
-            "margen_kardex_pct": round((p_prop - costo) / p_prop * 100.0, 1) if p_prop > 0 else 0.0,
-            "utilidad_esperada_usd": round(prob_prop * (p_prop - costo) * qty, 2),
-            "utilidad_si_cierra_usd": round((p_prop - costo) * qty, 2),
+            "margen_kardex_pct": round((p_prop - costo) / p_prop * 100.0, 1) if (not sin_stock and p_prop > 0) else 0.0,
+            "utilidad_esperada_usd": round(prob_prop * (p_prop - costo) * qty, 2) if not sin_stock else 0.0,
+            "utilidad_si_cierra_usd": round((p_prop - costo) * qty, 2) if not sin_stock else 0.0,
             "diferencia_vs_optimo_usd": round((p_prop - best_pt["precio_unit"]) * qty, 2),
             "diferencia_vs_piso_tramo_usd": round((p_prop - piso_tramo) * qty, 2),
         }
 
-        if p_prop < guardrail_kardex:
+        if sin_stock:
+            semaforo = "ALERTA_SIN_STOCK"
+            mensaje = (
+                f"SIN STOCK actual en almacenes para {sku['Codigo_Repuesto']}. "
+                "Por regla de costos, no se calcula costo de reposición ni piso Kardex."
+            )
+        elif p_prop < guardrail_kardex:
             semaforo = "RECHAZAR_RIESGO_KARDEX"
-            mensaje = f"Precio debajo del umbral critico de costo Kardex (${guardrail_kardex:.2f}). Destruye rentabilidad."
+            mensaje = f"Precio debajo del umbral crítico de Costo Techo Pricing (${guardrail_kardex:.2f}). Destruye rentabilidad."
         elif p_prop < piso_tramo * 0.995:
             fuga_lote = (piso_tramo - p_prop) * qty
             semaforo = "REQUIERE_APROBACION_GERENCIA"
             mensaje = f"Debajo del Piso ML para {tramo_lbl} (${piso_tramo:.2f}). Deja ${fuga_lote:,.2f} sobre la mesa en las {qty:g} und."
         else:
             semaforo = "APROBADO_AUTONOMO"
-            mensaje = f"Dentro de banda optima para {tramo_lbl}. Maximiza captura de margen sin comprometer cierre."
+            mensaje = f"Dentro de banda óptima para {tramo_lbl}. Maximiza captura de margen respetando Costo Techo Pricing."
 
         return {
             "ok": True,
@@ -732,12 +815,42 @@ def _asegurar_cache_maestro_stock_erp(con: sqlite3.Connection, forzar: bool = Fa
             familia_cod TEXT,
             familia_desc TEXT,
             costo_usd REAL,
+            costo_promedio_usd REAL,
+            ultimo_costo_entrada_usd REAL,
+            fecha_ultima_entrada TEXT,
+            costo_techo_usd REAL,
+            stock_actual REAL,
+            fuente_costo TEXT,
             actualizado_en TEXT
         )
         """
     )
+    # Migracion idempotente de columnas nuevas si la tabla ya existia
+    cols_exist = {
+        str(r[1]).lower()
+        for r in con.execute("PRAGMA table_info(cache_maestro_stock_erp)").fetchall()
+    }
+    nuevas_cols = [
+        ("costo_promedio_usd", "REAL"),
+        ("ultimo_costo_entrada_usd", "REAL"),
+        ("fecha_ultima_entrada", "TEXT"),
+        ("costo_techo_usd", "REAL"),
+        ("stock_actual", "REAL"),
+        ("fuente_costo", "TEXT"),
+    ]
+    migrado = False
+    for col_n, col_t in nuevas_cols:
+        if col_n not in cols_exist:
+            con.execute(f"ALTER TABLE cache_maestro_stock_erp ADD COLUMN {col_n} {col_t}")
+            migrado = True
+    if migrado:
+        con.commit()
+
     cnt_actual = int(con.execute("SELECT COUNT(*) FROM cache_maestro_stock_erp").fetchone()[0])
-    if cnt_actual > 0 and not forzar:
+    cnt_techo = int(
+        con.execute("SELECT COUNT(*) FROM cache_maestro_stock_erp WHERE costo_techo_usd IS NOT NULL").fetchone()[0]
+    )
+    if cnt_actual > 0 and cnt_techo > 0 and not forzar:
         ult = con.execute("SELECT MAX(actualizado_en) FROM cache_maestro_stock_erp").fetchone()[0]
         return {"origen": "cache_sqlite", "filas": cnt_actual, "actualizado_en": ult}
 
@@ -770,20 +883,70 @@ def _asegurar_cache_maestro_stock_erp(con: sqlite3.Connection, forzar: bool = Fa
             except Exception:
                 pass
 
+        # Solo items CON STOCK ACTUAL > 0 (cuando no hay stock no se calcula costo)
+        # Costo_Promedio_Actual = COALESCE(m.PrecioUnitarioDolares, UltimoCostoKardex, 0)
+        # Ultimo_Costo_Entrada = ultima entrada positiva en WH_Kardex (desempate deterministico)
+        # Costo_Techo_Pricing = MAX(Costo_Promedio_Actual, Ultimo_Costo_Entrada)
         cur.execute(
             """
+            WITH StockConSaldo AS (
+                SELECT
+                    LTRIM(RTRIM(Item)) AS Item,
+                    SUM(ISNULL(StockActual, 0)) AS Stock_Actual
+                FROM WH_ItemAlmacenLote WITH (NOLOCK)
+                GROUP BY LTRIM(RTRIM(Item))
+                HAVING SUM(ISNULL(StockActual, 0)) > 0
+            ),
+            UltimoCostoKardex AS (
+                SELECT
+                    LTRIM(RTRIM(k.Item)) AS Item,
+                    k.PrecioUnitarioDolares AS Costo_Ultimo_Mov_USD,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY LTRIM(RTRIM(k.Item))
+                        ORDER BY k.Fecha DESC, k.UltimaFechaModif DESC, k.ReferenciaSecuencia DESC
+                    ) AS rn
+                FROM WH_Kardex k WITH (NOLOCK)
+                INNER JOIN StockConSaldo s ON s.Item = LTRIM(RTRIM(k.Item))
+                WHERE ISNULL(k.PrecioUnitarioDolares, 0) > 0
+            ),
+            UltimoCostoEntrada AS (
+                SELECT
+                    LTRIM(RTRIM(k.Item)) AS Item,
+                    k.PrecioUnitarioDolares AS Ultimo_Costo_Entrada_USD,
+                    k.Fecha AS Fecha_Ultima_Entrada,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY LTRIM(RTRIM(k.Item))
+                        ORDER BY k.Fecha DESC, k.UltimaFechaModif DESC, k.ReferenciaSecuencia DESC
+                    ) AS rn
+                FROM WH_Kardex k WITH (NOLOCK)
+                INNER JOIN StockConSaldo s ON s.Item = LTRIM(RTRIM(k.Item))
+                WHERE ISNULL(k.Cantidad, 0) > 0
+                  AND ISNULL(k.PrecioUnitarioDolares, 0) > 0
+            )
             SELECT
                 LTRIM(RTRIM(m.Item)) AS Codigo,
                 LTRIM(RTRIM(ISNULL(m.DescripcionLocal, ''))) AS Descripcion,
                 LTRIM(RTRIM(ISNULL(m.Linea, ''))) AS Linea,
                 LTRIM(RTRIM(ISNULL(m.Familia, ''))) AS Familia,
-                ISNULL(m.PrecioUnitarioDolares, 0) AS CostoUSD
+                CAST(s.Stock_Actual AS DECIMAL(18, 2)) AS Stock_Actual,
+                CAST(
+                    COALESCE(
+                        NULLIF(m.PrecioUnitarioDolares, 0),
+                        NULLIF(uk.Costo_Ultimo_Mov_USD, 0),
+                        0
+                    ) AS DECIMAL(18, 4)
+                ) AS Costo_Promedio_Actual_USD,
+                CAST(ISNULL(ue.Ultimo_Costo_Entrada_USD, 0) AS DECIMAL(18, 4)) AS Ultimo_Costo_Entrada_USD,
+                ue.Fecha_Ultima_Entrada,
+                CASE
+                    WHEN ISNULL(m.PrecioUnitarioDolares, 0) > 0 THEN 'MAESTRO_PROM'
+                    WHEN ISNULL(uk.Costo_Ultimo_Mov_USD, 0) > 0 THEN 'KARDEX_ULT_MOV'
+                    ELSE 'SIN_COSTO'
+                END AS Fuente_Base
             FROM WH_ItemMast m WITH (NOLOCK)
-            WHERE EXISTS (
-                SELECT 1
-                FROM WH_ItemAlmacenLote l WITH (NOLOCK)
-                WHERE l.Item = m.Item AND ISNULL(l.StockActual, 0) > 0
-            )
+            INNER JOIN StockConSaldo s ON s.Item = LTRIM(RTRIM(m.Item))
+            LEFT JOIN UltimoCostoKardex uk ON uk.Item = LTRIM(RTRIM(m.Item)) AND uk.rn = 1
+            LEFT JOIN UltimoCostoEntrada ue ON ue.Item = LTRIM(RTRIM(m.Item)) AND ue.rn = 1
             """
         )
         ahora = _dt.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -797,8 +960,25 @@ def _asegurar_cache_maestro_stock_erp(con: sqlite3.Connection, forzar: bool = Fa
             fam_c = str(row[3] or "").strip().upper()
             lin_d = mapa_lin.get(lin_c, lin_c or "SIN LINEA")
             fam_d = mapa_fam.get((lin_c, fam_c)) or mapa_fam.get(("", fam_c)) or fam_c or lin_d
-            costo = float(row[4] or 0.0)
-            lote.append((cod, desc, lin_c, lin_d, fam_c, fam_d, costo, ahora))
+            st_act = float(row[4] or 0.0)
+            if st_act > 0:
+                costo_prom = float(row[5] or 0.0)
+                ult_ent = float(row[6] or 0.0)
+                fecha_ent = str(row[7])[:10] if row[7] else ""
+                costo_techo = max(costo_prom, ult_ent)
+                fuente_base = str(row[8] or "SIN_COSTO")
+                fuente = "TECHO_ULT_ENTRADA" if (ult_ent > costo_prom and ult_ent > 0) else fuente_base
+            else:
+                costo_prom = 0.0
+                ult_ent = 0.0
+                fecha_ent = ""
+                costo_techo = 0.0
+                fuente = "SIN_STOCK"
+            lote.append((
+                cod, desc, lin_c, lin_d, fam_c, fam_d,
+                round(costo_techo, 4), round(costo_prom, 4), round(ult_ent, 4),
+                fecha_ent, round(costo_techo, 4), round(st_act, 2), fuente, ahora,
+            ))
         conn_sp.close()
 
         if lote:
@@ -806,13 +986,15 @@ def _asegurar_cache_maestro_stock_erp(con: sqlite3.Connection, forzar: bool = Fa
             con.executemany(
                 """
                 INSERT OR REPLACE INTO cache_maestro_stock_erp
-                (codigo, descripcion, linea_cod, linea_desc, familia_cod, familia_desc, costo_usd, actualizado_en)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (codigo, descripcion, linea_cod, linea_desc, familia_cod, familia_desc,
+                 costo_usd, costo_promedio_usd, ultimo_costo_entrada_usd,
+                 fecha_ultima_entrada, costo_techo_usd, stock_actual, fuente_costo, actualizado_en)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 lote,
             )
             con.commit()
-            return {"origen": "spring_erp_live", "filas": len(lote), "actualizado_en": ahora}
+            return {"origen": "spring_erp_live_techo", "filas": len(lote), "actualizado_en": ahora}
     except Exception as exc:
         return {"origen": "solo_ml_fallback", "filas": cnt_actual, "error": str(exc)[:180]}
 

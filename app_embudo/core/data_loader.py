@@ -64,7 +64,7 @@ def construir_opciones_periodo(periodos_mes):
 
 
 def obtener_ultima_sync(conn, periodo):
-    fechas = []
+    fechas_ctrl = []
     cur_t = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'sync_control%'"
     )
@@ -75,7 +75,11 @@ def obtener_ultima_sync(conn, periodo):
         try:
             cols = {r[1] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
             col_fecha = next(
-                (c for c in ("ultima_sync_sql", "ultima_sync", "fecha_sync", "updated_at") if c in cols),
+                (
+                    c
+                    for c in ("ultima_corrida_local", "ultima_sync_sql", "ultima_sync", "fecha_sync", "updated_at")
+                    if c in cols
+                ),
                 None,
             )
             if not col_fecha:
@@ -97,25 +101,32 @@ def obtener_ultima_sync(conn, periodo):
                 row = conn.execute(f"SELECT MAX({col_fecha}) FROM {tbl}").fetchone()
 
             if row and row[0]:
-                fechas.append(str(row[0]).strip()[:19])
+                fechas_ctrl.append(str(row[0]).strip()[:19])
         except Exception:
             continue
 
+    ahora_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    fechas_validas = [f for f in fechas_ctrl if re.match(r"^\d{4}-\d{2}-\d{2}", f) and f <= ahora_str]
+    if fechas_validas:
+        return max(fechas_validas)
+
+    # Respaldo solo si no existe registro en sync_control, ignorando horas futuras
+    fechas_doc = []
     if re.match(r"^\d{4}_\d{2}$", periodo):
         for tbl_doc, col_doc in ((f"cotizaciones_{periodo}", "Fecha_Cotizacion"), (f"pedidos_{periodo}", "Fecha_Pedido")):
             if tabla_existe(conn, tbl_doc):
                 try:
                     row = conn.execute(f"SELECT MAX({col_doc}) FROM {tbl_doc}").fetchone()
                     if row and row[0]:
-                        fechas.append(str(row[0]).strip()[:19])
+                        f_str = str(row[0]).strip()[:19]
+                        if re.match(r"^\d{4}-\d{2}-\d{2}", f_str) and f_str <= ahora_str:
+                            fechas_doc.append(f_str)
                 except Exception:
                     continue
 
-    fechas_validas = [f for f in fechas if re.match(r"^\d{4}-\d{2}-\d{2}", f)]
-    if fechas_validas:
-        return max(fechas_validas)
+    if fechas_doc:
+        return max(fechas_doc)
     return datetime.fromtimestamp(os.path.getmtime(settings.db_cache)).strftime("%Y-%m-%d %H:%M:%S")
-
 
 def normalizar_cod_vendedor(val):
     if val is None or val is pd.NaT:
@@ -387,20 +398,30 @@ def preprocesar_dataframes(df_cot, df_ped, df_fac, df_nc, meta_global):
     return df_cot, df_ped, df_fac, df_nc
 
 
-def _firma_particion_mes(conn, periodo: str) -> tuple:
-    """Firma liviana (<1ms con indices) para detectar si un mes especifico cambio en SQLite."""
+def _firma_particion_mes(conn, periodo: str, incluir_sumas: bool = False) -> tuple:
+    """Firma liviana para detectar si un mes especifico cambio en SQLite.
+
+    En el mes activo (incluir_sumas=True), incluye sumas monetarias para detectar
+    transiciones in-place (ej. pedido existente que pasa a facturado sin cambiar COUNT/MAX).
+    """
     partes = []
     specs = (
-        (f"cotizaciones_{periodo}", "Fecha_Cotizacion"),
-        (f"pedidos_{periodo}", "Fecha_Pedido"),
-        (f"facturas_{periodo}", "Fecha_Factura"),
-        (f"notas_credito_{periodo}", "Fecha_NC"),
+        (f"cotizaciones_{periodo}", "Fecha_Cotizacion", "Monto_Cotizado_Neto_USD"),
+        (f"pedidos_{periodo}", "Fecha_Pedido", "Monto_Facturado_Pedido_USD"),
+        (f"facturas_{periodo}", "Fecha_Factura", "Monto_Facturado_Neto_USD"),
+        (f"notas_credito_{periodo}", "Fecha_NC", "Monto_NC_Neto_USD"),
     )
-    for tbl, col_f in specs:
+    for tbl, col_f, col_m in specs:
         if tabla_existe(conn, tbl):
             try:
-                r = conn.execute(f'SELECT COUNT(*), MAX("{col_f}") FROM "{tbl}"').fetchone()
-                partes.append((tbl, int(r[0] or 0), str(r[1] or "")))
+                if incluir_sumas:
+                    r = conn.execute(
+                        f'SELECT COUNT(*), MAX("{col_f}"), ROUND(COALESCE(SUM("{col_m}"), 0), 2) FROM "{tbl}"'
+                    ).fetchone()
+                    partes.append((tbl, int(r[0] or 0), str(r[1] or ""), float(r[2] or 0.0)))
+                else:
+                    r = conn.execute(f'SELECT COUNT(*), MAX("{col_f}") FROM "{tbl}"').fetchone()
+                    partes.append((tbl, int(r[0] or 0), str(r[1] or "")))
             except Exception:
                 r = conn.execute(f'SELECT COUNT(*) FROM "{tbl}"').fetchone()
                 partes.append((tbl, int(r[0] or 0), ""))
@@ -412,30 +433,53 @@ def _asegurar_meta_locked():
     if not os.path.exists(db_path):
         raise FileNotFoundError(f"No existe {db_path}.")
     db_sig = _db_wal_signature(db_path)
-    meta_global = DATA_CACHE.get("__meta__")
-    if not meta_global or meta_global["db_sig"] != db_sig:
-        # Invalidar vistas compuestas, pero conservar MONTH_CACHE para meses cuyas tablas no cambiaron
+    prev_meta = DATA_CACHE.get("__meta__")
+    if not prev_meta or prev_meta["db_sig"] != db_sig:
+        # Invalidar vistas compuestas, pero conservar MONTH_CACHE para meses cerrados cuyas tablas no cambiaron
         DATA_CACHE.clear()
         conn = get_cache_conn()
         try:
             periodos_mes = listar_periodos(conn)
             opciones_periodo = construir_opciones_periodo(periodos_mes)
             tiene_stock = tabla_existe(conn, "stock_actual")
-            df_st = (
-                pd.read_sql("SELECT Codigo_Repuesto, Almacen, Stock_Disponible FROM stock_actual", conn)
-                if tiene_stock
-                else pd.DataFrame()
-            )
-            firmas_mes = {p: _firma_particion_mes(conn, p) for p in periodos_mes}
+            stock_sig = (0, 0.0)
+            df_st = pd.DataFrame()
+            if tiene_stock:
+                try:
+                    rs = conn.execute(
+                        "SELECT COUNT(*), ROUND(COALESCE(SUM(Stock_Disponible), 0), 2) FROM stock_actual"
+                    ).fetchone()
+                    stock_sig = (int(rs[0] or 0), float(rs[1] or 0.0))
+                except Exception:
+                    stock_sig = (-1, 0.0)
+                # Reutilizar DataFrame de stock en RAM si no cambio (ahorra ~350ms de lectura + limpieza)
+                if prev_meta and prev_meta.get("stock_sig") == stock_sig and not prev_meta.get("df_st", pd.DataFrame()).empty:
+                    df_st = prev_meta["df_st"]
+                else:
+                    df_st = pd.read_sql("SELECT Codigo_Repuesto, Almacen, Stock_Disponible FROM stock_actual", conn)
+                    if not df_st.empty:
+                        limpiar_columnas_texto(df_st, ["Codigo_Repuesto", "Almacen"], id_cols=["Codigo_Repuesto"])
+                    stock_sig = (len(df_st), round(float(df_st["Stock_Disponible"].sum()), 2)) if not df_st.empty else (0, 0.0)
+
+            mes_activo = periodos_mes[0] if periodos_mes else ""
+            prev_firmas = prev_meta.get("firmas_mes", {}) if prev_meta else {}
+            firmas_mes = {}
+            for p in periodos_mes:
+                es_act = (p == mes_activo)
+                if (not es_act) and (p in MONTH_CACHE) and (p in prev_firmas):
+                    # Mes historico cerrado ya residente en RAM: evitar 4 consultas SQLite por cada mes pasado
+                    firmas_mes[p] = prev_firmas[p]
+                else:
+                    firmas_mes[p] = _firma_particion_mes(conn, p, incluir_sumas=es_act)
+            ultima_sync_activo = obtener_ultima_sync(conn, mes_activo) if mes_activo else ""
         finally:
             conn.close()
-        if not df_st.empty:
-            limpiar_columnas_texto(df_st, ["Codigo_Repuesto", "Almacen"], id_cols=["Codigo_Repuesto"])
-        stock_sig = (len(df_st), round(float(df_st["Stock_Disponible"].sum()), 2)) if not df_st.empty else (0, 0.0)
         meta_global = {
             "db_sig": db_sig,
             "mtime": db_sig[0],
             "stock_sig": stock_sig,
+            "mes_activo": mes_activo,
+            "ultima_sync_activo": ultima_sync_activo,
             "firmas_mes": firmas_mes,
             "periodos_mes": periodos_mes,
             "opciones_periodo": opciones_periodo,
@@ -443,20 +487,36 @@ def _asegurar_meta_locked():
             "df_st": df_st,
         }
         DATA_CACHE["__meta__"] = meta_global
-    return meta_global
+        return meta_global
+    return prev_meta
 
 
 def _obtener_mes_preprocesado_locked(conn_opt, periodo: str, meta_global: dict):
-    """Devuelve DataFrames preprocesados de un mes individual reutilizando MONTH_CACHE si no cambio."""
-    firma_actual = (meta_global["firmas_mes"].get(periodo), meta_global["stock_sig"])
+    """Devuelve DataFrames preprocesados de un mes individual reutilizando MONTH_CACHE si no cambio.
+
+    Los meses historicos cerrados NO dependen de stock_sig, evitando recargar 24 meses (45s)
+    cada vez que cambia 1 unidad de stock del dia actual.
+    """
+    es_activo = bool(periodo and periodo == meta_global.get("mes_activo"))
+    firma_actual = (
+        (meta_global["firmas_mes"].get(periodo), meta_global["stock_sig"])
+        if es_activo
+        else (meta_global["firmas_mes"].get(periodo),)
+    )
     entry = MONTH_CACHE.get(periodo)
     if entry is not None and entry["firma"] == firma_actual:
+        if es_activo and meta_global.get("ultima_sync_activo"):
+            entry["ultima_sync"] = meta_global["ultima_sync_activo"]
         return entry, conn_opt
 
     if conn_opt is None:
         conn_opt = get_cache_conn()
     raw = leer_tablas_periodo_raw(conn_opt, [periodo])
-    ultima_sync = obtener_ultima_sync(conn_opt, periodo)
+    ultima_sync = (
+        meta_global.get("ultima_sync_activo")
+        if (es_activo and meta_global.get("ultima_sync_activo"))
+        else obtener_ultima_sync(conn_opt, periodo)
+    )
     df_cot, df_ped, df_fac, df_nc = preprocesar_dataframes(*raw, meta_global)
     entry = {
         "firma": firma_actual,

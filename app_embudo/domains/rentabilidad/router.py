@@ -541,41 +541,82 @@ def exportar_rentabilidad_xlsx(payload: dict, scope: DataScope = Depends(get_dat
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
+    from datetime import datetime
+
     periodo = str(payload.get("periodo") or "2026-11").strip()
     corte = str(payload.get("corte") or "Mes completo").strip()
     zona_filtro = str(payload.get("zona_filtro") or "TODAS").strip()
+    reglas_lbl = str(payload.get("reglas_lbl") or "ON").strip()
+    filtros_extra = str(payload.get("filtros_extra") or "").strip()
     filas = payload.get("filas") or []
 
     wb = Workbook()
     ws = wb.active
     ws.title = "Rentabilidad"
+    ws.sheet_properties.tabColor = "074F69"
     ws.views.sheetView[0].showGridLines = True
 
-    # Estilos corporativos
+    # Estilos corporativos unificados (Segoe UI)
+    fill_banner = PatternFill("solid", fgColor="0B192C")
     fill_dark = PatternFill("solid", fgColor="0F172A")
     fill_teal = PatternFill("solid", fgColor="074F69")
+    fill_kpi = PatternFill("solid", fgColor="F1F5F9")
     fill_zone = PatternFill("solid", fgColor="E2E8F0")
     fill_sub = PatternFill("solid", fgColor="F1F5F9")
     fill_ofi = PatternFill("solid", fgColor="FEFCE8")
+    fill_tot = PatternFill("solid", fgColor="E0F2FE")
 
-    font_title = Font(name="Calibri", size=13, bold=True, color="0F172A")
-    font_sub_title = Font(name="Calibri", size=10, color="475569")
-    font_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-    font_zone = Font(name="Calibri", size=10, bold=True, color="0F172A")
-    font_row = Font(name="Calibri", size=10, color="1E293B")
-    font_bold = Font(name="Calibri", size=10, bold=True, color="0F172A")
-    font_tot = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-    font_green = Font(name="Calibri", size=10, bold=True, color="047857")
-    font_red = Font(name="Calibri", size=10, bold=True, color="BE123C")
+    font_title = Font(name="Segoe UI", size=12, bold=True, color="FFFFFF")
+    font_sub_title = Font(name="Segoe UI", size=9, color="E0F2FE")
+    font_kpi = Font(name="Segoe UI", size=9, bold=True, color="0F172A")
+    font_hdr = Font(name="Segoe UI", size=9.5, bold=True, color="FFFFFF")
+    font_zone = Font(name="Segoe UI", size=9.5, bold=True, color="0F172A")
+    font_row = Font(name="Segoe UI", size=9.5, color="1E293B")
+    font_bold = Font(name="Segoe UI", size=9.5, bold=True, color="0F172A")
+    font_tot = Font(name="Segoe UI", size=10, bold=True, color="0B192C")
+    font_green = Font(name="Segoe UI", size=9.5, bold=True, color="047857")
+    font_red = Font(name="Segoe UI", size=9.5, bold=True, color="BE123C")
 
-    thin = Side(border_style="thin", color="CBD5E1")
+    thin = Side(border_style="thin", color="E2E8F0")
+    accent_hdr = Side(border_style="medium", color="0284C7")
+    tot_top = Side(border_style="thin", color="074F69")
+    tot_bot = Side(border_style="double", color="074F69")
     border_cell = Border(left=thin, right=thin, top=thin, bottom=thin)
+    border_hdr = Border(left=thin, right=thin, top=thin, bottom=accent_hdr)
+    border_tot = Border(top=tot_top, bottom=tot_bot, left=thin, right=thin)
 
-    # Titulo
-    ws["A1"] = f"REPORTE DE RENTABILIDAD Y MARGEN - TRACTOCAMIONES ({periodo})"
+    pre_meta = sum(0.0 if r.get("es_oficina") else float(r.get("meta_mes") or 0.0) for r in filas)
+    pre_venta = sum(float(r.get("venta_neta") or 0.0) for r in filas)
+    pre_costo = sum(float(r.get("costo_real") or 0.0) for r in filas)
+    pre_mg = pre_venta - pre_costo
+    pre_mg_pct = (pre_mg / pre_venta * 100.0) if pre_venta > 0 else 0.0
+    pre_cumpl = (pre_venta / pre_meta * 100.0) if pre_meta > 0 else 0.0
+
+    # Bloque de Cabecera Ejecutiva (Filas 1 a 3)
+    ws.merge_cells("A1:L1")
+    ws["A1"] = f"TRACTO CAMIONES USA   |   REPORTE EJECUTIVO DE RENTABILIDAD Y MARGEN ({periodo})   ·   TRACTO PULSO — INTELIGENCIA COMERCIAL"
     ws["A1"].font = font_title
-    ws["A2"] = f"Corte: {corte} | Filtro Zona: {zona_filtro} | Meta Margen Global: 40.00%"
+    ws["A1"].fill = fill_banner
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[1].height = 28
+
+    ws.merge_cells("A2:L2")
+    extra_f = f"   •   {filtros_extra}" if filtros_extra else ""
+    ws["A2"] = f"Corte: {corte}   •   Zona: {zona_filtro}   •   Reglas Negocio: {reglas_lbl}{extra_f}   •   Emitido: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
     ws["A2"].font = font_sub_title
+    ws["A2"].fill = fill_teal
+    ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[2].height = 19
+
+    ws.merge_cells("A3:L3")
+    ws["A3"] = (
+        f"RESUMEN EJECUTIVO   |   Meta Total: ${pre_meta:,.0f}   |   Venta Neta: ${pre_venta:,.0f} ({pre_cumpl:.1f}%)   |   "
+        f"Margen Real: ${pre_mg:,.0f} ({pre_mg_pct:.2f}% vs Meta Global 40.00%)"
+    )
+    ws["A3"].font = font_kpi
+    ws["A3"].fill = fill_kpi
+    ws["A3"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[3].height = 21
 
     headers = [
         "Cod", "Asesor Comercial", "Sede", "Meta Mes", "Venta Neta",
@@ -587,9 +628,9 @@ def exportar_rentabilidad_xlsx(payload: dict, scope: DataScope = Depends(get_dat
         cell = ws.cell(row=row_idx, column=col_i, value=h)
         cell.font = font_hdr
         cell.fill = fill_teal if col_i in (8, 9) else fill_dark
-        cell.alignment = Alignment(horizontal="center" if col_i <= 3 else "right", vertical="center")
-        cell.border = border_cell
-    ws.row_dimensions[row_idx].height = 24
+        cell.alignment = Alignment(horizontal="center" if col_i in (1, 3) else ("left" if col_i == 2 else "right"), vertical="center")
+        cell.border = border_hdr
+    ws.row_dimensions[row_idx].height = 25
     row_idx += 1
 
     # Agrupar por zona en orden estricto
@@ -754,22 +795,26 @@ def exportar_rentabilidad_xlsx(payload: dict, scope: DataScope = Depends(get_dat
     for col_i, val in enumerate(tot_vals, 1):
         cell = ws.cell(row=row_idx, column=col_i, value=val)
         cell.font = font_tot
-        cell.fill = fill_dark
-        cell.border = border_cell
-        cell.alignment = Alignment(horizontal="left" if col_i == 2 else "right")
+        cell.fill = fill_tot
+        cell.border = border_tot
+        cell.alignment = Alignment(horizontal="left" if col_i == 2 else "right", vertical="center")
         if col_i in (4, 5, 7, 9, 10) and val is not None:
             cell.number_format = "$#,##0"
         elif col_i in (6, 12) and val is not None:
             cell.number_format = "0.0%"
         elif col_i in (8, 11) and val is not None:
             cell.number_format = "0.00%"
-    ws.row_dimensions[row_idx].height = 24
+    ws.row_dimensions[row_idx].height = 23
 
-    # Anchos de columna y congelar encabezados
-    widths = [8, 34, 14, 14, 14, 11, 14, 16, 14, 14, 12, 13]
+    # Anchos de columna, impresion horizontal y congelar encabezados
+    widths = [9, 34, 14, 15, 15, 11, 15, 16, 15, 15, 12, 13]
     for i, w in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.freeze_panes = "A5"
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -778,5 +823,8 @@ def exportar_rentabilidad_xlsx(payload: dict, scope: DataScope = Depends(get_dat
     return StreamingResponse(
         buf,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{fname}"',
+            "Access-Control-Expose-Headers": "Content-Disposition",
+        },
     )

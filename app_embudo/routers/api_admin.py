@@ -1634,7 +1634,7 @@ def _asegurar_cache_precios_globales_erp(con: _sq_pm.Connection, forzar: bool = 
                 """
                 SELECT CONVERT(VARCHAR(19), MAX(UltimaFechaModif), 120), COUNT(*)
                 FROM IN_ComponenteCompany WITH (NOLOCK)
-                WHERE ISNULL(Estado, 'A') = 'A'
+                WHERE UPPER(LTRIM(RTRIM(ISNULL(Estado, 'A')))) IN ('A', 'PR')
                 """
             )
             r_wm = cur_chk.fetchone()
@@ -1698,7 +1698,7 @@ def _asegurar_cache_precios_globales_erp(con: _sq_pm.Connection, forzar: bool = 
             """
             SELECT CONVERT(VARCHAR(19), MAX(UltimaFechaModif), 120), COUNT(*)
             FROM IN_ComponenteCompany WITH (NOLOCK)
-            WHERE ISNULL(Estado, 'A') = 'A'
+            WHERE UPPER(LTRIM(RTRIM(ISNULL(Estado, 'A')))) IN ('A', 'PR')
             """
         )
         wm_row = cur.fetchone()
@@ -1725,7 +1725,7 @@ def _asegurar_cache_precios_globales_erp(con: _sq_pm.Connection, forzar: bool = 
                             ISNULL(ic.UltimaFechaModif, '1900-01-01') DESC
                     ) AS rn
                 FROM IN_ComponenteCompany ic WITH (NOLOCK)
-                WHERE ISNULL(ic.Estado, 'A') = 'A'
+                WHERE UPPER(LTRIM(RTRIM(ISNULL(ic.Estado, 'A')))) IN ('A', 'PR')
                   AND LTRIM(RTRIM(ISNULL(ic.Componente, ''))) <> ''
             )
             SELECT codigo, moneda, p_base, p_venta, p_lista, ult_usr, ult_f
@@ -1997,9 +1997,28 @@ def _construir_auditoria_precios_mg_global(
         ml = ml_map.get(sku)
         vel = vel_map.get(sku)
 
-        costo_erp = float(erp.get("costo_usd") or 0.0) if erp else 0.0
-        costo_ml = float(ml.get("Costo_Kardex_Ref") or 0.0) if ml else 0.0
-        costo_u = costo_erp if costo_erp > 0 else costo_ml
+        st_act = float(b["st_act"])
+        st_comp = float(b["st_comp"])
+        st_disp = float(b["st_disp"])
+
+        # Regla estricta: solo calcular costo si Stock_Actual > 0
+        if st_act > 0:
+            costo_prom = float(erp.get("costo_promedio_usd") or erp.get("costo_usd") or 0.0) if erp else 0.0
+            ult_costo_ent = float(erp.get("ultimo_costo_entrada_usd") or 0.0) if erp else 0.0
+            fecha_ult_ent = str(erp.get("fecha_ultima_entrada") or "") if erp else ""
+            costo_techo = float(erp.get("costo_techo_usd") or 0.0) if erp else 0.0
+            if costo_techo <= 0:
+                costo_techo = max(costo_prom, ult_costo_ent)
+            costo_ml = float(ml.get("Costo_Kardex_Ref") or 0.0) if ml else 0.0
+            costo_u = costo_techo if costo_techo > 0 else costo_ml
+            fuente_costo = str(erp.get("fuente_costo") or ("MAESTRO_PROM" if costo_prom > 0 else "SIN_COSTO")) if erp else ("ML_REF" if costo_ml > 0 else "SIN_COSTO")
+        else:
+            costo_prom = 0.0
+            ult_costo_ent = 0.0
+            fecha_ult_ent = ""
+            costo_techo = 0.0
+            costo_u = 0.0
+            fuente_costo = "SIN_STOCK"
 
         mon_erp = str(pr.get("moneda_orig") or "EX").upper() if pr else "EX"
         if mon_f and mon_erp != mon_f:
@@ -2012,9 +2031,6 @@ def _construir_auditoria_precios_mg_global(
         ult_modif_erp = str(pr.get("ultima_fecha_modif") or "") if pr else ""
         ult_usr_erp = str(pr.get("ultimo_usuario") or "") if pr else ""
 
-        st_act = float(b["st_act"])
-        st_comp = float(b["st_comp"])
-        st_disp = float(b["st_disp"])
         valor_stock = round(st_act * costo_u, 2)
 
         # Ultimo precio real facturado sin IGV
@@ -2176,6 +2192,11 @@ def _construir_auditoria_precios_mg_global(
             "n_almacenes": len(b["alm_qty"]),
             "almacenes_detalle": alm_det,
             "costo_unit_usd": round(costo_u, 2),
+            "costo_promedio_usd": round(costo_prom, 4),
+            "ultimo_costo_entrada_usd": round(ult_costo_ent, 4),
+            "fecha_ultima_entrada": fecha_ult_ent or "-",
+            "costo_techo_usd": round(costo_techo, 4),
+            "fuente_costo": fuente_costo,
             "valor_stock_usd": valor_stock,
             "precio_global_usd": round(precio_global_usd, 2),
             "precio_moneda_orig": round(precio_mon_orig, 2),
@@ -2321,7 +2342,9 @@ def api_admin_precios_margen_export_csv(
     else:
         writer.writerow([
             "SKU", "Descripcion", "Linea", "Familia", "Diagnostico",
-            "Moneda_ERP", "Costo_Kardex_USD", "Precio_Global_Actual_USD",
+            "Moneda_ERP", "Costo_Promedio_Actual_USD", "Ultimo_Costo_Entrada_USD",
+            "Fecha_Ultima_Entrada", "Costo_Techo_Pricing_USD", "Fuente_Costo",
+            "Precio_Global_Actual_USD",
             "Precio_Actual_Moneda_ERP", "Mg_Lista_Pct", "Ult_Modif_Precio_ERP",
             "Ult_Precio_Venta_USD", "Ult_Fecha_Venta", "Mg_Real_Venta_Pct",
             f"Nuevo_Precio_Sugerido_USD_Mg{int(res['mg_objetivo_pct'])}",
@@ -2333,7 +2356,10 @@ def api_admin_precios_margen_export_csv(
         for it in res["items_all"]:
             writer.writerow([
                 it["sku"], it["descripcion"], it["linea"], it["familia"], it["diagnostico"],
-                it["moneda_erp"], it["costo_unit_usd"], it["precio_global_usd"],
+                it["moneda_erp"], it.get("costo_promedio_usd", it["costo_unit_usd"]),
+                it.get("ultimo_costo_entrada_usd", 0), it.get("fecha_ultima_entrada", "-"),
+                it.get("costo_techo_usd", it["costo_unit_usd"]), it.get("fuente_costo", ""),
+                it["precio_global_usd"],
                 it["precio_moneda_orig"], it["mg_lista_pct"] if it["mg_lista_pct"] is not None else "",
                 it["ult_modif_erp"], it["ult_precio_venta_usd"], it["ult_fecha_venta"],
                 it["mg_real_pct"] if it["mg_real_pct"] is not None else "",
@@ -2348,6 +2374,157 @@ def api_admin_precios_margen_export_csv(
         _io_pm.BytesIO(data_bytes),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename={fname}"},
+    )
+@router.get("/precios-margen-global/export-xlsx")
+async def api_admin_precios_margen_export_xlsx(
+    universo: str = "repuestos",
+    diagnostico: str = "TODOS_PROBLEMAS",
+    linea: str = "",
+    sede: str = "",
+    almacen: str = "",
+    moneda: str = "",
+    solo_comprometido: int = 0,
+    mg_objetivo_pct: float = 35.0,
+    buscar: str = "",
+    _user: dict = Depends(_require_solo_admin_pm),
+):
+    from datetime import datetime as _dt_xl
+    import openpyxl as _oxl
+    from openpyxl.styles import Alignment as _Align, Font as _Font, PatternFill as _Fill, Border as _Border, Side as _Side
+    from openpyxl.utils import get_column_letter as _col_letter
+
+    async def _leer_csv_interno(tipo_csv: str):
+        resp_csv = api_admin_precios_margen_export_csv(
+            tipo=tipo_csv,
+            universo=universo,
+            diagnostico=diagnostico,
+            linea=linea,
+            sede=sede,
+            almacen=almacen,
+            moneda=moneda,
+            solo_comprometido=solo_comprometido,
+            mg_objetivo_pct=mg_objetivo_pct,
+            buscar=buscar,
+        )
+        partes = []
+        if hasattr(resp_csv, "body_iterator"):
+            async for ch in resp_csv.body_iterator:
+                if isinstance(ch, (bytes, bytearray)):
+                    partes.append(ch.decode("utf-8-sig", errors="replace"))
+                else:
+                    partes.append(str(ch))
+        elif hasattr(resp_csv, "body"):
+            raw_b = resp_csv.body
+            partes.append(raw_b.decode("utf-8-sig", errors="replace") if isinstance(raw_b, (bytes, bytearray)) else str(raw_b))
+        texto = "".join(partes).lstrip("\ufeff")
+        if not texto.strip():
+            return []
+        primera_linea = texto.splitlines()[0]
+        delim = ";" if primera_linea.count(";") > primera_linea.count(",") else ","
+        return list(_csv_pm.reader(_io_pm.StringIO(texto), delimiter=delim))
+
+    def _poblar_hoja(ws, filas):
+        if not filas:
+            ws.append(["Sin registros para los filtros seleccionados"])
+            return
+        headers = [str(h or "").strip() for h in filas[0]]
+        ws.append(headers)
+
+        header_fill = _Fill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+        header_font = _Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        zebra_fill = _Fill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+        thin_side = _Side(border_style="thin", color="E2E8F0")
+        cell_border = _Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+        cols_texto = set()
+        cols_pct = set()
+        cols_moneda = set()
+        cols_entero = set()
+
+        for idx_c, h_txt in enumerate(headers, 1):
+            hu = h_txt.upper()
+            cell = ws.cell(row=1, column=idx_c)
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = _Align(horizontal="center", vertical="center", wrap_text=True)
+            cell.border = cell_border
+
+            if any(k in hu for k in ("SKU", "CODIGO", "COMPONENTE", "DESCRIP", "LINEA", "FAMILIA", "ALMACEN", "SEDE", "MONEDA", "DIAG", "USUARIO", "FECHA", "COMPANIA", "ESTADO")):
+                cols_texto.add(idx_c)
+            elif "%" in hu or "MG_" in hu or "MARGEN" in hu:
+                cols_pct.add(idx_c)
+            elif any(k in hu for k in ("COSTO", "PRECIO", "VALOR", "PERDIDA", "VENTA", "USD", "SOLES", "TC")):
+                cols_moneda.add(idx_c)
+            elif any(k in hu for k in ("STOCK", "COMPROM", "SKUS", "CANT", "UND")):
+                cols_entero.add(idx_c)
+
+        max_widths = [len(h) for h in headers]
+
+        for r_idx, row in enumerate(filas[1:], 2):
+            vals_out = []
+            for c_idx in range(1, len(headers) + 1):
+                raw_v = row[c_idx - 1] if (c_idx - 1) < len(row) else ""
+                s_v = str(raw_v).strip() if raw_v is not None else ""
+                if c_idx in cols_texto or s_v == "" or s_v == "-":
+                    val_final = s_v
+                else:
+                    clean_num = s_v.replace("$", "").replace("%", "").replace(",", "").strip()
+                    try:
+                        f_v = float(clean_num)
+                        val_final = int(f_v) if (c_idx in cols_entero and f_v.is_integer()) else f_v
+                    except ValueError:
+                        val_final = s_v
+                vals_out.append(val_final)
+                w_len = len(s_v)
+                if w_len > max_widths[c_idx - 1]:
+                    max_widths[c_idx - 1] = w_len
+
+            ws.append(vals_out)
+            is_zebra = (r_idx % 2 == 1)
+            for c_idx in range(1, len(headers) + 1):
+                cell = ws.cell(row=r_idx, column=c_idx)
+                cell.border = cell_border
+                if is_zebra:
+                    cell.fill = zebra_fill
+                if c_idx in cols_texto:
+                    cell.number_format = "@"
+                elif isinstance(cell.value, (int, float)):
+                    if c_idx in cols_moneda:
+                        cell.number_format = "#,##0.00"
+                    elif c_idx in cols_pct:
+                        cell.number_format = "0.0"
+                    elif c_idx in cols_entero:
+                        cell.number_format = "#,##0"
+
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = f"A1:{_col_letter(len(headers))}{len(filas)}"
+        ws.row_dimensions[1].height = 24
+        for c_idx, mw in enumerate(max_widths, 1):
+            ws.column_dimensions[_col_letter(c_idx)].width = min(max(mw + 3, 11), 46)
+
+    filas_skus = await _leer_csv_interno("plantilla_erp")
+    filas_lineas = await _leer_csv_interno("lineas")
+
+    wb = _oxl.Workbook()
+    ws_skus = wb.active
+    ws_skus.title = "SKUs_Filtrados"
+    _poblar_hoja(ws_skus, filas_skus)
+
+    ws_lin = wb.create_sheet(title="Resumen_Lineas")
+    _poblar_hoja(ws_lin, filas_lineas)
+
+    out_buf = _io_pm.BytesIO()
+    wb.save(out_buf)
+    out_buf.seek(0)
+
+    diag_clean = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in (diagnostico or "ALL").upper())
+    fecha_tag = _dt_xl.now().strftime("%Y%m%d_%H%M")
+    filename = f"Auditoria_Precios_{diag_clean}_{fecha_tag}.xlsx"
+
+    return _StreamRespPm(
+        out_buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 # === [MODULO_ADMIN_PRECIOS_MG_END] ===
 

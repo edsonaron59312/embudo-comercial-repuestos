@@ -10,7 +10,7 @@ _HASH_LOCK = threading.Lock()
 
 def asset_url(rel_path: str) -> str:
     """Devuelve `/static/<rel_path>?v=<sha256_10>` recalculando solo cuando cambia mtime o tamano."""
-    clean = str(rel_path or "").lstrip("/").replace("\\", "/")
+    clean = str(rel_path or "").split("?", 1)[0].lstrip("/").replace("\\", "/")
     if clean.startswith("static/"):
         clean = clean[len("static/") :]
     abs_path = os.path.join(STATIC_ROOT, *clean.split("/"))

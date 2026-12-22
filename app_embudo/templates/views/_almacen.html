@@ -1,0 +1,571 @@
+<!-- VISTA ALMACEN: EVOLUTIVO DE VENTAS (2025 vs 2026) + MATRIZ ZONAS 2026 + FACTURACION USD -->
+<div id="vista-almacen" class="hidden space-y-5">
+  <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h2 id="alm-main-heading" class="text-base font-extrabold text-slate-900 tracking-tight">Evolutivo de Ventas Almacen (2025 vs. 2026)</h2>
+          <span id="alm-badge-corte" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Corte Comparable</span>
+        </div>
+        <p id="alm-subtitulo" class="text-xs text-slate-500 mt-0.5">Comparativo interanual de ventas netas por asesor y por sede (año actual vs. año pasado).</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
+          <button type="button" id="alm-tab-yoy" onclick="cambiarModoVistaAlmacen('yoy')" class="px-2.5 py-1 rounded-md text-xs font-bold bg-slate-900 text-white shadow-xs transition">2025 vs 2026</button>
+          <button type="button" id="alm-tab-zonas26" onclick="cambiarModoVistaAlmacen('zonas26')" class="px-2.5 py-1 rounded-md text-xs font-bold text-slate-600 hover:text-slate-900 transition">Matriz Zonas 2026</button>
+          <button type="button" id="alm-tab-facturas" onclick="cambiarModoVistaAlmacen('facturas')" class="px-2.5 py-1 rounded-md text-xs font-bold text-slate-600 hover:text-slate-900 transition">Facturas y Detalle (USD)</button>
+          <button type="button" id="alm-tab-indicadores" onclick="cambiarModoVistaAlmacen('indicadores')" class="px-2.5 py-1 rounded-md text-xs font-bold text-slate-600 hover:text-slate-900 transition">Dashboard</button>
+        </div>
+
+        <div id="alm-ctrl-evolutivo" class="flex flex-wrap items-center gap-2">
+          <select id="alm-f-corte" onchange="cargarVistaAlmacen(true)" class="border border-slate-300 text-xs font-bold rounded-lg px-2.5 py-1.5 bg-white text-slate-800">
+            <option value="comparable">Corte Justo (Mismo Dia)</option>
+            <option value="completo">Anio Completo (2026 vs 12M 2025)</option>
+          </select>
+          <select id="alm-f-mes" onchange="cargarVistaAlmacen(true)" class="border border-slate-300 text-xs font-bold rounded-lg px-2.5 py-1.5 bg-white text-slate-800">
+            <option value="0">Acumulado Anual (Ene - Dic)</option>
+            <option value="1">01 - Enero (26 vs 25)</option>
+            <option value="2">02 - Febrero (26 vs 25)</option>
+            <option value="3">03 - Marzo (26 vs 25)</option>
+            <option value="4">04 - Abril (26 vs 25)</option>
+            <option value="5">05 - Mayo (26 vs 25)</option>
+            <option value="6">06 - Junio (26 vs 25)</option>
+            <option value="7">07 - Julio (26 vs 25)</option>
+            <option value="8">08 - Agosto (26 vs 25)</option>
+            <option value="9">09 - Septiembre (26 vs 25)</option>
+            <option value="10">10 - Octubre (26 vs 25)</option>
+            <option value="11">11 - Noviembre (26 vs 25)</option>
+            <option value="12">12 - Diciembre (26 vs 25)</option>
+          </select>
+          <select id="alm-f-canal" onchange="cargarVistaAlmacen(true)" class="border border-slate-300 text-xs font-bold rounded-lg px-2.5 py-1.5 bg-white text-slate-800">
+            <option value="mostrador" selected>Canal: Mostrador Repuestos</option>
+            <option value="talleres">Canal: Solo Talleres</option>
+            <option value="repuestos_total">Canal: Mostrador + Talleres</option>
+          </select>
+          <button type="button" onclick="exportarAlmacenExcel()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 text-xs font-bold transition whitespace-nowrap">
+            <span>Excel (.xlsx)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4 KPIs de Ventas Evolutivo -->
+    <div id="alm-kpis-evolutivo" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-slate-50 rounded-xl border border-slate-200 p-3.5">
+        <p class="text-[10.5px] font-bold text-slate-500 uppercase tracking-wide">Venta Neta 2026</p>
+        <p id="alm-kpi-v26" class="text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">-</p>
+        <p id="alm-kpi-v25" class="text-[11px] font-semibold text-slate-500 mt-0.5 tabular-nums">-</p>
+      </div>
+      <div class="bg-emerald-50/70 rounded-xl border border-emerald-200 p-3.5">
+        <p class="text-[10.5px] font-bold text-emerald-800 uppercase tracking-wide">Variacion YoY (26 vs 25)</p>
+        <p id="alm-kpi-yoy-pct" class="text-xl font-extrabold text-emerald-700 mt-0.5 tabular-nums">-</p>
+        <p id="alm-kpi-yoy-usd" class="text-[11px] font-semibold text-emerald-800 mt-0.5 tabular-nums">-</p>
+      </div>
+      <div class="bg-sky-50/70 rounded-xl border border-sky-200 p-3.5">
+        <p id="alm-kpi-vivo-lbl" class="text-[10.5px] font-bold text-sky-800 uppercase tracking-wide">Mes en Curso</p>
+        <p id="alm-kpi-vivo-val" class="text-xl font-extrabold text-sky-900 mt-0.5 tabular-nums">-</p>
+        <p id="alm-kpi-vivo-sub" class="text-[11px] font-semibold text-sky-700 mt-0.5 tabular-nums">-</p>
+      </div>
+      <div class="bg-slate-50 rounded-xl border border-slate-200 p-3.5">
+        <p class="text-[10.5px] font-bold text-slate-500 uppercase tracking-wide">Cierre Anual 2025 (12M)</p>
+        <p id="alm-kpi-full25" class="text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">-</p>
+        <p id="alm-kpi-alc25" class="text-[11px] font-semibold text-brand-teal mt-0.5 tabular-nums">-</p>
+      </div>
+    </div>
+
+    <!-- Grafico Global Mensual 2025 vs 2026 -->
+    <div id="alm-sec-chart-yoy" class="border border-slate-200 rounded-xl p-4 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Evolutivo Mensual de Ventas: 2025 vs. 2026</h3>
+          <p class="text-[11px] text-slate-500">Haz clic sobre una barra mensual para filtrar el detalle por sede y por asesor a ese mes.</p>
+        </div>
+      </div>
+      <div class="relative w-full" style="height: 280px;">
+        <canvas id="chartAlmacenMeses"></canvas>
+      </div>
+    </div>
+
+    <!-- 5 KPIs de Facturacion en USD (visibles en modo Facturas) -->
+    <div id="alm-kpis-facturas" class="hidden grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+      <div class="bg-slate-50 rounded-xl border border-slate-200 p-3.5">
+        <p class="text-[10.5px] font-bold text-slate-500 uppercase tracking-wide">Comprobantes Emitidos</p>
+        <p id="alm-fkpi-docs" class="text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">0</p>
+        <p id="alm-fkpi-docs-sub" class="text-[11px] font-medium text-slate-500 mt-0.5">FA/BV: 0 · NC: 0</p>
+      </div>
+      <div class="bg-slate-50 rounded-xl border border-slate-200 p-3.5">
+        <p class="text-[10.5px] font-bold text-slate-500 uppercase tracking-wide">Cantidad Total Despachada</p>
+        <p id="alm-fkpi-cant" class="text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">0</p>
+        <p id="alm-fkpi-lineas" class="text-[11px] font-medium text-slate-500 mt-0.5">0 lineas de repuesto</p>
+      </div>
+      <div class="bg-sky-50/70 rounded-xl border border-sky-200 p-3.5">
+        <p class="text-[10.5px] font-bold text-sky-800 uppercase tracking-wide">Valor Venta (Sin IGV) USD</p>
+        <p id="alm-fkpi-vv" class="text-xl font-extrabold text-sky-950 mt-0.5 tabular-nums">$0.00</p>
+        <p class="text-[11px] font-semibold text-sky-700 mt-0.5">Base imponible neta USD</p>
+      </div>
+      <div class="bg-slate-50 rounded-xl border border-slate-200 p-3.5">
+        <p class="text-[10.5px] font-bold text-slate-500 uppercase tracking-wide">IGV Facturado (USD)</p>
+        <p id="alm-fkpi-igv" class="text-xl font-extrabold text-slate-800 mt-0.5 tabular-nums">$0.00</p>
+        <p class="text-[11px] font-medium text-slate-500 mt-0.5">Impuesto 18% en dolares</p>
+      </div>
+      <div class="bg-emerald-50/80 rounded-xl border border-emerald-200 p-3.5 col-span-2 sm:col-span-1">
+        <p class="text-[10.5px] font-bold text-emerald-800 uppercase tracking-wide">Monto Total con IGV (USD)</p>
+        <p id="alm-fkpi-tot" class="text-xl font-extrabold text-emerald-800 mt-0.5 tabular-nums">$0.00</p>
+        <p class="text-[11px] font-semibold text-emerald-700 mt-0.5">Total comprobantes en USD</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Evolutivo por Sede (2025 vs 2026) -->
+  <section id="alm-sec-sedes-yoy" class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+    <div class="xl:col-span-7 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Evolutivo de Ventas por Sede (2025 vs. 2026)</h3>
+          <p class="text-[11px] text-slate-500">Haz clic en cualquier sede para ver su evolutivo mes a mes (Ene - Dic).</p>
+        </div>
+      </div>
+      <div class="overflow-x-auto max-h-[380px] overflow-y-auto thin-scroll">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-slate-900 text-slate-100 sticky top-0 z-10">
+            <tr>
+              <th class="px-3.5 py-2.5 font-semibold">Sede</th>
+              <th class="px-3 py-2.5 text-right font-semibold">Venta 2025</th>
+              <th class="px-3 py-2.5 text-right font-semibold">Venta 2026</th>
+              <th class="px-3 py-2.5 text-right font-semibold">Var. USD</th>
+              <th class="px-3 py-2.5 text-right font-semibold">Var. YoY %</th>
+              <th class="px-3 py-2.5 text-center font-semibold">Mensual</th>
+            </tr>
+          </thead>
+          <tbody id="alm-tbody-sedes" class="divide-y divide-slate-100 bg-white">
+            <tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Cargando sedes...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="xl:col-span-5 bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
+      <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Comparativo por Sede (2025 vs. 2026)</h3>
+      <div class="relative w-full" style="height: 320px;">
+        <canvas id="chartAlmacenSedes"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- Evolutivo por Asesor (2025 vs 2026) -->
+  <section id="alm-sec-asesores-yoy" class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+    <div class="px-4 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h3 class="text-sm font-bold text-slate-900">Evolutivo de Ventas por Asesor (2025 vs. 2026)</h3>
+        <p class="text-[11px] text-slate-500">Haz clic en cualquier asesor para visualizar su evolucion mensual completa (2025 vs. 2026).</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="alm-buscar-asesor" oninput="filtrarTablaAsesoresAlmacen()" type="text" placeholder="Buscar asesor o sede..." class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white w-56" autocomplete="off" />
+        <select id="alm-f-sede-tabla" onchange="filtrarTablaAsesoresAlmacen()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white">
+          <option value="">Todas las sedes</option>
+        </select>
+      </div>
+    </div>
+    <div class="overflow-x-auto max-h-[520px] overflow-y-auto thin-scroll">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-slate-900 text-slate-100 sticky top-0 z-10">
+          <tr>
+            <th class="px-3.5 py-2.5 font-semibold">Asesor</th>
+            <th class="px-3 py-2.5 font-semibold">Sede</th>
+            <th class="px-3 py-2.5 text-center font-semibold">Situacion</th>
+            <th class="px-3 py-2.5 text-right font-semibold">Venta 2025</th>
+            <th class="px-3 py-2.5 text-right font-semibold">Venta 2026</th>
+            <th class="px-3 py-2.5 text-right font-semibold">Var. USD</th>
+            <th class="px-3 py-2.5 text-right font-semibold">Var. YoY %</th>
+            <th id="alm-th-mom" class="px-3 py-2.5 text-right font-semibold">Var. MoM %</th>
+            <th class="px-3 py-2.5 text-center font-semibold">Evolutivo</th>
+          </tr>
+        </thead>
+        <tbody id="alm-tbody-asesores" class="divide-y divide-slate-100 bg-white">
+          <tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Cargando asesores...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Matriz Mensual 2026 por Zonas (CENTRO, NORTE, SUR) y Sedes -->
+  <section id="alm-sec-matriz-zonas" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+    <div class="px-4 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="text-sm font-bold text-slate-900">Ventas Netas 2026 por Zona y Sede (Enero - Diciembre)</h3>
+        <p class="text-[11px] text-slate-500">Desglose mensual de todo 2026 agrupado por ZONA CENTRO, ZONA NORTE y ZONA SUR con totales por fila y total general inferior.</p>
+      </div>
+    </div>
+    <div class="overflow-x-auto thin-scroll">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-slate-900 text-slate-100 sticky top-0 z-10">
+          <tr>
+            <th class="px-3.5 py-2.5 font-semibold sticky left-0 bg-slate-900 z-20 min-w-[190px]">Zona / Sede</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Ene</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Feb</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Mar</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Abr</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">May</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Jun</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Jul</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Ago</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Sep</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Oct</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Nov</th>
+            <th class="px-2.5 py-2.5 text-right font-semibold">Dic</th>
+            <th class="px-3.5 py-2.5 text-right font-extrabold bg-brand-dark text-white whitespace-nowrap">Total 2026</th>
+          </tr>
+        </thead>
+        <tbody id="alm-tbody-matriz-zonas" class="divide-y divide-slate-100 bg-white">
+          <tr><td colspan="14" class="px-4 py-8 text-center text-slate-400">Cargando matriz mensual 2026...</td></tr>
+        </tbody>
+        <tfoot id="alm-tfoot-matriz-zonas" class="bg-sky-50 border-t-2 border-brand-dark font-extrabold text-slate-900"></tfoot>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECCION FACTURACION A NIVEL COMPROBANTE E ITEMS EN USD (SIN COSTOS) -->
+  <section id="alm-sec-facturacion" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+    <div class="px-4 py-3.5 border-b border-slate-200 bg-slate-50/70 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mr-1">Periodo rapido:</span>
+          <button type="button" onclick="aplicarRangoRapidoFacturasAlmacen('hoy')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 text-slate-700 text-[11px] font-semibold transition">Hoy</button>
+          <button type="button" onclick="aplicarRangoRapidoFacturasAlmacen('mes_actual')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 text-slate-700 text-[11px] font-semibold transition">Mes Actual</button>
+          <button type="button" onclick="aplicarRangoRapidoFacturasAlmacen('mes_anterior')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 text-slate-700 text-[11px] font-semibold transition">Mes Anterior</button>
+          <button type="button" onclick="aplicarRangoRapidoFacturasAlmacen('anio_2026')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 text-slate-700 text-[11px] font-semibold transition">Todo 2026</button>
+          <button type="button" onclick="aplicarRangoRapidoFacturasAlmacen('anio_2025')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 text-slate-700 text-[11px] font-semibold transition">Todo 2025</button>
+          <div class="flex items-center gap-1 ml-1">
+            <input id="alm-fac-desde" type="date" onchange="cargarFacturasAlmacen(true)" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white text-slate-800 font-medium" />
+            <span class="text-slate-400 text-xs">a</span>
+            <input id="alm-fac-hasta" type="date" onchange="cargarFacturasAlmacen(true)" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white text-slate-800 font-medium" />
+          </div>
+        </div>
+
+        <button type="button" onclick="exportarFacturasAlmacenExcel()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 text-xs font-bold transition shadow-xs whitespace-nowrap">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
+          <span>Excel Facturas + Items (.xlsx)</span>
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="relative flex-1 min-w-[240px]">
+          <svg class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z"/></svg>
+          <input id="alm-fac-buscar" oninput="buscarFacturasAlmacenDebounced()" type="text" placeholder="Buscar al instante por Factura (FF03-106946), Pedido, Cliente, RUC, SKU o Asesor..." class="w-full border border-slate-300 text-xs rounded-lg pl-8 pr-8 py-1.5 bg-white focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none" autocomplete="off" />
+          <button id="alm-fac-clear-q" type="button" onclick="limpiarBusquedaFacturasAlmacen()" title="Limpiar busqueda" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-sm font-bold px-1 leading-none">&times;</button>
+        </div>
+        <select id="alm-fac-canal" onchange="cargarFacturasAlmacen(true)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white font-semibold text-slate-800">
+          <option value="mostrador" selected>Mostrador Repuestos</option>
+          <option value="talleres">Solo Talleres</option>
+          <option value="repuestos_total">Mostrador + Talleres</option>
+        </select>
+        <select id="alm-fac-ubi" onchange="cargarFacturasAlmacen(true)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+          <option value="">Todas las Zonas</option>
+          <option value="CENTRO">ZONA CENTRO</option>
+          <option value="NORTE">ZONA NORTE</option>
+          <option value="SUR">ZONA SUR</option>
+        </select>
+        <select id="alm-fac-sede" onchange="cargarFacturasAlmacen(true)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+          <option value="">Todas las Sedes</option>
+        </select>
+        <select id="alm-fac-asesor" onchange="cargarFacturasAlmacen(true)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white max-w-[180px]">
+          <option value="">Todos los Asesores</option>
+        </select>
+        <select id="alm-fac-tipo" onchange="cargarFacturasAlmacen(true)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+          <option value="">Todos (FA / BV / NC)</option>
+          <option value="FA_BV">Solo Facturas y Boletas</option>
+          <option value="NC">Solo Notas de Credito</option>
+        </select>
+        <select id="alm-fac-orden" onchange="cargarFacturasAlmacen(true)" class="border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white">
+          <option value="fecha_desc">Mas recientes</option>
+          <option value="fecha_asc">Mas antiguas</option>
+          <option value="monto_desc">Mayor Valor USD</option>
+          <option value="monto_asc">Menor Valor USD</option>
+          <option value="cant_desc">Mayor Cantidad</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Tabla de Facturas en USD -->
+    <div class="overflow-x-auto max-h-[64vh] overflow-y-auto thin-scroll">
+      <table class="w-full text-xs text-left border-collapse">
+        <thead class="bg-slate-900 text-slate-100 sticky top-0 z-10">
+          <tr>
+            <th class="px-3.5 py-2.5 font-semibold whitespace-nowrap">Comprobante</th>
+            <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Fecha / Hora</th>
+            <th class="px-3 py-2.5 font-semibold min-w-[210px]">Cliente / RUC</th>
+            <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Asesor / Sede</th>
+            <th class="px-3 py-2.5 font-semibold whitespace-nowrap">Pedido Ref.</th>
+            <th class="px-3 py-2.5 text-center font-semibold whitespace-nowrap">Items</th>
+            <th class="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Cant. Total</th>
+            <th class="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Valor Venta USD</th>
+            <th class="px-3 py-2.5 text-right font-semibold whitespace-nowrap">IGV USD</th>
+            <th class="px-3 py-2.5 text-right font-extrabold whitespace-nowrap text-emerald-300">Total c/ IGV USD</th>
+            <th class="px-3 py-2.5 text-center font-semibold whitespace-nowrap sticky-col-r bg-slate-900">Acciones / PDF</th>
+          </tr>
+        </thead>
+        <tbody id="alm-tbody-facturas" class="divide-y divide-slate-100 bg-white">
+          <tr><td colspan="11" class="px-4 py-10 text-center text-slate-400">Selecciona o carga el listado de facturas...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <span id="alm-fac-pag-info" class="text-slate-600 font-medium">-</span>
+      <div id="alm-fac-pag-ctrl" class="flex items-center gap-1"></div>
+    </div>
+  </section>
+
+  <!-- Drawer Detalle Mensual (Asesor o Sede 2025 vs 2026) -->
+  <div id="alm-drawer-backdrop" onclick="cerrarDetalleAlmacen()" class="hidden fixed inset-0 bg-slate-950/50 backdrop-blur-[1px] z-40 no-print"></div>
+  <aside id="alm-drawer-panel" role="dialog" aria-modal="true" class="hidden fixed inset-y-0 right-0 w-full max-w-4xl bg-white shadow-2xl border-l border-slate-200 z-50 flex flex-col">
+    <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+      <div>
+        <p id="alm-det-sub" class="text-[10px] font-bold uppercase tracking-wider text-brand-teal">Evolutivo Mensual 2025 vs 2026</p>
+        <h3 id="alm-det-titulo" class="text-base font-extrabold text-slate-900">-</h3>
+      </div>
+      <button type="button" onclick="cerrarDetalleAlmacen()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition">Cerrar (Esc)</button>
+    </div>
+    <div class="flex-1 overflow-y-auto thin-scroll p-5 space-y-5">
+      <div class="border border-slate-200 rounded-xl p-4">
+        <div class="relative w-full" style="height: 250px;">
+          <canvas id="chartAlmacenDetalle"></canvas>
+        </div>
+      </div>
+      <div class="overflow-x-auto border border-slate-200 rounded-xl">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-slate-900 text-slate-100">
+            <tr>
+              <th class="px-3 py-2.5 font-semibold">Mes</th>
+              <th class="px-3 py-2.5 text-right font-semibold">Venta 2025</th>
+              <th class="px-3 py-2.5 text-right font-semibold">Cierre Full 2025</th>
+              <th class="px-3 py-2.5 text-right font-semibold">Venta 2026</th>
+              <th class="px-3 py-2.5 text-right font-semibold">Delta USD</th>
+              <th class="px-3 py-2.5 text-right font-semibold">Var. YoY %</th>
+              <th class="px-3 py-2.5 text-right font-semibold">Var. MoM %</th>
+            </tr>
+          </thead>
+          <tbody id="alm-det-tbody" class="divide-y divide-slate-100 bg-white"></tbody>
+        </table>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Drawer Detalle de Factura e Items en USD (Sin Costos) -->
+  <div id="alm-fac-drawer-backdrop" onclick="cerrarDetalleFacturaAlmacen()" class="hidden fixed inset-0 bg-slate-950/50 backdrop-blur-[1px] z-40 no-print"></div>
+  <aside id="alm-fac-drawer-panel" role="dialog" aria-modal="true" class="hidden fixed inset-y-0 right-0 w-full max-w-5xl bg-white shadow-2xl border-l border-slate-200 z-50 flex flex-col">
+    <div class="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0 no-print">
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="cerrarDetalleFacturaAlmacen()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+          <span>&larr; Volver a facturas</span>
+        </button>
+        <span id="alm-fac-nav-pos" class="text-[11px] font-medium text-slate-500 tabular-nums"></span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="alm-fac-btn-prev" type="button" onclick="navegarFacturaAlmacen(-1)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none text-slate-700 text-xs font-semibold transition">&uarr; Anterior</button>
+        <button id="alm-fac-btn-next" type="button" onclick="navegarFacturaAlmacen(1)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none text-slate-700 text-xs font-semibold transition">Siguiente &darr;</button>
+        <button type="button" onclick="cerrarDetalleFacturaAlmacen()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition text-base leading-none font-bold">&times;</button>
+      </div>
+    </div>
+    <div id="alm-fac-drawer-body" class="flex-1 overflow-y-auto thin-scroll bg-white p-6"></div>
+  </aside>
+
+<!-- [MODULO_INDICADORES_ALMACEN_START] -->
+  <style>
+    #alm-sec-indicadores .alm-dash-kpis {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.65rem;
+    }
+    @media (min-width: 640px) {
+      #alm-sec-indicadores .alm-dash-kpis {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+    @media (min-width: 1024px) {
+      #alm-sec-indicadores .alm-dash-kpis {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+      }
+    }
+    #alm-sec-indicadores .alm-dash-row1,
+    #alm-sec-indicadores .alm-dash-row2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1rem;
+      width: 100%;
+    }
+    @media (min-width: 1024px) {
+      #alm-sec-indicadores .alm-dash-row1 {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+      }
+      #alm-sec-indicadores .alm-dash-row2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    #alm-sec-indicadores .alm-dash-card {
+      min-width: 0;
+      width: 100%;
+    }
+    #alm-sec-indicadores .alm-dash-span-full {
+      grid-column: 1 / -1;
+    }
+  </style>
+  <section id="alm-sec-indicadores" class="hidden space-y-4 w-full">
+    <!-- Barra de filtros compacta -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="alm-ind-anio" onchange="cargarIndicadoresAlmacen()" class="border border-slate-300 text-xs font-bold rounded-lg px-2.5 py-1.5 bg-white text-slate-700">
+          <option value="2026" selected>Año 2026</option>
+          <option value="2025">Año 2025</option>
+        </select>
+        <select id="alm-ind-corte" onchange="cargarIndicadoresAlmacen()" class="border border-slate-300 text-xs font-bold rounded-lg px-2.5 py-1.5 bg-white text-slate-700">
+          <option value="completo" selected>Todo el Año (Ene - Dic)</option>
+          <option value="cerrado">Corte Cerrado (Meses Completos)</option>
+        </select>
+        <select id="alm-ind-canal" onchange="cargarIndicadoresAlmacen()" class="border border-slate-300 text-xs font-bold rounded-lg px-2.5 py-1.5 bg-white text-slate-700">
+          <option value="mostrador" selected>Canal: Mostrador Repuestos</option>
+          <option value="talleres">Canal: Solo Talleres</option>
+          <option value="repuestos_total">Canal: Mostrador + Talleres</option>
+        </select>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="alm-ind-load-time" class="text-[10px] font-mono text-slate-400 hidden sm:inline"></span>
+        <button type="button" onclick="cargarIndicadoresAlmacen(true)" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
+          Actualizar
+        </button>
+        <button type="button" onclick="descargarGraficaIndicadoresAlmacen()" style="background-color:#2563eb;color:#ffffff;" class="px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs hover:opacity-90 transition">
+          Descargar PNG
+        </button>
+      </div>
+    </div>
+
+    <!-- Subtítulo ejecutivo -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 px-4 py-3 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-extrabold tracking-wide text-slate-900 uppercase">Dashboard de Almacén</h3>
+          <p id="alm-ind-registro" class="text-[11px] font-medium text-slate-500">Cargando información anual...</p>
+        </div>
+        <p id="alm-ind-subtitulo" class="text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md">Resumen mensual — Canal Mostrador (USD)</p>
+      </div>
+
+      <!-- 5 KPIs compactos -->
+      <div class="alm-dash-kpis">
+        <div class="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2.5">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-blue-800">Facturado Neto (USD)</p>
+          <p id="alm-ind-kpi-venta" class="text-lg font-extrabold text-blue-950 mt-0.5 tabular-nums">-</p>
+          <p class="text-[10px] text-blue-700">Post Notas de Crédito</p>
+        </div>
+        <div class="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2.5">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-800">Facturas Emitidas</p>
+          <p id="alm-ind-kpi-fac" class="text-lg font-extrabold text-emerald-950 mt-0.5 tabular-nums">-</p>
+          <p id="alm-ind-kpi-fac-sub" class="text-[10px] text-emerald-700">Comprobantes de venta</p>
+        </div>
+        <div class="rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2.5">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-rose-800">Notas de Crédito</p>
+          <p id="alm-ind-kpi-nc" class="text-lg font-extrabold text-rose-950 mt-0.5 tabular-nums">-</p>
+          <p id="alm-ind-kpi-nc-sub" class="text-[10px] text-rose-700">Registradas en periodo</p>
+        </div>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Unidades Vendidas</p>
+          <p id="alm-ind-kpi-und" class="text-lg font-extrabold text-slate-900 mt-0.5 tabular-nums">-</p>
+          <p class="text-[10px] text-slate-500">Unidades netas</p>
+        </div>
+        <div class="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2.5 col-span-2 sm:col-span-1">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-amber-800">Ticket Prom. / Factura</p>
+          <p id="alm-ind-kpi-ticket" class="text-lg font-extrabold text-amber-950 mt-0.5 tabular-nums">-</p>
+          <p id="alm-ind-kpi-tund" class="text-[10px] text-amber-700">Prom. por und.: -</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fila 1: Grafico Principal Compacto (2/3) + Torta por Zona (1/3) -->
+    <div class="alm-dash-row1">
+      <div class="alm-dash-card bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 class="text-xs font-extrabold text-slate-900 uppercase tracking-wide">Ventas Mensuales (USD) vs. Facturas y Notas de Crédito</h4>
+            <p class="text-[11px] text-slate-500">Barras: monto facturado neto (USD) · Líneas: cantidad de facturas emitidas y notas de crédito.</p>
+          </div>
+        </div>
+        <div style="height:310px;position:relative;width:100%;">
+          <canvas id="chartIndicadoresAlmacen"></canvas>
+        </div>
+      </div>
+
+      <div class="alm-dash-card bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-col gap-3">
+        <div>
+          <h4 class="text-xs font-extrabold text-slate-900 uppercase tracking-wide">Ventas por Zona</h4>
+          <p class="text-[11px] text-slate-500">Participación porcentual en USD (gráfico de torta).</p>
+        </div>
+        <div style="height:210px;position:relative;width:100%;">
+          <canvas id="chartAlmacenZonasPie"></canvas>
+        </div>
+        <div id="alm-ind-zonas-legend" class="space-y-1.5 text-[11px] border-t border-slate-100 pt-2"></div>
+      </div>
+    </div>
+
+    <!-- Fila 2: Facturas vs NC mensual (50%) + Top Sedes (50%) -->
+    <div class="alm-dash-row2">
+      <div class="alm-dash-card bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
+        <div>
+          <h4 class="text-xs font-extrabold text-slate-900 uppercase tracking-wide">Facturas Emitidas vs. Notas de Crédito por Mes</h4>
+          <p class="text-[11px] text-slate-500">Comparativo mensual de volumen de documentos emitidos y anulaciones/NC.</p>
+        </div>
+        <div style="height:250px;position:relative;width:100%;">
+          <canvas id="chartAlmacenFacVsNC"></canvas>
+        </div>
+      </div>
+
+      <div class="alm-dash-card bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
+        <div>
+          <h4 class="text-xs font-extrabold text-slate-900 uppercase tracking-wide">Top Sedes por Facturación (USD)</h4>
+          <p class="text-[11px] text-slate-500">Distribución de ventas netas USD en las principales sedes del periodo.</p>
+        </div>
+        <div style="height:250px;position:relative;width:100%;">
+          <canvas id="chartAlmacenTopSedes"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fila 3: Ventas Netas (USD) vs Unidades Netas Vendidas (Post-NC) -->
+    <div class="alm-dash-card bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h4 class="text-xs font-extrabold text-slate-900 uppercase tracking-wide">Ventas Netas (USD) vs. Unidades Netas Vendidas (Post-NC)</h4>
+          <p class="text-[11px] text-slate-500">Barras: monto facturado neto descontando Notas de Crédito · Línea roja: unidades netas vendidas (restando devoluciones/NC).</p>
+        </div>
+      </div>
+      <div style="height:290px;position:relative;width:100%;">
+        <canvas id="chartAlmacenVentasUnidades"></canvas>
+      </div>
+    </div>
+
+    <!-- Tabla resumen compacta -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70">
+        <h4 class="text-xs font-extrabold text-slate-800 uppercase tracking-wide">Resumen Mensual Detallado</h4>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 text-slate-600 font-bold uppercase border-b border-slate-200">
+            <tr>
+              <th class="px-3 py-2">Mes</th>
+              <th class="px-3 py-2 text-right">Ventas Netas (USD)</th>
+              <th class="px-3 py-2 text-right">Facturas Emitidas</th>
+              <th class="px-3 py-2 text-right">Notas de Crédito</th>
+              <th class="px-3 py-2 text-right">Unidades Vendidas</th>
+              <th class="px-3 py-2 text-right">Ticket Prom. / Fac.</th>
+            </tr>
+          </thead>
+          <tbody id="alm-ind-tbody" class="divide-y divide-slate-100 text-slate-700">
+            <tr><td colspan="6" class="px-3 py-4 text-center text-slate-400">Cargando...</td></tr>
+          </tbody>
+          <tfoot id="alm-ind-tfoot" class="bg-slate-100 font-extrabold text-slate-900 border-t border-slate-300"></tfoot>
+        </table>
+      </div>
+    </div>
+  </section>
+<!-- [MODULO_INDICADORES_ALMACEN_END] -->
+</div>

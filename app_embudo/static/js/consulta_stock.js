@@ -11,6 +11,7 @@
 
   const TAB_LABELS = {
     almacenes: 'Detalle x Almacen',
+    transferencias: 'Transito Almacenes',
     ventas: 'Consulta x Cliente',
     precios: 'Valor de Venta',
     oc: 'Items en OC',
@@ -56,7 +57,7 @@
       <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
           <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold uppercase tracking-wide">Spring ERP Live</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold uppercase tracking-wide">Spring ERP en Vivo</span>
             <h2 class="text-lg font-bold text-slate-900">Consulta de Stock y Precio en Tiempo Real</h2>
           </div>
           <p class="text-xs text-slate-500 mt-0.5">Stock multialmacen, lotes, protegido, comprometidos, pendientes, ventas por cliente y tarifario por canal.</p>
@@ -84,6 +85,7 @@
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div id="cs-tabs-bar" class="flex flex-wrap gap-1 px-3 pt-3 border-b border-slate-200 bg-slate-50">
             <button type="button" data-cs-tab="almacenes" class="cs-tab-btn px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2">Detalle x Almacen</button>
+            <button type="button" data-cs-tab="transferencias" class="cs-tab-btn px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2">Transito Almacenes</button>
             <button type="button" data-cs-tab="ventas" class="cs-tab-btn px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2">Consulta x Cliente</button>
             <button type="button" data-cs-tab="precios" class="cs-tab-btn px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2">Valor de Venta</button>
             <button type="button" data-cs-tab="oc" class="cs-tab-btn px-3.5 py-2 rounded-t-lg text-xs font-semibold border-b-2">Items en OC</button>
@@ -321,8 +323,8 @@
           <div class="text-[11px] text-slate-500">Pendientes: ${fmtNum(f.total_pendientes, 2)}</div>
         </div>
         <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
-          <div class="text-[11px] font-semibold uppercase text-slate-500">En Transito (OC)</div>
-          <div class="text-xl font-bold mt-0.5 text-sky-700">${fmtNum(f.total_en_oc, 2)}</div>
+          <div class="text-[11px] font-semibold uppercase text-slate-500">En Transito (OC / Alm)</div>
+          <div class="text-xl font-bold mt-0.5 text-sky-700">${fmtNum(f.total_en_oc, 2)} <span class="text-xs font-semibold text-indigo-700">/ Tr: ${fmtNum(f.total_en_transito_alm || 0, 2)}</span></div>
           <div class="text-[11px] text-slate-500">En Requisicion: ${fmtNum(f.total_requisicion, 2)}</div>
         </div>
         <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -400,6 +402,7 @@
 
     const rows = _tabsCache[_tabActiva] || [];
     if (_tabActiva === 'ventas') renderTabVentas(body, rows);
+    else if (_tabActiva === 'transferencias') renderTabTransferencias(body, rows);
     else if (_tabActiva === 'precios') renderTabPrecios(body, rows);
     else if (_tabActiva === 'oc') renderTabOC(body, rows);
     else if (_tabActiva === 'comprometidos') renderTabComprometidos(body, rows);
@@ -408,7 +411,8 @@
 
   function renderTabVacia(body, tab) {
     const schemas = {
-      almacenes: ['Almacen', 'Descripcion / Lote', 'Stock Actual', 'Stock Protegido', 'Disponibles', 'Comprometidos', 'Pendientes', 'En Requisicion', 'Vta / Costo'],
+      almacenes: ['Almacen', 'Descripcion / Lote', 'Stock Actual', 'Stock Protegido', 'Disponibles', 'Comprometidos', 'Pendientes', 'En Requisicion', 'En Camino (Llegada)', 'Vta / Costo'],
+      transferencias: ['Etapa', 'Transferencia / RQ', 'Guia', 'Fecha', 'Origen', 'Destino', 'Enviado', 'Recibido', 'En Camino', 'Observacion'],
       ventas: ['Documento', 'Fecha', 'Monto Doc USD', 'Cantidad', 'Precio Unit. USD', 'Total Linea USD', 'Cliente'],
       precios: ['Codigo', 'Canal de Distribucion', 'Moneda', 'Precio Base', 'Precio Venta Min.', 'Margen vs Costo'],
       oc: ['Nro Orden', 'Emision', 'F. Prometida', 'Almacen', 'Pedida', 'Recibida', 'Pendiente', 'P. Unit.', 'Estado'],
@@ -435,12 +439,13 @@
   }
 
   function renderTabAlmacenes(body, lista) {
-    const alms = (lista || []).filter(a => !_soloConStock || a.stock_actual > 0 || a.stock_comprometido > 0 || a.pendientes > 0 || a.en_requisicion > 0);
+    const alms = (lista || []).filter(a => !_soloConStock || a.stock_actual > 0 || a.stock_comprometido > 0 || a.pendientes > 0 || a.en_requisicion > 0 || (a.en_transito_llegada || 0) > 0);
     let rowsHtml = '';
     if (!alms.length) {
-      rowsHtml = '<tr><td colspan="9" class="px-4 py-6 text-center text-xs text-slate-500">Sin stock registrado en almacenes.</td></tr>';
+      rowsHtml = '<tr><td colspan="10" class="px-4 py-6 text-center text-xs text-slate-500">Sin stock registrado en almacenes.</td></tr>';
     } else {
       alms.forEach(a => {
+        const trLleg = Number(a.en_transito_llegada || 0);
         rowsHtml += `
           <tr class="bg-slate-100 font-semibold border-t border-slate-200 text-xs">
             <td class="px-3 py-2 font-mono text-slate-900">${esc(a.almacen)}</td>
@@ -451,6 +456,7 @@
             <td class="px-3 py-2 text-right ${a.stock_comprometido > 0 ? 'text-amber-700' : 'text-slate-500'}">${fmtNum(a.stock_comprometido, 2)}</td>
             <td class="px-3 py-2 text-right ${a.pendientes > 0 ? 'text-sky-700' : 'text-slate-500'}">${fmtNum(a.pendientes, 2)}</td>
             <td class="px-3 py-2 text-right ${a.en_requisicion > 0 ? 'text-purple-700' : 'text-slate-500'}">${fmtNum(a.en_requisicion, 2)}</td>
+            <td class="px-3 py-2 text-right ${trLleg > 0 ? 'text-indigo-700 font-bold' : 'text-slate-400'}">${fmtNum(trLleg, 2)}</td>
             <td class="px-3 py-2 text-center">${a.venta_flag ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">VTA</span>' : '-'}</td>
           </tr>
         `;
@@ -464,6 +470,7 @@
                 <td class="px-3 py-1.5 text-right text-slate-400">0.00</td>
                 <td class="px-3 py-1.5 text-right ${l.stock_disponible > 0 ? 'text-emerald-700' : 'text-rose-700'}">${fmtNum(l.stock_disponible, 2)}</td>
                 <td class="px-3 py-1.5 text-right ${l.stock_comprometido > 0 ? 'text-amber-700' : 'text-slate-500'}">${fmtNum(l.stock_comprometido, 2)}</td>
+                <td class="px-3 py-1.5 text-right text-slate-400">-</td>
                 <td class="px-3 py-1.5 text-right text-slate-400">-</td>
                 <td class="px-3 py-1.5 text-right text-slate-400">-</td>
                 <td class="px-3 py-1.5 text-right text-slate-500">${l.costo_usd > 0 ? fmtUsd(l.costo_usd) : '-'}</td>
@@ -497,6 +504,7 @@
               <th class="px-3 py-2 text-right">Comprometidos</th>
               <th class="px-3 py-2 text-right">Pendientes</th>
               <th class="px-3 py-2 text-right">En Requisicion</th>
+              <th class="px-3 py-2 text-right">En Camino</th>
               <th class="px-3 py-2 text-center">Vta / Costo</th>
             </tr>
           </thead>
@@ -740,13 +748,95 @@
     });
   }
 
-  const ROLES_STOCK_LIVE = ['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS'];
+  function renderTabTransferencias(body, lista) {
+    const rowsHtml = (lista || []).length
+      ? lista.map(t => {
+          const enCamino = Number(t.en_camino || 0);
+          const esRQ = String(t.tipo_doc || '') === 'RQ';
+          const badgeCls = esRQ
+            ? 'bg-purple-100 text-purple-800 border-purple-200'
+            : (enCamino > 0 ? 'bg-sky-100 text-sky-800 border-sky-200' : 'bg-emerald-100 text-emerald-800 border-emerald-200');
+          return `
+            <tr class="border-t border-slate-100 text-xs hover:bg-slate-50">
+              <td class="px-3 py-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded border text-[10px] font-bold ${badgeCls}">${esc(t.etapa)}</span></td>
+              <td class="px-3 py-2 whitespace-nowrap">
+                <button type="button" data-tr-doc="${esc(t.tipo_doc)}|${esc(t.numero)}" class="cs-tr-doc-btn font-mono font-bold text-brand-dark hover:text-brand-teal hover:underline">${esc(t.documento)}</button>
+                ${t.rq_ref && !esRQ ? `<div class="text-[10.5px] font-mono text-indigo-700">${esc(t.rq_ref)}</div>` : ''}
+                ${t.ingreso_tii ? `<div class="text-[10px] font-mono text-emerald-700">TII: NT-${esc(t.ingreso_tii)}</div>` : ''}
+              </td>
+              <td class="px-3 py-2 font-mono text-slate-700 whitespace-nowrap">${esc(t.guia || '-')}</td>
+              <td class="px-3 py-2 text-slate-700 whitespace-nowrap">
+                <div>${esc(t.fecha)}</div>
+                ${enCamino > 0 ? `<div class="text-[10px] ${t.dias > 7 ? 'text-rose-700 font-bold' : 'text-slate-500'}">${t.dias} dia(s)</div>` : ''}
+              </td>
+              <td class="px-3 py-2 font-mono font-semibold text-slate-800 whitespace-nowrap">${esc(t.origen)}</td>
+              <td class="px-3 py-2 font-mono font-bold text-brand-dark whitespace-nowrap">&rarr; ${esc(t.destino)}</td>
+              <td class="px-3 py-2 text-right tabular-nums text-slate-700">${fmtNum(t.enviada, 2)}</td>
+              <td class="px-3 py-2 text-right tabular-nums ${t.recibida > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-400'}">${fmtNum(t.recibida, 2)}</td>
+              <td class="px-3 py-2 text-right tabular-nums font-extrabold ${enCamino > 0 ? 'text-sky-700' : 'text-slate-400'}">${fmtNum(enCamino, 2)}</td>
+              <td class="px-3 py-2 text-slate-600 max-w-[240px] truncate" title="${esc(t.comentario)}">${esc(t.comentario || t.usuario || '-')}</td>
+            </tr>
+          `;
+        }).join('')
+      : '<tr><td colspan="10" class="px-4 py-6 text-center text-xs text-slate-500">Sin transferencias entre almacenes ni requisiciones activas para este repuesto.</td></tr>';
+
+    body.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <span class="text-xs text-slate-600">Historial en vivo de traslados entre almacenes (TIE / TRA) y requisiciones (RQ) de este codigo.</span>
+        <button type="button" id="cs-btn-ir-transito" class="px-2.5 py-1 rounded-lg border border-sky-200 bg-sky-50 hover:bg-brand-teal hover:text-white text-brand-dark text-xs font-bold transition">
+          Abrir modulo completo de Transito Almacenes &rarr;
+        </button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-slate-900 text-white text-[11px] uppercase">
+            <tr>
+              <th class="px-3 py-2">Etapa</th>
+              <th class="px-3 py-2">Transferencia / RQ</th>
+              <th class="px-3 py-2">Guia Remision</th>
+              <th class="px-3 py-2">Fecha</th>
+              <th class="px-3 py-2">Salio de</th>
+              <th class="px-3 py-2">Hacia</th>
+              <th class="px-3 py-2 text-right">Enviado</th>
+              <th class="px-3 py-2 text-right">Recibido</th>
+              <th class="px-3 py-2 text-right">En Camino</th>
+              <th class="px-3 py-2">Observacion / Usuario</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `;
+
+    const btnIr = document.getElementById('cs-btn-ir-transito');
+    if (btnIr) {
+      btnIr.addEventListener('click', () => {
+        if (typeof window.abrirModuloTransitoAlmacenes === 'function') {
+          window.abrirModuloTransitoAlmacenes(_resumenActual?.ficha?.codigo || '');
+        }
+      });
+    }
+
+    body.querySelectorAll('.cs-tr-doc-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        const parts = (b.getAttribute('data-tr-doc') || '').split('|');
+        if (parts.length === 2 && typeof window.abrirModalDocumentoTransferencia === 'function') {
+          window.abrirModalDocumentoTransferencia(parts[0], parts[1]);
+        }
+      });
+    });
+  }
+
+  const ROLES_STOCK_LIVE = ['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS', 'JEFE_ABASTECIMIENTO', 'JEFE_COMERCIAL'];
 
   function _usuarioPuedeVerStockLive(userObj) {
     let u = userObj;
     if (!u) {
       try { u = JSON.parse(localStorage.getItem('tc_auth_user') || 'null'); }
       catch (_) { u = null; }
+    }
+    if (u && u.permisos && Array.isArray(u.permisos.vistas)) {
+      return u.permisos.vistas.includes('consulta_stock');
     }
     const rol = String((u && u.rol) || '').trim().toUpperCase();
     return ROLES_STOCK_LIVE.includes(rol);
@@ -811,9 +901,9 @@
     const btn = document.createElement('button');
     btn.id = 'nav-consulta-stock';
     btn.type = 'button';
-    btn.title = 'Stock y Precio (Live)';
+    btn.title = 'Stock y Precio (En vivo)';
     btn.className = 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800/70 hover:text-white';
-    btn.innerHTML = '<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><span class="sb-label truncate">Stock y Precio (Live)</span>';
+    btn.innerHTML = '<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><span class="sb-label truncate">Stock y Precio (En vivo)</span>';
 
     document.querySelectorAll('aside button, aside a, nav button, nav a').forEach(b => {
       if (b !== btn) {

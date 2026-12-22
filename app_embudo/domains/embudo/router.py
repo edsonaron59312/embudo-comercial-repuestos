@@ -74,8 +74,9 @@ def api_historico(
 def api_dashboard(
     periodo: str = "", dia: str = "", ubi: str = "", zona: str = "",
     estado_asesor: str = "", linea: str = "", asesor: str = "", usuario: str = "", reglas: int = 1,
+    corte_hasta: str = "",
 ):
-    cache_key = ("dash", periodo.strip(), dia.strip(), ubi.strip(), zona.strip(), estado_asesor.strip(), linea.strip(), asesor.strip(), usuario.strip().upper(), reglas)
+    cache_key = ("dash", periodo.strip(), dia.strip(), ubi.strip(), zona.strip(), estado_asesor.strip(), linea.strip(), asesor.strip(), usuario.strip().upper(), reglas, corte_hasta.strip())
     cached_res = get_resp_cache(cache_key)
     if cached_res is not None:
         return cached_res
@@ -86,6 +87,19 @@ def api_dashboard(
     dia_f, ubi_f, zona_f = dia.strip(), ubi.strip(), zona.strip()
     estado_ase_f, linea_f, asesor_f, usuario_f = estado_asesor.strip(), linea.strip(), asesor.strip(), usuario.strip().upper()
     usar_reglas = (reglas == 1)
+
+    corte_f = corte_hasta.strip()
+    _mes_pack_iso = str(pack["periodo"] or "").strip().replace("_", "-")
+    modo_corte_mes = bool(
+        corte_f
+        and not dia_f
+        and not pack["es_multimes"]
+        and re.match(r"^\d{4}-\d{2}-\d{2}$", corte_f)
+        and corte_f.startswith(_mes_pack_iso + "-")
+    )
+    if not modo_corte_mes:
+        corte_f = ""
+    dia_datos = f"{_mes_pack_iso}-01..{corte_f}" if modo_corte_mes else dia_f
 
     df_cot_base = pack["df_cot"]
     df_ped_base = pack["df_ped"]
@@ -127,14 +141,25 @@ def api_dashboard(
     df_ped_scope = aplicar_filtros_estructurales(df_ped_base, ubi_f, zona_f, estado_ase_f, linea_f, asesor_f, usuario_f, "Asesor")
     df_fac_scope = aplicar_filtros_estructurales(df_fac_base, ubi_f, zona_f, estado_ase_f, linea_f, asesor_f, usuario_f, "Asesor_Fac")
 
-    df_cot = _filtrar_fecha(df_cot_scope, dia_f)
-    df_ped = _filtrar_fecha(df_ped_scope, dia_f)
-    df_fac = _filtrar_fecha(df_fac_scope, dia_f)
+    if modo_corte_mes:
+        df_cot_scope = _filtrar_fecha(df_cot_scope, dia_datos)
+        df_ped_scope = _filtrar_fecha(df_ped_scope, dia_datos)
+        df_fac_scope = _filtrar_fecha(df_fac_scope, dia_datos)
+
+    df_cot = _filtrar_fecha(df_cot_scope, dia_datos)
+    df_ped = _filtrar_fecha(df_ped_scope, dia_datos)
+    df_fac = _filtrar_fecha(df_fac_scope, dia_datos)
 
     if not df_nc_base.empty:
         m_n = pd.Series(True, index=df_nc_base.index)
-        if dia_f:
-            m_n &= (df_nc_base["Mes"] == dia_f) if len(dia_f) == 7 else (df_nc_base["Dia"] == dia_f)
+        if dia_datos:
+            if ".." in dia_datos:
+                _ni, _nf = sorted([x.strip() for x in dia_datos.split("..", 1)])
+                m_n &= (df_nc_base["Dia"] >= _ni) & (df_nc_base["Dia"] <= _nf)
+            elif len(dia_datos) == 7:
+                m_n &= df_nc_base["Mes"] == dia_datos
+            else:
+                m_n &= df_nc_base["Dia"] == dia_datos
         if ubi_f:
             m_n &= df_nc_base["Ubi_Asesor"] == ubi_f
         if zona_f:
@@ -179,8 +204,13 @@ def api_dashboard(
 
     if not act_f.empty:
         m_fac_fecha_real = max(0.0, m_fac_dir - abs(nc_usd))
-    elif dia_f and not act_p_scope.empty and "Fecha_Factura" in act_p_scope.columns:
-        mask_ff = act_p_scope["Fecha_Factura"].astype(str).str.startswith(dia_f)
+    elif dia_datos and not act_p_scope.empty and "Fecha_Factura" in act_p_scope.columns:
+        if ".." in dia_datos:
+            _ffi, _fff = sorted([x.strip() for x in dia_datos.split("..", 1)])
+            _ff_col = act_p_scope["Fecha_Factura"].astype(str).str.slice(0, 10)
+            mask_ff = (_ff_col >= _ffi) & (_ff_col <= _fff)
+        else:
+            mask_ff = act_p_scope["Fecha_Factura"].astype(str).str.startswith(dia_datos)
         m_fac_fecha_real = float(act_p_scope.loc[mask_ff, "Monto_Neto_Efectivo_USD"].sum())
     else:
         m_fac_fecha_real = m_ped_neto_coh
@@ -419,7 +449,13 @@ def api_dashboard(
     if fechas_cand:
         fecha_corte_datos = max(fechas_cand)
 
-    metas_info = calcular_metas_scope(pack["periodo"], dia_f, cods_scope, fecha_corte_datos=fecha_corte_datos)
+    metas_info = calcular_metas_scope(
+        pack["periodo"],
+        dia_f,
+        cods_scope,
+        fecha_corte_datos=(corte_f if modo_corte_mes else fecha_corte_datos),
+        corte_hasta=corte_f,
+    )
     metas_ase_map = metas_info["por_asesor"]
     _f_tot = float(metas_info.get("factor_tot", 1.0))
     _f_esp = float(metas_info.get("factor_esp", 1.0))
@@ -659,6 +695,8 @@ def api_dashboard(
             df_d = df_d[df_d["Cod_Asesor_Norm"].isin(cods_ok)]
 
             df_d["Dia_Of"] = df_d["fecha"].astype(str).str.slice(0, 10)
+            if modo_corte_mes and corte_f:
+                df_d = df_d[df_d["Dia_Of"] <= corte_f]
             mapa_dia = df_d.groupby("Dia_Of")["venta_neta_usd"].sum().to_dict() if not df_d.empty else {}
 
             for b in balas:
@@ -704,8 +742,9 @@ def api_dashboard(
 
     _res_ase_final = _filtrar_resumen_scope(
         _enriquecer_resumen_con_velocimetro_oficial(
-            clean_records(res_ase), pack["periodo"], es_multimes, dia_f, linea_f, usuario_f,
-            ubi_f=ubi_f, zona_f=zona_f, estado_ase_f=estado_ase_f, asesor_f=asesor_f, aplicar_reglas=bool(reglas)
+            clean_records(res_ase), pack["periodo"], es_multimes, dia_datos, linea_f, usuario_f,
+            ubi_f=ubi_f, zona_f=zona_f, estado_ase_f=estado_ase_f, asesor_f=asesor_f,
+            aplicar_reglas=bool(reglas), mantener_cuota_mes=modo_corte_mes,
         )
     )
     # Conteo de Facturas y Notas de Credito por asesor + limpieza de meta en INACTIVOS
@@ -811,8 +850,10 @@ def api_dashboard(
 
     for _ra in (_res_ase_final or []):
         _cod_k = _norm_cod_ase(_ra.get("Cod_Asesor_Norm"))
-        _ra["Facturas_Mes"] = int(_map_fac_ase.get(_cod_k, 0) or 0)
-        _ra["NC_Docs"] = int(_map_nc_ase.get(_cod_k, 0) or 0)
+        _of_fac_d = _ra.get("Oficial_Facturas_Docs")
+        _of_nc_d = _ra.get("Oficial_NC_Docs")
+        _ra["Facturas_Mes"] = int(_of_fac_d) if (_of_fac_d is not None and int(_of_fac_d) > 0) else int(_map_fac_ase.get(_cod_k, 0) or 0)
+        _ra["NC_Docs"] = int(_of_nc_d) if (_of_nc_d is not None and (_ra.get("Oficial_Activo") and (_of_nc_d > 0 or abs(float(_ra.get("Oficial_NC_USD") or 0.0)) < 0.01))) else int(_map_nc_ase.get(_cod_k, 0) or 0)
         _rr = _reasig_recib.get(_cod_k)
         _rc = _reasig_ced.get(_cod_k)
         _ra["Reasig_Recib_Peds"] = int(_rr["peds"]) if _rr else 0
@@ -855,6 +896,7 @@ def api_dashboard(
         "matriz_tiempo_usuario": construir_matriz_tiempo(act_c_scope, "Usuario_Creador", "Cotizador_Label", modo_mes=es_multimes, df_ped_scope=act_p_scope),
         "chart_lineas": chart_lineas, "chart_horas": chart_horas,
         "resumen_asesores": _res_ase_final, "resumen_usuarios": clean_records(res_usr),
+        "corte_hasta_activo": corte_f,
         "meta_factor_tot": round(float(metas_info.get("factor_tot", 1.0)), 6),
         "meta_factor_esp": round(float(metas_info.get("factor_esp", 1.0)), 6),
         "total_docs_cot": total_docs_cot, "total_docs_ped": total_docs_ped, "total_docs_fac": total_docs_fac,
@@ -957,7 +999,47 @@ def api_detalle(
     excluir = {"Dt_Cot", "Dt_Ped", "Dt_Fac", "Es_Ped_Int", "Es_Fac_Int", "Monto_Ped_Cot_Helper", "Monto_Fact_Cot_Helper"}
     df_out = df[[c for c in df.columns if c not in excluir]]
     resumen_doc, df_out = sanitizar_detalle_por_permisos(resumen_doc, df_out, scope)
-    return {"tipo": tipo, "nro": nro, "tiene_stock": pack["tiene_stock"], "resumen": resumen_doc, "items": clean_records(df_out)}
+
+    items_conciliados = []
+    resumen_conciliacion = None
+    if tipo == "cotizacion":
+        from app_embudo.domains.exportaciones.router import _conciliar_items_cotizaciones
+
+        df_conc = _conciliar_items_cotizaciones(
+            df,
+            pack.get("df_ped"),
+            ver_costos=bool(getattr(scope, "ver_costos", False)),
+        )
+        if not df_conc.empty:
+            items_conciliados = clean_records(df_conc)
+            resumen_conciliacion = {
+                "total_lineas": int(len(df_conc)),
+                "vendidos_total": int((df_conc["Resultado_Item"] == "VENDIDO TOTAL").sum()),
+                "facturados_parcial": int((df_conc["Resultado_Item"] == "FACTURADO PARCIAL").sum()),
+                "quitados_no_vendidos": int((df_conc["Resultado_Item"] == "QUITADO / NO VENDIDO").sum()),
+                "agregados_en_pedido_fac": int(df_conc["Origen_Item"].astype(str).str.startswith("AGREGADO").sum()),
+                "monto_cotizado_usd": round(float(df_conc["Monto_Cotizado_USD"].sum()), 2),
+                "monto_facturado_neto_usd": round(float(df_conc["Monto_Facturado_Neto_USD"].sum()), 2),
+                "monto_no_vendido_usd": round(float(df_conc["Monto_No_Vendido_USD"].sum()), 2),
+            }
+            if not resumen_doc.get("pedidos_ref"):
+                p_refs = join_unique(df_conc["Nro_Pedido_Ref"])
+                if p_refs:
+                    resumen_doc["pedidos_ref"] = p_refs
+            if not resumen_doc.get("facturas_ref"):
+                f_refs = join_unique(df_conc["Nro_Factura_Ref"])
+                if f_refs:
+                    resumen_doc["facturas_ref"] = f_refs
+
+    return {
+        "tipo": tipo,
+        "nro": nro,
+        "tiene_stock": pack["tiene_stock"],
+        "resumen": resumen_doc,
+        "items": clean_records(df_out),
+        "items_conciliados": items_conciliados,
+        "resumen_conciliacion": resumen_conciliacion,
+    }
 
 
 
