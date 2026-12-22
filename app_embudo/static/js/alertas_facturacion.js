@@ -259,6 +259,73 @@
                 font-size: 10.5px;
                 color: #64748b;
             }
+            /* Toasts de facturacion 100% OPACOS (sin transparencia sobre numeros de tabla) */
+            #toast-alertas-fac-container {
+                position: fixed;
+                top: 68px;
+                right: 16px;
+                z-index: 9990;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+                width: 348px;
+                max-width: calc(100vw - 24px);
+                pointer-events: none;
+                font-variant-numeric: tabular-nums;
+            }
+            .tc-toast-fac {
+                pointer-events: auto;
+                background-color: #ffffff !important;
+                border: 1px solid #cbd5e1;
+                border-left-width: 4px;
+                border-radius: 12px;
+                padding: 10px 12px;
+                box-shadow: 0 18px 38px -10px rgba(15, 23, 42, 0.26), 0 4px 12px -2px rgba(15, 23, 42, 0.10);
+                transition: opacity 240ms ease, transform 240ms ease;
+                opacity: 1;
+                transform: translateY(0);
+            }
+            .tc-toast-fac.tc-toast-enter {
+                opacity: 0 !important;
+                transform: translateY(-8px);
+            }
+            .tc-toast-fac-venta {
+                background: linear-gradient(135deg, #ebfef4 0%, #ffffff 48%) !important;
+                background-color: #ffffff !important;
+                border-color: #a7f3d0 !important;
+                border-left-color: #059669 !important;
+            }
+            .tc-toast-fac-nc {
+                background: linear-gradient(135deg, #fff0f3 0%, #ffffff 48%) !important;
+                background-color: #ffffff !important;
+                border-color: #fecdd3 !important;
+                border-left-color: #e11d48 !important;
+            }
+            .tc-toast-fac-alto {
+                background: linear-gradient(135deg, #fef7e6 0%, #ffffff 48%) !important;
+                background-color: #ffffff !important;
+                border-color: #fde68a !important;
+                border-left-color: #d97706 !important;
+            }
+            .tc-toast-fac-lote {
+                background: linear-gradient(135deg, #eef6ff 0%, #ffffff 48%) !important;
+                background-color: #ffffff !important;
+                border-color: #bfdbfe !important;
+                border-left-color: #074F69 !important;
+            }
+            html.dark-mode .tc-toast-fac {
+                background: #131f35 !important;
+                background-color: #131f35 !important;
+                border-color: #334155 !important;
+                box-shadow: 0 20px 42px -10px rgba(2, 6, 23, 0.78);
+            }
+            html.dark-mode .tc-toast-fac-venta { border-left-color: #10b981 !important; }
+            html.dark-mode .tc-toast-fac-nc { border-left-color: #f43f5e !important; }
+            html.dark-mode .tc-toast-fac-alto { border-left-color: #f59e0b !important; }
+            html.dark-mode .tc-toast-fac-lote { border-left-color: #38bdf8 !important; }
+            html.dark-mode .tc-toast-fac .text-slate-900,
+            html.dark-mode .tc-toast-fac .text-slate-700 { color: #f1f5f9 !important; }
+            html.dark-mode .tc-toast-fac .text-slate-600 { color: #cbd5e1 !important; }
             /* Adaptacion limpia a Modo Oscuro */
             html.dark-mode #panel-campana-alertas-fac {
                 background: #0f172a;
@@ -368,7 +435,6 @@
         if (!document.getElementById("toast-alertas-fac-container")) {
             const toastBox = document.createElement("div");
             toastBox.id = "toast-alertas-fac-container";
-            toastBox.className = "fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 w-96 max-w-[92vw] pointer-events-none";
             document.body.appendChild(toastBox);
         }
 
@@ -689,38 +755,42 @@
 
     function crearToastElemento(estiloCard, htmlInterno) {
         const box = document.getElementById("toast-alertas-fac-container");
-        if (!box) return;
+        if (!box || estado.abierto) return;
+
+        // Mantener maximo 2 toasts visibles a la vez para no saturar la pantalla
+        while (box.children.length >= 2) {
+            box.removeChild(box.firstElementChild);
+        }
 
         const el = document.createElement("div");
-        el.className = "pointer-events-auto border border-l-4 " + estiloCard +
-            " rounded-xl shadow-xl p-3.5 transition-all duration-300 opacity-0 translate-y-2";
+        el.className = "tc-toast-fac tc-toast-enter " + estiloCard;
         el.innerHTML = htmlInterno;
         box.appendChild(el);
 
         requestAnimationFrame(function () {
-            el.classList.remove("opacity-0", "translate-y-2");
+            el.classList.remove("tc-toast-enter");
         });
 
-        let timer = setTimeout(cerrar, 10000);
+        let timer = setTimeout(cerrar, 6500);
         el.addEventListener("mouseenter", function () { clearTimeout(timer); });
-        el.addEventListener("mouseleave", function () { timer = setTimeout(cerrar, 4000); });
+        el.addEventListener("mouseleave", function () { timer = setTimeout(cerrar, 2800); });
 
         const btnClose = el.querySelector(".btn-close-toast-fac");
         if (btnClose) btnClose.addEventListener("click", cerrar);
 
         function cerrar() {
             clearTimeout(timer);
-            el.classList.add("opacity-0", "translate-y-2");
-            setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 280);
+            el.classList.add("tc-toast-enter");
+            setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 240);
         }
     }
 
     function mostrarToastIndividual(it) {
         const borde = it.es_nc
-            ? "bg-rose-50 border-rose-200 border-l-rose-600"
+            ? "tc-toast-fac-nc"
             : (it.ticket_alto
-                ? "bg-amber-50 border-amber-300 border-l-amber-500"
-                : "bg-emerald-50/95 border-emerald-200 border-l-emerald-600");
+                ? "tc-toast-fac-alto"
+                : "tc-toast-fac-venta");
         const etiqueta = it.es_nc
             ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">NOTA DE CREDITO</span>'
             : (it.ticket_alto
@@ -734,22 +804,22 @@
             <div class="flex items-start justify-between gap-2">
                 <div class="flex items-center gap-1.5 flex-wrap">
                     ${etiqueta}
-                    <span class="text-[11px] font-mono font-semibold text-slate-700">${esc(it.nro_documento || ("#" + it.comprobante))}</span>
-                    <span class="text-[10px] text-slate-400">${esc(it.hora || "")}</span>
+                    <span class="text-[11px] font-mono font-bold text-slate-700">${esc(it.nro_documento || ("#" + it.comprobante))}</span>
+                    <span class="text-[10px] font-mono text-slate-400">${esc(it.hora || "")}</span>
                 </div>
-                <button type="button" class="btn-close-toast-fac text-slate-400 hover:text-slate-700 p-0.5">
+                <button type="button" class="btn-close-toast-fac text-slate-400 hover:text-slate-700 p-0.5" title="Cerrar aviso">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
                     </svg>
                 </button>
             </div>
-            <div class="mt-2 flex items-baseline justify-between gap-2">
+            <div class="mt-1.5 flex items-baseline justify-between gap-2">
                 <div class="text-xs font-bold text-slate-900 truncate" title="${esc(it.cliente)}">${esc(it.cliente)}</div>
                 <div class="text-sm font-extrabold ${colorMonto} shrink-0">${fmtUSD(it.monto_sin_igv_usd)}</div>
             </div>
-            <div class="mt-1 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+            <div class="mt-1 text-[10.5px] text-slate-600 flex items-center justify-between gap-2">
                 <span class="truncate"><strong>Asesor:</strong> ${esc(asesoresTxt)}${esc(sucTxt)}</span>
-                <span class="text-[10px] text-slate-400 shrink-0">Sin IGV</span>
+                <span class="text-[9.5px] font-semibold text-slate-400 shrink-0 uppercase">Sin IGV</span>
             </div>
         `;
         crearToastElemento(borde, html);
@@ -766,21 +836,21 @@
         const html = `
             <div class="flex items-start justify-between gap-2">
                 <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-900 text-white">${nuevos.length} COMPROBANTES NUEVOS</span>
-                <button type="button" class="btn-close-toast-fac text-slate-400 hover:text-slate-700 p-0.5">
+                <button type="button" class="btn-close-toast-fac text-slate-400 hover:text-slate-700 p-0.5" title="Cerrar aviso">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
                     </svg>
                 </button>
             </div>
-            <div class="mt-2 flex items-baseline justify-between gap-2">
+            <div class="mt-1.5 flex items-baseline justify-between gap-2">
                 <div class="text-xs font-semibold text-slate-700">Lote actualizado en tablero</div>
                 <div class="text-sm font-extrabold text-emerald-700 shrink-0">${fmtUSD(totalMonto)}</div>
             </div>
-            <div class="mt-1 text-[11px] text-slate-600 truncate">
+            <div class="mt-1 text-[10.5px] text-slate-600 truncate">
                 <strong>Asesores:</strong> ${esc(asesoresLista || "Varios")} (Sin IGV)
             </div>
         `;
-        crearToastElemento("bg-white border-slate-200 border-l-slate-900", html);
+        crearToastElemento("tc-toast-fac-lote", html);
     }
 
     async function consultarAlertasFacturacion(esManualOActualizacion) {

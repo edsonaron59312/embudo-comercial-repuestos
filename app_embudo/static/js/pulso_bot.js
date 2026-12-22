@@ -1227,33 +1227,158 @@
       }
       #pb-root {
         position: fixed;
-        right: 20px;
-        bottom: 20px;
-        z-index: 160;
+        top: 38px;
+        right: 16px;
+        z-index: 9985;
         font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
         display: flex;
         flex-direction: column;
         align-items: flex-end;
-        gap: 10px;
+        gap: 8px;
         pointer-events: none;
       }
       #pb-root * { box-sizing: border-box; }
+
+      /* Boton Copilot estrategico en la barra superior ERP (CERO obstruccion sobre tablas) */
+      #pb-topbar-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 24px;
+        padding: 0 9px 0 6px;
+        margin-bottom: 3px;
+        border-radius: 999px;
+        border: 1px solid rgba(56, 189, 248, 0.48);
+        background: linear-gradient(135deg, #060b16 0%, #0b192c 55%, #074F69 100%);
+        color: #F8FAFC;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        cursor: pointer;
+        white-space: nowrap;
+        box-shadow: 0 2px 8px rgba(2, 132, 199, 0.25);
+        transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+      }
+      #pb-topbar-btn:hover {
+        filter: brightness(1.1);
+        transform: translateY(-0.5px);
+        box-shadow: 0 4px 12px rgba(14, 165, 233, 0.38);
+      }
+      #pb-topbar-badge {
+        min-width: 16px;
+        height: 16px;
+        padding: 0 4.5px;
+        border-radius: 999px;
+        background: #E11D48;
+        color: #FFFFFF;
+        font-size: 9.5px;
+        font-weight: 800;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        line-height: 1;
+      }
+
+      /* Tarjeta Copilot en Vivo acoplada en el Sidebar izquierdo (nunca tapa filas ni KPIs) */
+      #pb-sidebar-dock {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 9px;
+        border-radius: 9px;
+        border: 1px solid rgba(56, 189, 248, 0.32);
+        background: linear-gradient(135deg, rgba(7, 79, 105, 0.38) 0%, rgba(15, 23, 42, 0.95) 100%);
+        color: #F8FAFC;
+        text-align: left;
+        cursor: pointer;
+        position: relative;
+        transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
+        box-shadow: 0 4px 14px -4px rgba(2, 6, 23, 0.5);
+      }
+      #pb-sidebar-dock:hover {
+        border-color: rgba(56, 189, 248, 0.72);
+        box-shadow: 0 6px 18px -4px rgba(14, 165, 233, 0.35);
+        transform: translateY(-1px);
+      }
+      #pb-sb-avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        position: relative;
+      }
+      #pb-sb-badge {
+        position: absolute;
+        top: -4px;
+        right: -4px;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 4px;
+        border-radius: 999px;
+        background: #E11D48;
+        color: #FFFFFF;
+        font-size: 9px;
+        font-weight: 800;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        border: 1.5px solid #0F172A;
+      }
+      .sidebar-collapsed #pb-sidebar-dock {
+        justify-content: center;
+        padding: 6px;
+      }
+      .sidebar-collapsed #pb-sidebar-dock .sb-label {
+        display: none !important;
+      }
+
+      /* Pestaña lateral ultra-delgada de respaldo solo cuando Topbar y Sidebar estan ocultos (Modo Presentacion) */
+      #pb-fab {
+        pointer-events: auto;
+        position: fixed;
+        right: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 34px;
+        height: 68px;
+        border-radius: 12px 0 0 12px;
+        border: 1.5px solid rgba(56, 189, 248, 0.65);
+        border-right: none;
+        background: linear-gradient(180deg, #0B192C 0%, #074F69 100%);
+        box-shadow: -4px 6px 20px rgba(2, 6, 23, 0.35);
+        cursor: pointer;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        z-index: 9985;
+      }
+      html.tc-presentation-mode #pb-fab,
+      body.modo-presentacion #pb-fab {
+        display: flex;
+      }
       #pb-bubble {
         pointer-events: auto;
-        max-width: 245px;
+        max-width: 300px;
         background: #0F172A;
         color: #F8FAFC;
-        border: 1px solid rgba(56, 189, 248, 0.35);
-        border-radius: 14px 14px 4px 14px;
-        padding: 9px 12px;
-        font-size: 11.5px;
+        border: 1px solid rgba(56, 189, 248, 0.42);
+        border-radius: 11px;
+        padding: 8px 11px;
+        font-size: 11px;
         line-height: 1.35;
-        box-shadow: 0 12px 28px rgba(2, 6, 23, 0.35);
+        box-shadow: 0 14px 30px rgba(2, 6, 23, 0.35);
         cursor: pointer;
-        display: flex;
+        display: none;
         align-items: flex-start;
         gap: 8px;
-        animation: pbSlideUp 0.3s ease;
+        animation: pbSlideUp 0.25s ease;
       }
       #pb-bubble-close {
         background: none;
@@ -1264,55 +1389,21 @@
         line-height: 1;
         padding: 0 0 0 4px;
       }
-      #pb-fab {
-        pointer-events: auto;
-        position: relative;
-        width: 64px;
-        height: 64px;
-        border-radius: 50%;
-        border: 2px solid rgba(56, 189, 248, 0.65);
-        background: radial-gradient(circle at 30% 25%, #1E293B 0%, #0F172A 65%, #020617 100%);
-        box-shadow: 0 10px 30px rgba(2, 6, 23, 0.45), 0 0 22px rgba(14, 165, 233, 0.32);
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        animation: pbFloat 3.4s ease-in-out infinite;
-        transition: transform 0.2s ease, box-shadow 0.2s ease;
-        padding: 0;
-      }
-      #pb-fab:hover {
-        transform: scale(1.08);
-        box-shadow: 0 14px 36px rgba(2, 6, 23, 0.55), 0 0 28px rgba(56, 189, 248, 0.55);
-      }
-      #pb-fab .pb-ring {
-        position: absolute;
-        inset: -3px;
-        border-radius: 50%;
-        border: 2px solid #38BDF8;
-        animation: pbPulseRing 2.2s ease-out infinite;
-        pointer-events: none;
-      }
-      #pb-fab.pb-estado-critico .pb-ring { border-color: #F43F5E; }
-      #pb-fab.pb-estado-atencion .pb-ring { border-color: #F59E0B; }
-      #pb-fab.pb-estado-saludable .pb-ring { border-color: #10B981; }
       #pb-badge {
         position: absolute;
-        top: -2px;
-        right: -2px;
-        min-width: 20px;
-        height: 20px;
-        padding: 0 5px;
+        top: 4px;
+        left: 4px;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 4px;
         border-radius: 999px;
         background: #E11D48;
         color: #FFFFFF;
-        font-size: 10px;
+        font-size: 9px;
         font-weight: 800;
         display: none;
         align-items: center;
         justify-content: center;
-        border: 2px solid #FFFFFF;
-        box-shadow: 0 2px 8px rgba(225, 29, 72, 0.5);
       }
       .pb-eye {
         transform-origin: center;
@@ -1321,18 +1412,25 @@
       }
       #pb-panel {
         pointer-events: auto;
-        width: 392px;
+        width: 396px;
         max-width: calc(100vw - 24px);
-        height: 570px;
-        max-height: calc(100vh - 108px);
+        height: 565px;
+        max-height: calc(100vh - 56px);
         background: #FFFFFF;
         border: 1px solid #CBD5E1;
-        border-radius: 18px;
+        border-radius: 16px;
         box-shadow: 0 24px 64px rgba(2, 6, 23, 0.35);
         display: none;
         flex-direction: column;
         overflow: hidden;
-        animation: pbSlideUp 0.22s ease;
+        animation: pbSlideUp 0.2s ease;
+      }
+      .pb-header {
+        cursor: grab;
+        user-select: none;
+      }
+      .pb-header:active {
+        cursor: grabbing;
       }
       #pb-panel.pb-open { display: flex; }
       .pb-header {
@@ -1836,12 +1934,92 @@
       </div>
 
       <button type="button" id="pb-fab" title="Abrir PULSO IA — Analista de Ventas y Outliers" aria-label="Abrir PULSO IA">
-        <span class="pb-ring"></span>
-        <span id="pb-fab-svg">${_svgRobot(40)}</span>
+        <span id="pb-fab-svg">${_svgRobot(24)}</span>
         <span id="pb-badge">0</span>
       </button>
     `;
     document.body.appendChild(root);
+
+    // 1. Acoplar boton Copilot estrategico en la barra superior ERP (junto al ticker Neto)
+    const tabsBar = document.getElementById('tc-erp-tabs-bar');
+    if (tabsBar && !document.getElementById('pb-topbar-btn')) {
+      let rightCluster = document.getElementById('tc-erp-tabs-right');
+      if (!rightCluster) {
+        rightCluster = document.createElement('div');
+        rightCluster.id = 'tc-erp-tabs-right';
+        rightCluster.style.cssText = 'display:inline-flex;align-items:center;gap:7px;flex-shrink:0;';
+        const liveTicker = document.getElementById('tc-erp-live-ticker');
+        if (liveTicker && liveTicker.parentElement === tabsBar) {
+          rightCluster.appendChild(liveTicker);
+        }
+        tabsBar.appendChild(rightCluster);
+      }
+      const topBtn = document.createElement('button');
+      topBtn.type = 'button';
+      topBtn.id = 'pb-topbar-btn';
+      topBtn.title = 'Abrir PULSO IA — Copiloto Comercial, Ventas Hoy y Outliers';
+      topBtn.innerHTML = `
+        <span id="pb-topbar-svg" style="display:inline-flex;align-items:center;">${_svgRobot(18)}</span>
+        <span>PULSO IA</span>
+        <span class="pb-live-dot" style="width:6px;height:6px;"></span>
+        <span id="pb-topbar-badge">0</span>
+      `;
+      topBtn.onclick = () => _togglePanel(!_abierto);
+      rightCluster.appendChild(topBtn);
+    }
+
+    // 2. Acoplar tarjeta Copilot en vivo dentro del Sidebar izquierdo (reemplaza el globo flotante que tapaba la tabla)
+    const sbNodeBox = document.getElementById('sb-worker-badge');
+    const sbFooter = sbNodeBox ? sbNodeBox.closest('div.border-t') : document.querySelector('#sidebar > div.border-t');
+    if (sbFooter && !document.getElementById('pb-sidebar-dock')) {
+      const sbBtn = document.createElement('button');
+      sbBtn.type = 'button';
+      sbBtn.id = 'pb-sidebar-dock';
+      sbBtn.title = 'Abrir PULSO IA — Ver diagnóstico, gráficos y ventas en vivo';
+      sbBtn.innerHTML = `
+        <div id="pb-sb-avatar">
+          <span id="pb-sb-svg" style="display:inline-flex;">${_svgRobot(24)}</span>
+          <span id="pb-sb-badge">0</span>
+        </div>
+        <div class="sb-label" style="min-width:0;flex:1;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+            <span style="font-size:10px;font-weight:800;color:#7DD3FC;letter-spacing:0.04em;">PULSO IA · COPILOT</span>
+            <span class="pb-live-dot" style="width:6px;height:6px;"></span>
+          </div>
+          <div id="pb-sb-live-txt" style="font-size:10px;color:#E2E8F0;font-weight:600;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Analizando ventas en vivo...</div>
+        </div>
+      `;
+      sbBtn.onclick = () => _togglePanel(!_abierto);
+      sbFooter.insertBefore(sbBtn, sbFooter.firstElementChild);
+    }
+
+    // 3. Permitir arrastrar libremente la ventana de Pulso IA desde su cabecera si el usuario quiere moverla
+    (function _hacerPanelArrastrable() {
+      const hdr = root.querySelector('.pb-header');
+      if (!hdr) return;
+      hdr.title = 'Arrastra para mover Pulso IA a cualquier parte de la pantalla';
+      let dragging = false, startX = 0, startY = 0, origRight = 16, origTop = 38;
+      hdr.addEventListener('mousedown', (ev) => {
+        if (ev.target.closest('button')) return;
+        dragging = true;
+        startX = ev.clientX;
+        startY = ev.clientY;
+        const cs = window.getComputedStyle(root);
+        origRight = parseFloat(cs.right) || 16;
+        origTop = parseFloat(cs.top) || 38;
+        ev.preventDefault();
+      });
+      window.addEventListener('mousemove', (ev) => {
+        if (!dragging) return;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const nextRight = Math.max(8, Math.min(window.innerWidth - 320, origRight - dx));
+        const nextTop = Math.max(8, Math.min(window.innerHeight - 140, origTop + dy));
+        root.style.right = Math.round(nextRight) + 'px';
+        root.style.top = Math.round(nextTop) + 'px';
+      });
+      window.addEventListener('mouseup', () => { dragging = false; });
+    })();
 
     document.getElementById('pb-fab').onclick = () => _togglePanel(!_abierto);
     document.getElementById('pb-bubble').onclick = (e) => {
@@ -2036,14 +2214,36 @@
       fab.classList.remove('pb-estado-saludable', 'pb-estado-atencion', 'pb-estado-critico');
       fab.classList.add('pb-estado-' + est.toLowerCase());
     }
-    if (fabSvg) fabSvg.innerHTML = _svgRobot(40, color);
+    if (fabSvg) fabSvg.innerHTML = _svgRobot(24, color);
     if (headAv) headAv.innerHTML = _svgRobot(32, color);
+    const topSvg = document.getElementById('pb-topbar-svg');
+    if (topSvg) topSvg.innerHTML = _svgRobot(18, color);
+    const sbSvg = document.getElementById('pb-sb-svg');
+    if (sbSvg) sbSvg.innerHTML = _svgRobot(24, color);
 
     const nAl = Number(d.alertas_count || 0);
+    const badgeColor = est === 'CRITICO' ? '#E11D48' : '#F59E0B';
     if (badge) {
       badge.textContent = String(nAl);
       badge.style.display = nAl > 0 ? 'inline-flex' : 'none';
-      badge.style.background = est === 'CRITICO' ? '#E11D48' : '#F59E0B';
+      badge.style.background = badgeColor;
+    }
+    const topBadge = document.getElementById('pb-topbar-badge');
+    if (topBadge) {
+      topBadge.textContent = String(nAl);
+      topBadge.style.display = nAl > 0 ? 'inline-flex' : 'none';
+      topBadge.style.background = badgeColor;
+    }
+    const sbBadge = document.getElementById('pb-sb-badge');
+    if (sbBadge) {
+      sbBadge.textContent = String(nAl);
+      sbBadge.style.display = nAl > 0 ? 'inline-flex' : 'none';
+      sbBadge.style.background = badgeColor;
+    }
+    const sbLiveTxt = document.getElementById('pb-sb-live-txt');
+    if (sbLiveTxt) {
+      const hv = d.hoy || {};
+      sbLiveTxt.textContent = `Hoy: ${_fmtUsd(hv.venta_neta_usd || 0)} (${hv.facturas || 0} fac.)${nAl > 0 ? ` · ${nAl} alertas` : ''}`;
     }
     if (pill) {
       pill.textContent = String(d.score ?? '--');
@@ -2071,11 +2271,11 @@
       void liveStrip.offsetWidth;
       liveStrip.classList.add('pb-flash');
     }
+    // El resumen permanente vive ahora en el Sidebar y Topbar sin tapar las tablas;
+    // ocultamos el globo inicial permanente para dejar 100% limpia el area de datos.
     const bub = document.getElementById('pb-bubble');
-    const bubTxt = document.getElementById('pb-bubble-text');
-    if (bub && bubTxt && !_abierto && !_bubbleDismissed && d.saludo) {
-      bubTxt.textContent = d.saludo;
-      bub.style.display = 'flex';
+    if (bub && !flash) {
+      bub.style.display = 'none';
     }
   }
 
@@ -2305,13 +2505,15 @@
       );
     }
 
-    // Si el panel esta minimizado, mostrar el aviso en la burbuja flotante
+    // Si el panel esta minimizado, mostrar aviso breve auto-ocultable (5s) arriba sin tapar la tabla inferior
     if (!_abierto) {
       const bub = document.getElementById('pb-bubble');
       const bubTxt = document.getElementById('pb-bubble-text');
       if (bub && bubTxt) {
         bubTxt.textContent = `⚡ En vivo (${horaEv.slice(0, 5)}): ${partes[0]} · Hoy ${_fmtUsd(hNew.venta_neta_usd || 0)}`;
         bub.style.display = 'flex';
+        clearTimeout(bub.__hideTimer);
+        bub.__hideTimer = setTimeout(() => { bub.style.display = 'none'; }, 5500);
       }
     }
   }
