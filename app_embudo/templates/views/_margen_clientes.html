@@ -79,6 +79,9 @@
       </label>
 
       <div class="flex items-center gap-1.5 ml-auto">
+        <button type="button" onclick="window.validarCambiosVendedorSistemasERP && window.validarCambiosVendedorSistemasERP()" title="Valida en vivo contra Spring ERP las facturas donde Sistemas cambió el vendedor (ej. Deybi -> Astrid)" class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold transition inline-flex items-center gap-1">
+          <span>&#8635; Cambios Sistemas</span>
+        </button>
         <button type="button" onclick="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-3 py-1.5 rounded-lg bg-brand-teal hover:opacity-95 text-white text-xs font-bold shadow-sm transition">
           Consultar
         </button>
@@ -87,6 +90,7 @@
         </button>
       </div>
     </div>
+    <div id="mgc-box-cambios-erp" class="hidden mt-2.5 pt-2.5 border-t border-slate-200"></div>
   </section>
 
   <!-- 5 Tarjetas KPI Pasteles Compactas -->

@@ -635,6 +635,82 @@
     }
   };
 
+  window.validarCambiosVendedorSistemasERP = async function () {
+    const box = document.getElementById("mgc-box-cambios-erp");
+    if (!box) return;
+    box.classList.remove("hidden");
+    box.innerHTML = '<div class="text-xs text-slate-500 font-medium py-1">Consultando en vivo a Spring ERP (IN_Comprobante vs Cubo Acumulado)...</div>';
+
+    try {
+      const perTop = (document.getElementById("f-periodo")?.value || (typeof lastData !== "undefined" && lastData?.periodo) || "").trim();
+      const res = await fetch("/api/auditoria_cambios_vendedor_erp?periodo=" + encodeURIComponent(perTop));
+      const d = await res.json();
+      if (!res.ok || !d.ok) {
+        box.innerHTML = `<div class="text-xs text-rose-600 font-semibold">${_esc(d.detail || d.error || "Error al validar Spring ERP.")}</div>`;
+        return;
+      }
+      if (!d.items || !d.items.length) {
+        box.innerHTML = `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+            <span><strong>Sin desfases en ${_esc(d.periodo)}:</strong> Todas las facturas de Spring coinciden al 100% con el cubo acumulado.</span>
+            <button type="button" onclick="document.getElementById('mgc-box-cambios-erp').classList.add('hidden')" class="font-bold text-emerald-700 hover:underline">Cerrar</button>
+          </div>
+        `;
+        return;
+      }
+      const filas = d.items.map((it) => `
+        <tr class="border-t border-slate-100">
+          <td class="px-2.5 py-1.5 font-mono font-bold text-slate-800 whitespace-nowrap">
+            ${_esc(it.nro_documento)}
+            <button type="button" onclick="if(typeof descargarFacturaPDF==='function') descargarFacturaPDF('${_esc(it.comprobante)}', 0);" class="ml-1 px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-sky-100 text-sky-800 hover:bg-sky-700 hover:text-white">PDF</button>
+          </td>
+          <td class="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">${_esc(it.fecha)}</td>
+          <td class="px-2.5 py-1.5 font-semibold text-slate-800">${_esc(it.cliente)}</td>
+          <td class="px-2.5 py-1.5 text-right font-bold text-slate-900 whitespace-nowrap">${_fmt2(it.venta_neta_usd)}</td>
+          <td class="px-2.5 py-1.5 text-slate-500 whitespace-nowrap"><span class="line-through">${_esc(it.asesor_anterior)} (#${_esc(it.cod_anterior)})</span></td>
+          <td class="px-2.5 py-1.5 font-bold text-sky-900 whitespace-nowrap">&rarr; ${_esc(it.asesor_actual_erp)} (#${_esc(it.cod_actual_erp)})</td>
+          <td class="px-2.5 py-1.5 text-center whitespace-nowrap">
+            ${it.contabilizado
+              ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">&#10003; CONTABILIZADO</span>'
+              : '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">PENDIENTE SYNC</span>'}
+          </td>
+        </tr>
+      `).join("");
+
+      box.innerHTML = `
+        <div class="rounded-xl bg-sky-50/70 border border-sky-200 p-2.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-bold text-slate-900">
+              Reasignaciones de Vendedor en Spring ERP (${_esc(d.periodo)}): <span class="text-brand-teal">${d.total_cambios} factura(s) · ${_fmt2(d.total_reasignado_usd)} Sin IGV</span>
+            </div>
+            <div class="flex items-center gap-2">
+              ${d.pendientes_sync > 0 ? '<button type="button" onclick="if(typeof ejecutarSync===\'function\') ejecutarSync();" class="px-2.5 py-1 rounded-md bg-brand-teal text-white text-[11px] font-bold">Sincronizar ahora</button>' : ''}
+              <button type="button" onclick="document.getElementById('mgc-box-cambios-erp').classList.add('hidden')" class="text-xs font-bold text-slate-500 hover:text-slate-800">&times; Cerrar</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto bg-white rounded-lg border border-slate-200">
+            <table class="w-full text-left border-collapse text-[11px]">
+              <thead class="bg-slate-100 text-slate-700 font-bold">
+                <tr>
+                  <th class="px-2.5 py-1.5">Factura</th>
+                  <th class="px-2.5 py-1.5">Fecha</th>
+                  <th class="px-2.5 py-1.5">Cliente</th>
+                  <th class="px-2.5 py-1.5 text-right">Venta Sin IGV</th>
+                  <th class="px-2.5 py-1.5">Antes (Cubo Spring)</th>
+                  <th class="px-2.5 py-1.5">Vigente en Factura</th>
+                  <th class="px-2.5 py-1.5 text-center">Estado en Tracto Pulso</th>
+                </tr>
+              </thead>
+              <tbody>${filas}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    } catch (_) {
+      box.innerHTML = '<div class="text-xs text-rose-600">Error de red al validar cambios ERP.</div>';
+    }
+  };
+
   // Sincronizar automaticamente si el usuario cambia filtros superiores estando en esta vista
   document.addEventListener("DOMContentLoaded", function () {
     ["f-periodo", "f-dia", "f-corte-hasta", "f-ubi", "f-asesor"].forEach(function (id) {

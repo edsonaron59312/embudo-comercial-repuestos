@@ -34,7 +34,7 @@ _last_erp_inv_watermark = ""
 
 
 def _leer_watermark_erp_hoy() -> str:
-    """Consulta ultra-ligera (<1s) SOLO sobre facturas/NC del dia (IN_Comprobante)."""
+    """Consulta ultra-ligera (<20ms) de nuevas facturas HOY + checksum de Vendedor/Estado del mes en curso."""
     try:
         from app_embudo.integrations.spring_erp import open_spring_connection
         conn = open_spring_connection()
@@ -43,11 +43,16 @@ def _leer_watermark_erp_hoy() -> str:
             cur.execute(
                 """
                 SELECT
-                    COUNT(*) AS inv_cnt,
-                    ISNULL(MAX(CONVERT(VARCHAR(19), FechaEmision, 120)), '') AS inv_max
+                    SUM(CASE WHEN CONVERT(DATE, FechaEmision) = CONVERT(DATE, GETDATE()) THEN 1 ELSE 0 END) AS inv_hoy,
+                    ISNULL(MAX(CASE WHEN CONVERT(DATE, FechaEmision) = CONVERT(DATE, GETDATE()) THEN CONVERT(VARCHAR(19), FechaEmision, 120) END), '') AS inv_max_hoy,
+                    COUNT(*) AS inv_mes,
+                    ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(
+                        Comprobante,
+                        LTRIM(RTRIM(ISNULL(CAST(Vendedor AS VARCHAR(20)), ''))),
+                        LTRIM(RTRIM(ISNULL(Estado, '')))
+                    )), 0) AS mes_vend_chk
                 FROM IN_Comprobante WITH (NOLOCK)
-                WHERE CONVERT(DATE, FechaEmision) = CONVERT(DATE, GETDATE())
-                  AND LTRIM(RTRIM(ISNULL(Estado, ''))) <> 'AN'
+                WHERE FechaEmision >= DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1)
                   AND LTRIM(RTRIM(ISNULL(TipoComprobante, ''))) IN ('FA', 'BV', 'NC')
                 """
             )

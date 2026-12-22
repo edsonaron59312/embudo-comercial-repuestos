@@ -1574,3 +1574,136 @@ def obtener_detalle_margen_cliente(
         "facturas": facturas_out,
         "repuestos": repuestos_out,
     }
+
+
+@router.get("/auditoria_cambios_vendedor_erp")
+def auditar_cambios_vendedor_erp(
+    periodo: str = "",
+    scope: DataScope = Depends(get_data_scope),
+):
+    """Compara en vivo IN_Comprobante.Vendedor contra CR_inComprobanteAcum.Vendedor y el cache local SQLite
+    para validar reasignaciones de facturas realizadas por Sistemas en Spring ERP."""
+    import sqlite3
+    from datetime import date, datetime
+
+    if scope.rol not in {"ADMIN_MAESTRO", "GERENCIA_REPUESTOS", "JEFE_COMERCIAL", "JEFE_ZONA"}:
+        raise HTTPException(status_code=403, detail="Permiso insuficiente para auditar cambios ERP.")
+
+    per = (periodo or "").strip().replace("_", "-")
+    hoy = datetime.now()
+    if re.match(r"^\d{4}-\d{2}$", per):
+        anno_v, mes_v = int(per[:4]), int(per[5:7])
+    else:
+        anno_v, mes_v = hoy.year, hoy.month
+        per = f"{anno_v}-{mes_v:02d}"
+
+    f_ini = date(anno_v, mes_v, 1).isoformat()
+    f_fin = (date(anno_v + 1, 1, 1) if mes_v == 12 else date(anno_v, mes_v + 1, 1)).isoformat()
+
+    mapa_nom = {
+        (str(k).strip().zfill(3) if str(k).strip().isdigit() else str(k).strip()): str(v.get("nombre") or k)
+        for k, v in ASESORES_REPUESTOS.items()
+    }
+    def _nom(cod_raw: str, fallback: str = "") -> str:
+        c = str(cod_raw or "").strip()
+        cn = c.zfill(3) if c.isdigit() else c
+        return mapa_nom.get(cn) or (fallback.strip() if fallback else cn)
+
+    cambios_raw = []
+    try:
+        from app_embudo.integrations.spring_erp import spring_erp_cursor
+
+        with spring_erp_cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    IC.Comprobante,
+                    LTRIM(RTRIM(ISNULL(IC.TipoComprobante, 'FA'))) AS Tipo,
+                    LTRIM(RTRIM(ISNULL(IC.SerieDocumento, ''))) AS Serie,
+                    LTRIM(RTRIM(CAST(ISNULL(IC.NumeroDocumento, '') AS VARCHAR(30)))) AS Numero,
+                    CONVERT(VARCHAR(10), IC.FechaEmision, 23) AS Fecha,
+                    LTRIM(RTRIM(ISNULL(IC.ClienteNombres, ''))) AS Cliente,
+                    LTRIM(RTRIM(ISNULL(IC.ClienteRUC, ''))) AS RUC,
+                    LTRIM(RTRIM(ISNULL(CAST(CR.Vendedor AS VARCHAR(20)), ''))) AS Vend_Cubo_Anterior,
+                    LTRIM(RTRIM(ISNULL(CR.Nvendedor, ''))) AS Nom_Cubo_Anterior,
+                    LTRIM(RTRIM(ISNULL(CAST(IC.Vendedor AS VARCHAR(20)), ''))) AS Vend_Factura_Actual,
+                    CAST(ISNULL((
+                        SELECT SUM(CD.MontoBrutoExt - CD.MontoDescuentoExt)
+                        FROM IN_ComprobanteDetalle CD WITH (NOLOCK)
+                        WHERE CD.UnidadReplicacion = IC.UnidadReplicacion
+                          AND CD.companyowner = IC.companyowner
+                          AND CD.Comprobante = IC.Comprobante
+                          AND CD.TipoComponente = 'A'
+                    ), 0) * CASE WHEN LTRIM(RTRIM(ISNULL(IC.TipoComprobante, ''))) = 'NC' THEN -1 ELSE 1 END AS FLOAT) AS Venta_Neta_USD
+                FROM IN_Comprobante IC WITH (NOLOCK)
+                INNER JOIN CR_inComprobanteAcum CR WITH (NOLOCK)
+                    ON CR.UnidadReplicacion = IC.UnidadReplicacion
+                   AND CR.companyowner = IC.companyowner
+                   AND CR.Comprobante = IC.Comprobante
+                WHERE IC.FechaEmision >= ? AND IC.FechaEmision < ?
+                  AND LTRIM(RTRIM(ISNULL(IC.Estado, ''))) <> 'AN'
+                  AND LTRIM(RTRIM(ISNULL(CAST(IC.Vendedor AS VARCHAR(20)), ''))) <> LTRIM(RTRIM(ISNULL(CAST(CR.Vendedor AS VARCHAR(20)), '')))
+                ORDER BY IC.FechaEmision DESC, IC.Comprobante DESC
+                """,
+                (f_ini, f_fin),
+            )
+            cambios_raw = cur.fetchall()
+    except Exception as exc:
+        return {"ok": False, "error": f"No se pudo consultar Spring ERP en vivo: {exc}", "periodo": per, "items": []}
+
+    # Consultar estado actual en nuestro cache local SQLite
+    local_vod = {}
+    if os.path.exists(settings.db_cache) and cambios_raw:
+        cids = [str(r[0]).strip() for r in cambios_raw]
+        ph = ",".join("?" for _ in cids)
+        try:
+            with sqlite3.connect(settings.db_cache, timeout=15) as con:
+                for cid_s, id_v, nom_v in con.execute(
+                    f"SELECT DISTINCT TRIM(CAST(comprobante AS TEXT)), TRIM(CAST(id_vendedor AS TEXT)), vendedor FROM velocimetro_oficial_detalle WHERE TRIM(CAST(comprobante AS TEXT)) IN ({ph})",
+                    tuple(cids),
+                ).fetchall():
+                    local_vod[str(cid_s)] = (str(id_v or "").zfill(3) if str(id_v or "").isdigit() else str(id_v or ""), str(nom_v or ""))
+        except Exception:
+            pass
+
+    items = []
+    pendientes_sync = 0
+    for r in cambios_raw:
+        cid = str(r[0]).strip()
+        serie, num = str(r[2] or "").strip(), str(r[3] or "").strip()
+        nro_doc = f"{serie}-{num}" if (serie and num) else f"#{cid}"
+        cod_ant = str(r[7] or "").strip()
+        cod_ant_n = cod_ant.zfill(3) if cod_ant.isdigit() else cod_ant
+        cod_act = str(r[9] or "").strip()
+        cod_act_n = cod_act.zfill(3) if cod_act.isdigit() else cod_act
+
+        loc_cod, loc_nom = local_vod.get(cid, ("", ""))
+        contabilizado = (loc_cod == cod_act_n)
+        if not contabilizado:
+            pendientes_sync += 1
+
+        items.append({
+            "comprobante": cid,
+            "tipo": str(r[1] or "FA"),
+            "nro_documento": nro_doc,
+            "fecha": str(r[4] or ""),
+            "cliente": str(r[5] or "-"),
+            "ruc": str(r[6] or ""),
+            "cod_anterior": cod_ant_n,
+            "asesor_anterior": _nom(cod_ant_n, str(r[8] or "")),
+            "cod_actual_erp": cod_act_n,
+            "asesor_actual_erp": _nom(cod_act_n),
+            "cod_en_sistema": loc_cod or "-",
+            "asesor_en_sistema": loc_nom or (_nom(loc_cod) if loc_cod else "Pendiente sync"),
+            "venta_neta_usd": round(float(r[10] or 0.0), 2),
+            "contabilizado": contabilizado,
+        })
+
+    return {
+        "ok": True,
+        "periodo": per,
+        "total_cambios": len(items),
+        "pendientes_sync": pendientes_sync,
+        "total_reasignado_usd": round(sum(x["venta_neta_usd"] for x in items), 2),
+        "items": items,
+    }

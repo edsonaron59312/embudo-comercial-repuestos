@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 import pyodbc
 
-from app_embudo.config import DB_CACHE
+from app_embudo.config import ASESORES_REPUESTOS, DB_CACHE
 from app_embudo.core.business_rules import (
     aplicar_exclusion_clientes,
     aplicar_exclusion_productos,
@@ -44,8 +44,16 @@ Movimientos AS (
         CONVERT(VARCHAR(19), CR.FechaEmision, 120) AS fecha_hora,
         LTRIM(RTRIM(CAST(CR.Comprobante AS VARCHAR(30)))) AS comprobante,
         LTRIM(RTRIM(COALESCE(CR.TipoComprobante, ''))) AS tipo_comprobante,
-        LTRIM(RTRIM(CAST(CR.Vendedor AS VARCHAR(20)))) AS id_vendedor,
-        LTRIM(RTRIM(CR.Nvendedor)) AS vendedor,
+        COALESCE(
+            NULLIF(LTRIM(RTRIM(CAST(IC_REF.Vendedor AS VARCHAR(20)))), ''),
+            LTRIM(RTRIM(CAST(CR.Vendedor AS VARCHAR(20))))
+        ) AS id_vendedor,
+        CASE
+            WHEN NULLIF(LTRIM(RTRIM(CAST(IC_REF.Vendedor AS VARCHAR(20)))), '') IS NOT NULL
+                 AND LTRIM(RTRIM(CAST(IC_REF.Vendedor AS VARCHAR(20)))) <> LTRIM(RTRIM(CAST(CR.Vendedor AS VARCHAR(20))))
+            THEN COALESCE(CV_IC.vendedor, LTRIM(RTRIM(CAST(IC_REF.Vendedor AS VARCHAR(20)))))
+            ELSE LTRIM(RTRIM(CR.Nvendedor))
+        END AS vendedor,
         LTRIM(RTRIM(CR.Nsucursal)) AS sucursal,
         CASE GM.DescripcionLocal
             WHEN 'LIMA'  THEN 'CENTRO'
@@ -79,6 +87,8 @@ Movimientos AS (
         ON IC_REF.UnidadReplicacion = CR.UnidadReplicacion
         AND IC_REF.companyowner = CR.companyowner
         AND IC_REF.Comprobante = CR.Comprobante
+    LEFT JOIN CatalogoVendedores CV_IC
+        ON CV_IC.id_vendedor = LTRIM(RTRIM(CAST(IC_REF.Vendedor AS VARCHAR(20))))
     INNER JOIN WH_ItemMast IM WITH (NOLOCK)
         ON CD.Componente = IM.Item
     INNER JOIN WH_ClaseLinea CL WITH (NOLOCK)
@@ -97,10 +107,11 @@ Movimientos AS (
     WHERE
         CD.TipoComponente = 'A'
         AND IM.linea NOT IN ('03','09','10','05','08','13','11','12','14','18')
+        AND LTRIM(RTRIM(COALESCE(IC_REF.Estado, ''))) <> 'AN'
         AND (
             LTRIM(RTRIM(COALESCE(IC_REF.TipoVenta, ''))) <> '013'
             OR (
-                LTRIM(RTRIM(CAST(CR.Vendedor AS VARCHAR(20)))) = '449'
+                COALESCE(NULLIF(LTRIM(RTRIM(CAST(IC_REF.Vendedor AS VARCHAR(20)))), ''), LTRIM(RTRIM(CAST(CR.Vendedor AS VARCHAR(20))))) = '449'
                 AND UPPER(LTRIM(RTRIM(COALESCE(CR.NCliente, '')))) LIKE '%ATAUCUSI SILVA RONAL%'
             )
         )
@@ -411,6 +422,21 @@ def obtener_velocimetro_diario_raw(anno: int, mes: int) -> pd.DataFrame:
         "cliente_nombre", "cliente_ruc", "codigo_repuesto", "descripcion_repuesto",
     ]:
         df[col] = df[col].fillna("").astype(str).str.strip()
+
+    # Normalizar nombre oficial del asesor cuando Sistemas reasigna Vendedor directo en IN_Comprobante
+    mapa_oficial = {
+        (str(k).strip().zfill(3) if str(k).strip().isdigit() else str(k).strip()): str(v.get("nombre") or "").strip()
+        for k, v in ASESORES_REPUESTOS.items()
+        if v.get("nombre")
+    }
+    def _resolver_nombre_vendedor(row):
+        cod_raw = str(row["id_vendedor"] or "").strip()
+        cod_norm = cod_raw.zfill(3) if cod_raw.isdigit() else cod_raw
+        if cod_norm in mapa_oficial:
+            return mapa_oficial[cod_norm]
+        return str(row["vendedor"] or cod_raw).strip()
+
+    df["vendedor"] = df.apply(_resolver_nombre_vendedor, axis=1)
     return df
 
 

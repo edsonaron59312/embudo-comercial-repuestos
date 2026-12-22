@@ -1234,7 +1234,28 @@ GROUP BY
     return stmt
 
 
+def _normalizar_timestamps_para_sqlite(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty:
+        return df
+    out = df.copy()
+    for col in out.columns:
+        if out[col].dtype == "object":
+            sample = out[col].dropna()
+            if not sample.empty and hasattr(sample.iloc[0], "isoformat"):
+                out[col] = out[col].map(
+                    lambda x: None
+                    if (x is None or x is pd.NaT or (isinstance(x, float) and np.isnan(x)))
+                    else (
+                        x.strftime("%Y-%m-%d %H:%M:%S")
+                        if hasattr(x, "hour")
+                        else (x.isoformat() if hasattr(x, "isoformat") else x)
+                    )
+                )
+    return out
+
+
 def upsert_sqlite(conn_sq, tabla, key_col, df_delta, es_full, ids_a_reemplazar=None):
+    df_delta = _normalizar_timestamps_para_sqlite(df_delta)
     if es_full:
         df_delta.to_sql(tabla, conn_sq, if_exists="replace", index=False)
         conn_sq.execute(f"CREATE INDEX IF NOT EXISTS idx_{tabla}_pk ON {tabla} ({key_col})")
@@ -1719,6 +1740,163 @@ def exportar_excel_completo(df_cot, df_ped, df_nc, out_file, periodo_lbl, ultima
         print(f"  AVISO: {out_file} esta abierto. Guardado en: {alt_file} ({time.time() - t_exp:.2f}s)", flush=True)
 
 
+def _detectar_ids_modificados_sin_timestamp(conn_sql, conn_sq, tabla_sq, fecha_inicio, fecha_fin):
+    """Detecta documentos donde Sistemas modifico Vendedor o Estado por SQL directo sin actualizar UltimaFechaModif."""
+    extra_ids = set()
+    try:
+        ex_tbl = conn_sq.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tabla_sq,)
+        ).fetchone()
+        if not ex_tbl:
+            return []
+
+        if tabla_sq.startswith("pedidos_"):
+            local_map = {}
+            for pid, cod_a, est_p in conn_sq.execute(
+                f"SELECT DISTINCT Nro_Pedido, COALESCE(Cod_Asesor, ''), COALESCE(Estado_Pedido, '') FROM [{tabla_sq}]"
+            ).fetchall():
+                local_map[int(pid)] = (normalizar_cod_vendedor(cod_a) or "", str(est_p or "").strip())
+
+            df_erp = pd.read_sql(
+                text("""
+                    SELECT P.PedidoCotizacion AS id_doc,
+                           LTRIM(RTRIM(ISNULL(CAST(P.Vendedor AS VARCHAR(20)), ''))) AS vend,
+                           LTRIM(RTRIM(ISNULL(P.Estado, ''))) AS est
+                    FROM dbo.CM_Pedido P WITH(NOLOCK)
+                    WHERE P.TipoPedidoCotizacion = 'PE'
+                      AND P.FechaEmision >= :fecha_inicio AND P.FechaEmision < :fecha_fin
+                """),
+                conn_sql,
+                params={"fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
+            )
+            for row in df_erp.itertuples(index=False):
+                doc_id = int(row.id_doc)
+                if doc_id not in local_map:
+                    continue
+                erp_tup = (normalizar_cod_vendedor(row.vend) or "", str(row.est or "").strip())
+                if local_map[doc_id] != erp_tup:
+                    extra_ids.add(doc_id)
+
+            # Tambien incluir pedidos existentes en cache cuya factura en IN_Comprobante cambio de Vendedor respecto a CR_inComprobanteAcum
+            df_ic_diff = pd.read_sql(
+                text("""
+                    SELECT DISTINCT PComp.PedidoCotizacion AS id_doc,
+                           LTRIM(RTRIM(ISNULL(CAST(IC.Vendedor AS VARCHAR(20)), ''))) AS ic_vend
+                    FROM dbo.CM_PedidoComprobante PComp WITH(NOLOCK)
+                    INNER JOIN dbo.IN_Comprobante IC WITH(NOLOCK)
+                        ON IC.UnidadReplicacion = PComp.UnidadReplicacion
+                       AND IC.companyowner = PComp.Companyowner
+                       AND IC.Comprobante = PComp.Comprobante
+                    LEFT JOIN dbo.CR_inComprobanteAcum CR WITH(NOLOCK)
+                        ON CR.UnidadReplicacion = IC.UnidadReplicacion
+                       AND CR.companyowner = IC.companyowner
+                       AND CR.Comprobante = IC.Comprobante
+                    INNER JOIN dbo.CM_Pedido P WITH(NOLOCK)
+                        ON P.UnidadReplicacion = PComp.UnidadReplicacion
+                       AND P.companyowner = PComp.Companyowner
+                       AND P.PedidoCotizacion = PComp.PedidoCotizacion
+                    WHERE P.TipoPedidoCotizacion = 'PE'
+                      AND P.FechaEmision >= :fecha_inicio AND P.FechaEmision < :fecha_fin
+                      AND CR.Comprobante IS NOT NULL
+                      AND LTRIM(RTRIM(ISNULL(CAST(IC.Vendedor AS VARCHAR(20)), ''))) <> LTRIM(RTRIM(ISNULL(CAST(CR.Vendedor AS VARCHAR(20)), '')))
+                """),
+                conn_sql,
+                params={"fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
+            )
+            for row in df_ic_diff.itertuples(index=False):
+                doc_id = int(row.id_doc)
+                if doc_id in local_map and local_map[doc_id][0] != (normalizar_cod_vendedor(row.ic_vend) or ""):
+                    extra_ids.add(doc_id)
+
+        elif tabla_sq.startswith("cotizaciones_"):
+            local_map = {}
+            for cid, cod_a, est_c in conn_sq.execute(
+                f"SELECT DISTINCT Nro_Cotizacion, COALESCE(Cod_Asesor, ''), COALESCE(Estado_Cotizacion, '') FROM [{tabla_sq}]"
+            ).fetchall():
+                local_map[int(cid)] = (normalizar_cod_vendedor(cod_a) or "", str(est_c or "").strip())
+
+            df_erp = pd.read_sql(
+                text("""
+                    SELECT C.PedidoCotizacion AS id_doc,
+                           LTRIM(RTRIM(ISNULL(CAST(C.Vendedor AS VARCHAR(20)), ''))) AS vend,
+                           LTRIM(RTRIM(ISNULL(C.Estado, ''))) AS est
+                    FROM dbo.CM_Pedido C WITH(NOLOCK)
+                    WHERE C.TipoPedidoCotizacion = 'CT'
+                      AND C.FechaEmision >= :fecha_inicio AND C.FechaEmision < :fecha_fin
+                """),
+                conn_sql,
+                params={"fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
+            )
+            for row in df_erp.itertuples(index=False):
+                doc_id = int(row.id_doc)
+                if doc_id not in local_map:
+                    continue
+                erp_tup = (normalizar_cod_vendedor(row.vend) or "", str(row.est or "").strip())
+                if local_map[doc_id] != erp_tup:
+                    extra_ids.add(doc_id)
+
+            # Re-sincronizar cotizaciones cuyo pedido asociado cambio de Vendedor en SQL Server respecto a nuestro cache
+            cols_cot = {r[1] for r in conn_sq.execute(f"PRAGMA table_info([{tabla_sq}])").fetchall()}
+            col_ase_ped = "Cod_Asesor_Pedido" if "Cod_Asesor_Pedido" in cols_cot else ("Asesor_Pedido" if "Asesor_Pedido" in cols_cot else "")
+            if col_ase_ped and "Nro_Pedido_Gen" in cols_cot:
+                ped_local = {}
+                for cid, pid, a_ped in conn_sq.execute(
+                    f"SELECT DISTINCT Nro_Cotizacion, Nro_Pedido_Gen, COALESCE({col_ase_ped}, '') FROM [{tabla_sq}] WHERE Nro_Pedido_Gen IS NOT NULL"
+                ).fetchall():
+                    try:
+                        ped_local[int(pid)] = (int(cid), str(a_ped or "").strip())
+                    except Exception:
+                        pass
+                if ped_local:
+                    dim_nom = dict(df_maestro_asesores()[["Vendedor", "Nvendedor"]].values)
+                    df_ped_erp = pd.read_sql(
+                        text("""
+                            SELECT P.PedidoCotizacion AS ped_id,
+                                   LTRIM(RTRIM(ISNULL(CAST(P.Vendedor AS VARCHAR(20)), ''))) AS ped_vend
+                            FROM dbo.CM_Pedido P WITH(NOLOCK)
+                            WHERE P.TipoPedidoCotizacion = 'PE'
+                              AND P.FechaEmision >= :fecha_inicio AND P.FechaEmision < :fecha_fin
+                        """),
+                        conn_sql,
+                        params={"fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
+                    )
+                    for row in df_ped_erp.itertuples(index=False):
+                        pid = int(row.ped_id)
+                        if pid in ped_local:
+                            cid, val_loc = ped_local[pid]
+                            vn = normalizar_cod_vendedor(row.ped_vend) or ""
+                            esperado = vn if col_ase_ped == "Cod_Asesor_Pedido" else dim_nom.get(vn, vn)
+                            if esperado and val_loc and val_loc != esperado:
+                                extra_ids.add(cid)
+
+        elif tabla_sq.startswith("notas_credito_"):
+            local_map = {}
+            for nid, cod_a in conn_sq.execute(
+                f"SELECT DISTINCT Nro_NC, COALESCE(Cod_Asesor, '') FROM [{tabla_sq}]"
+            ).fetchall():
+                local_map[int(nid)] = normalizar_cod_vendedor(cod_a) or ""
+
+            df_erp = pd.read_sql(
+                text("""
+                    SELECT IC.Comprobante AS id_doc,
+                           LTRIM(RTRIM(ISNULL(CAST(IC.Vendedor AS VARCHAR(20)), ''))) AS vend
+                    FROM dbo.IN_Comprobante IC WITH(NOLOCK)
+                    WHERE IC.TipoComprobante = 'NC'
+                      AND IC.Estado <> 'AN'
+                      AND IC.FechaEmision >= :fecha_inicio AND IC.FechaEmision < :fecha_fin
+                """),
+                conn_sql,
+                params={"fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin},
+            )
+            for row in df_erp.itertuples(index=False):
+                doc_id = int(row.id_doc)
+                if doc_id in local_map and local_map[doc_id] != (normalizar_cod_vendedor(row.vend) or ""):
+                    extra_ids.add(doc_id)
+    except Exception as exc:
+        print(f"  [{tabla_sq}] Aviso verificacion directa Vendedor/Estado: {exc}", flush=True)
+    return sorted(extra_ids)
+
+
 def sincronizar_entidad(
     conn_sql, conn_sq, sql_ids_delta, build_sql_fn, tabla_sq, key_col, clave_wm,
     fecha_inicio, fecha_fin, sql_now, force_full, col_nombre_asesor, skus_out=None
@@ -1749,7 +1927,12 @@ def sincronizar_entidad(
         conn_sql,
         params={"fecha_inicio": fecha_inicio, "fecha_fin": fecha_fin, "watermark": wm_param},
     )
-    ids = df_ids["id_doc"].dropna().unique().tolist()
+    ids_set = set(df_ids["id_doc"].dropna().unique().tolist())
+    ids_direct = _detectar_ids_modificados_sin_timestamp(conn_sql, conn_sq, tabla_sq, fecha_inicio, fecha_fin)
+    if ids_direct:
+        print(f"  [{tabla_sq}] Detectados {len(ids_direct)} doc(s) con cambio directo de Vendedor/Estado en SQL Server.", flush=True)
+        ids_set.update(ids_direct)
+    ids = sorted(ids_set)
 
     if not ids:
         guardar_watermark(conn_sq, clave_wm, sql_now, 0)
