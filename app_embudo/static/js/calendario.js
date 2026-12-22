@@ -4,8 +4,8 @@
   const st = document.createElement('style');
   st.id = 'cal-hover-style';
   st.textContent = `
-    tr.cal-row-hover:hover > td {
-      background-color: #ccfbf1 !important;
+    tr.cal-row-hover:hover > td:not(.bg-sky-800):not(.bg-emerald-700) {
+      background-color: #e0f2fe !important;
       color: #0f172a !important;
       transition: background-color 0.08s ease;
     }

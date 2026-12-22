@@ -222,9 +222,12 @@
     const tickerEl = document.getElementById('tc-erp-ticker-txt');
     if (tickerEl && lastData.kpis) {
       const kp = lastData.kpis;
-      const netoTxt = fmtUSD0(kp.monto_facturado_neto_post_nc_usd || kp.monto_facturado_usd || totR || 0);
-      const cotTxt = fmtInt(kp.cotizaciones_unicas || 0);
-      const pedTxt = fmtInt(kp.pedidos_unicos || 0);
+      const aseAll = Array.isArray(lastData.resumen_asesores) ? lastData.resumen_asesores : [];
+      const ofNeto = aseAll.reduce((s, r) => s + Number(r.Oficial_Venta_Neta_USD || 0), 0);
+      const netoReal = Math.abs(ofNeto) > 0.01 ? ofNeto : Number(kp.monto_neto_post_nc_usd || kp.monto_facturado_neto_post_nc_usd || totR || 0);
+      const netoTxt = fmtUSD0(netoReal);
+      const cotTxt = fmtInt(kp.cot_unicas ?? kp.cotizaciones_unicas ?? 0);
+      const pedTxt = fmtInt(kp.ped_unicos ?? kp.pedidos_unicos ?? 0);
       tickerEl.innerHTML = `Neto: <strong class="text-emerald-700">${netoTxt}</strong> <span class="text-slate-300">|</span> ${cotTxt} cot. &rarr; ${pedTxt} ped.${pctReal > 0 ? ` <span class="text-slate-300">|</span> Meta: <strong>${pctReal.toFixed(1)}%</strong>` : ''}`;
     }
 

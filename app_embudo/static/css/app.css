@@ -101,7 +101,7 @@ html:not(.dark-mode) main .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
   border-color: #e0e8f0 !important;
 }
 
-html:not(.dark-mode) input:not([type="checkbox"]):not([type="radio"]):not(#tc-login-user):not(#tc-login-pass),
+html:not(.dark-mode) input:not([type="checkbox"]):not([type="radio"]):not(#tc-login-user):not(#tc-login-pass):not(#sb-module-filter):not(#input-buscar-alertas-fac),
 html:not(.dark-mode) select:not(#f-periodo),
 html:not(.dark-mode) textarea {
   background-color: #ffffff !important;
@@ -554,12 +554,12 @@ main input:focus {
 }
 
 /* ==========================================================================
-   3. SUPERFICIES Y TARJETAS KPI ENTERPRISE ERP (SAP Fiori / Stripe Precision)
+   3. SUPERFICIES Y TARJETAS KPI COMPACTAS EN COLORES PASTELES
    ========================================================================== */
 main .bg-white.rounded-xl,
 main .bg-white.rounded-2xl,
 main .bg-white.rounded-lg {
-  border-radius: 12px !important;
+  border-radius: 11px !important;
   border: 1px solid var(--border-subtle) !important;
   box-shadow: var(--shadow-erp-card) !important;
 }
@@ -570,131 +570,266 @@ html.dark-mode main .bg-white.rounded-lg {
   box-shadow: 0 4px 18px -6px rgba(2, 6, 23, 0.55) !important;
 }
 
-/* Compactar espacios verticales manteniendo jerarquia tipografica clara en KPIs */
+/* Compactar espacios verticales del contenedor principal */
 main {
-  padding-top: 0.85rem !important;
-  padding-bottom: 1rem !important;
+  padding-top: 0.7rem !important;
+  padding-bottom: 0.95rem !important;
 }
 main > div.space-y-5,
 main > section.space-y-5,
 main .space-y-5 {
-  row-gap: 0.85rem;
+  row-gap: 0.72rem;
 }
-/* Aplicar franja superior semantica ERP a TODAS las tarjetas KPI de todos los modulos */
-main .grid.gap-3 > div.bg-white.rounded-xl:not(.tc-kpi-card),
-main .grid.gap-3\.5 > div.bg-white.rounded-xl:not(.tc-kpi-card),
-main .grid.gap-4 > div.bg-white.rounded-xl:not(.tc-kpi-card),
-main .grid.gap-3 > div.bg-white.rounded-lg:not(.tc-kpi-card),
-#tr-kpis-grid > div {
+#cal-kpis-operativos {
+  margin-top: 0.45rem !important;
+  margin-bottom: 0.65rem !important;
+  gap: 0.6rem !important;
+}
+
+/* Selector unificado de tarjetas KPI en todos los modulos (excluyendo velocimetros de asesores y paneles de graficos) */
+.tc-kpi-card,
+#cal-kpis-operativos > div,
+#vel-resumen-bar > div,
+#rent-resumen-bar > div,
+#cot-kpis-bar > div,
+#tr-kpis-grid > div,
+#hd-kpis-grid > div,
+#alm-kpis-evolutivo > div,
+#alm-kpis-facturas > div,
+#admin-obs-kpis > div,
+main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *):not(#vel-ia-chips):not(#rc-rol-capacidades):not(#eq-features-bars):not(#eq-form-feedback-admin) > div.bg-white {
   position: relative;
   overflow: hidden;
-  padding: 0.75rem 0.95rem !important;
-  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 160ms ease, border-color 160ms ease;
+  padding: 0.52rem 0.78rem 0.48rem 0.78rem !important;
+  border-radius: 10px !important;
+  transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 150ms ease, border-color 150ms ease;
 }
-main .grid.gap-3 > div.bg-white.rounded-xl:not(.tc-kpi-card)::before,
-main .grid.gap-3\.5 > div.bg-white.rounded-xl:not(.tc-kpi-card)::before,
-main .grid.gap-4 > div.bg-white.rounded-xl:not(.tc-kpi-card)::before,
-main .grid.gap-3 > div.bg-white.rounded-lg:not(.tc-kpi-card)::before,
-#tr-kpis-grid > div::before {
+
+/* Franja superior delicada (2.5px) solo en tarjetas KPI */
+.tc-kpi-card::before,
+#cal-kpis-operativos > div::before,
+#vel-resumen-bar > div::before,
+#rent-resumen-bar > div::before,
+#cot-kpis-bar > div::before,
+#tr-kpis-grid > div::before,
+#hd-kpis-grid > div::before,
+#alm-kpis-evolutivo > div::before,
+#alm-kpis-facturas > div::before,
+#admin-obs-kpis > div::before,
+main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *):not(#vel-ia-chips):not(#rc-rol-capacidades):not(#eq-features-bars):not(#eq-form-feedback-admin) > div.bg-white::before {
   content: "";
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #074F69, #0284c7);
-  opacity: 0.88;
+  height: 2.5px;
+  background: var(--kpi-accent, linear-gradient(90deg, #38bdf8, #0284c7));
+  opacity: 0.85;
 }
-main .grid > div.bg-white.rounded-xl:not(.tc-kpi-card):nth-child(2)::before,
-#tr-kpis-grid > div:nth-child(2)::before {
-  background: linear-gradient(90deg, #0284c7, #38bdf8);
+
+/* Paleta de acentos por posicion (1..6) y clases explicitas */
+.tc-kpi-accent-sky,
+#cal-kpis-operativos > div:nth-child(1),
+#vel-resumen-bar > div:nth-child(1),
+#rent-resumen-bar > div:nth-child(1),
+#cot-kpis-bar > div:nth-child(1),
+#tr-kpis-grid > div:nth-child(1),
+#hd-kpis-grid > div:nth-child(1),
+#alm-kpis-evolutivo > div:nth-child(1),
+#alm-kpis-facturas > div:nth-child(1),
+#admin-obs-kpis > div:nth-child(1),
+main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *):not(#vel-ia-chips):not(#rc-rol-capacidades):not(#eq-features-bars):not(#eq-form-feedback-admin) > div.bg-white:nth-child(6n+1) {
+  --kpi-accent: linear-gradient(90deg, #38bdf8, #0284c7);
+  --kpi-pastel-bg: linear-gradient(135deg, #eaf4ff 0%, #f4f9ff 100%);
+  --kpi-pastel-border: #bfdbfe;
+  --kpi-dark-bg: linear-gradient(135deg, rgba(14, 116, 144, 0.20) 0%, rgba(15, 23, 42, 0.92) 100%);
+  --kpi-dark-border: rgba(56, 189, 248, 0.30);
 }
-main .grid > div.bg-white.rounded-xl:not(.tc-kpi-card):nth-child(3)::before,
-#tr-kpis-grid > div:nth-child(3)::before {
-  background: linear-gradient(90deg, #d97706, #f59e0b);
+
+.tc-kpi-accent-indigo,
+#cal-kpis-operativos > div:nth-child(2),
+#vel-resumen-bar > div:nth-child(2),
+#rent-resumen-bar > div:nth-child(2),
+#cot-kpis-bar > div:nth-child(2),
+#tr-kpis-grid > div:nth-child(2),
+#hd-kpis-grid > div:nth-child(2),
+#alm-kpis-evolutivo > div:nth-child(2),
+#alm-kpis-facturas > div:nth-child(2),
+#admin-obs-kpis > div:nth-child(2),
+main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *):not(#vel-ia-chips):not(#rc-rol-capacidades):not(#eq-features-bars):not(#eq-form-feedback-admin) > div.bg-white:nth-child(6n+2) {
+  --kpi-accent: linear-gradient(90deg, #818cf8, #6366f1);
+  --kpi-pastel-bg: linear-gradient(135deg, #eef0ff 0%, #f6f7ff 100%);
+  --kpi-pastel-border: #c7d2fe;
+  --kpi-dark-bg: linear-gradient(135deg, rgba(79, 70, 229, 0.18) 0%, rgba(15, 23, 42, 0.92) 100%);
+  --kpi-dark-border: rgba(129, 140, 248, 0.30);
 }
-main .grid > div.bg-white.rounded-xl:not(.tc-kpi-card):nth-child(4)::before,
-#tr-kpis-grid > div:nth-child(4)::before {
-  background: linear-gradient(90deg, #059669, #10b981);
+
+.tc-kpi-accent-amber,
+#cal-kpis-operativos > div:nth-child(3),
+#vel-resumen-bar > div:nth-child(3),
+#rent-resumen-bar > div:nth-child(3),
+#cot-kpis-bar > div:nth-child(3),
+#tr-kpis-grid > div:nth-child(3),
+#hd-kpis-grid > div:nth-child(3),
+#alm-kpis-evolutivo > div:nth-child(3),
+#alm-kpis-facturas > div:nth-child(3),
+#admin-obs-kpis > div:nth-child(3),
+main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *):not(#vel-ia-chips):not(#rc-rol-capacidades):not(#eq-features-bars):not(#eq-form-feedback-admin) > div.bg-white:nth-child(6n+3) {
+  --kpi-accent: linear-gradient(90deg, #f59e0b, #fbbf24);
+  --kpi-pastel-bg: linear-gradient(135deg, #fef5e4 0%, #fffbf1 100%);
+  --kpi-pastel-border: #fde68a;
+  --kpi-dark-bg: linear-gradient(135deg, rgba(217, 119, 6, 0.18) 0%, rgba(15, 23, 42, 0.92) 100%);
+  --kpi-dark-border: rgba(251, 191, 36, 0.28);
 }
-main .grid > div.bg-white.rounded-xl:not(.tc-kpi-card):nth-child(5)::before,
-#tr-kpis-grid > div:nth-child(5)::before {
-  background: linear-gradient(90deg, #e11d48, #fb7185);
+
+.tc-kpi-accent-emerald,
+#cal-kpis-operativos > div:nth-child(4),
+#vel-resumen-bar > div:nth-child(4),
+#rent-resumen-bar > div:nth-child(4),
+#cot-kpis-bar > div:nth-child(4),
+#tr-kpis-grid > div:nth-child(4),
+#hd-kpis-grid > div:nth-child(4),
+#alm-kpis-evolutivo > div:nth-child(4),
+#alm-kpis-facturas > div:nth-child(4),
+#admin-obs-kpis > div:nth-child(4),
+main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *):not(#vel-ia-chips):not(#rc-rol-capacidades):not(#eq-features-bars):not(#eq-form-feedback-admin) > div.bg-white:nth-child(6n+4) {
+  --kpi-accent: linear-gradient(90deg, #10b981, #34d399);
+  --kpi-pastel-bg: linear-gradient(135deg, #e7faf0 0%, #f3fcf7 100%);
+  --kpi-pastel-border: #a7f3d0;
+  --kpi-dark-bg: linear-gradient(135deg, rgba(5, 150, 105, 0.19) 0%, rgba(15, 23, 42, 0.92) 100%);
+  --kpi-dark-border: rgba(52, 211, 153, 0.30);
 }
-main .grid.gap-3 > div.bg-white.rounded-xl:not(.tc-kpi-card):hover,
-main .grid.gap-4 > div.bg-white.rounded-xl:not(.tc-kpi-card):hover,
-#tr-kpis-grid > div:hover {
+
+.tc-kpi-accent-rose,
+#cot-kpis-bar > div:nth-child(5),
+#tr-kpis-grid > div:nth-child(5),
+#hd-kpis-grid > div:nth-child(5),
+#alm-kpis-facturas > div:nth-child(5),
+main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *):not(#vel-ia-chips):not(#rc-rol-capacidades):not(#eq-features-bars):not(#eq-form-feedback-admin) > div.bg-white:nth-child(6n+5) {
+  --kpi-accent: linear-gradient(90deg, #f43f5e, #fb7185);
+  --kpi-pastel-bg: linear-gradient(135deg, #ffeff2 0%, #fff7f8 100%);
+  --kpi-pastel-border: #fecdd3;
+  --kpi-dark-bg: linear-gradient(135deg, rgba(225, 29, 72, 0.18) 0%, rgba(15, 23, 42, 0.92) 100%);
+  --kpi-dark-border: rgba(251, 113, 133, 0.30);
+}
+
+#hd-kpis-grid > div:nth-child(6),
+main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *):not(#vel-ia-chips):not(#rc-rol-capacidades):not(#eq-features-bars):not(#eq-form-feedback-admin) > div.bg-white:nth-child(6n+6) {
+  --kpi-accent: linear-gradient(90deg, #14b8a6, #2dd4bf);
+  --kpi-pastel-bg: linear-gradient(135deg, #e6faf8 0%, #f2fcfb 100%);
+  --kpi-pastel-border: #99f6e4;
+  --kpi-dark-bg: linear-gradient(135deg, rgba(13, 148, 136, 0.19) 0%, rgba(15, 23, 42, 0.92) 100%);
+  --kpi-dark-border: rgba(45, 212, 191, 0.30);
+}
+
+/* Aplicacion del fondo pastel suave en Modo Claro y tinte sutil en Modo Oscuro */
+html:not(.dark-mode) main .tc-kpi-card,
+html:not(.dark-mode) main #cal-kpis-operativos > div,
+html:not(.dark-mode) main #vel-resumen-bar > div,
+html:not(.dark-mode) main #rent-resumen-bar > div,
+html:not(.dark-mode) main #cot-kpis-bar > div,
+html:not(.dark-mode) main #tr-kpis-grid > div,
+html:not(.dark-mode) main #hd-kpis-grid > div,
+html:not(.dark-mode) main #alm-kpis-evolutivo > div,
+html:not(.dark-mode) main #alm-kpis-facturas > div,
+html:not(.dark-mode) main #admin-obs-kpis > div,
+html:not(.dark-mode) main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *):not(#vel-ia-chips):not(#rc-rol-capacidades):not(#eq-features-bars):not(#eq-form-feedback-admin) > div.bg-white {
+  background: var(--kpi-pastel-bg, linear-gradient(135deg, #eaf4ff 0%, #f4f9ff 100%)) !important;
+  border-color: var(--kpi-pastel-border, #bfdbfe) !important;
+}
+
+html.dark-mode main .tc-kpi-card,
+html.dark-mode main #cal-kpis-operativos > div,
+html.dark-mode main #vel-resumen-bar > div,
+html.dark-mode main #rent-resumen-bar > div,
+html.dark-mode main #cot-kpis-bar > div,
+html.dark-mode main #tr-kpis-grid > div,
+html.dark-mode main #hd-kpis-grid > div,
+html.dark-mode main #alm-kpis-evolutivo > div,
+html.dark-mode main #alm-kpis-facturas > div,
+html.dark-mode main #admin-obs-kpis > div,
+html.dark-mode main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *):not(#vel-ia-chips):not(#rc-rol-capacidades):not(#eq-features-bars):not(#eq-form-feedback-admin) > div.bg-white {
+  background: var(--kpi-dark-bg, rgba(15, 23, 42, 0.9)) !important;
+  border-color: var(--kpi-dark-border, rgba(51, 65, 85, 0.85)) !important;
+}
+
+.tc-kpi-card:hover,
+#cal-kpis-operativos > div:hover,
+#vel-resumen-bar > div:hover,
+#rent-resumen-bar > div:hover,
+#cot-kpis-bar > div:hover,
+#tr-kpis-grid > div:hover,
+#hd-kpis-grid > div:hover {
   transform: translateY(-1.5px);
-  border-color: var(--border-strong) !important;
   box-shadow: var(--shadow-erp-hover) !important;
 }
-main .grid > div.rounded-xl:not(.tc-kpi-card) .text-2xl,
-main .grid > div.rounded-xl:not(.tc-kpi-card) .text-xl,
-#tr-kpis-grid .text-xl {
-  font-size: 1.32rem !important;
+
+/* Tipografia compacta de KPIs (menos altura, lectura inmediata) */
+.tc-kpi-label,
+#cal-kpis-operativos > div > p:first-child,
+#vel-resumen-bar > div > p:first-child,
+#rent-resumen-bar > div > p:first-child {
+  font-size: 9.5px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  line-height: 1.2 !important;
+  color: #475569;
+}
+html.dark-mode .tc-kpi-label,
+html.dark-mode #cal-kpis-operativos > div > p:first-child,
+html.dark-mode #vel-resumen-bar > div > p:first-child,
+html.dark-mode #rent-resumen-bar > div > p:first-child {
+  color: #94a3b8;
+}
+
+.tc-kpi-value,
+#cal-kpis-operativos .text-xl,
+#cal-kpis-operativos .text-2xl,
+#vel-resumen-bar .text-xl,
+#vel-resumen-bar .text-2xl,
+#rent-resumen-bar .text-xl,
+#rent-resumen-bar .text-2xl,
+#cot-kpis-bar .text-xl,
+#cot-kpis-bar .text-2xl,
+#tr-kpis-grid .text-xl,
+#hd-kpis-grid .text-xl,
+#hd-kpis-grid .text-2xl,
+main :is(section, div).grid:is(.xl\:grid-cols-4, .xl\:grid-cols-5, .xl\:grid-cols-6, .lg\:grid-cols-4, .md\:grid-cols-4, .md\:grid-cols-5, .md\:grid-cols-6):not(#vel-contenedor *):not(#rent-contenedor *) > div.bg-white :is(.text-2xl, .text-xl) {
+  font-size: 1.18rem !important;
+  line-height: 1.18 !important;
   font-weight: 800 !important;
-  line-height: 1.25 !important;
   margin-top: 0.15rem !important;
   letter-spacing: -0.025em;
 }
-main .grid > div.rounded-xl:not(.tc-kpi-card) .text-lg {
-  font-size: 1.02rem !important;
-  line-height: 1.25 !important;
+
+.tc-kpi-card > .border-t {
+  margin-top: 0.35rem !important;
+  padding-top: 0.32rem !important;
+  border-top-color: rgba(15, 23, 42, 0.07) !important;
+}
+html.dark-mode .tc-kpi-card > .border-t {
+  border-top-color: rgba(148, 163, 184, 0.14) !important;
 }
 
-.tc-kpi-card {
-  position: relative;
-  overflow: hidden;
-  padding: 0.82rem 1rem 0.72rem 1rem !important;
-  border-radius: 12px !important;
-  transition: transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 170ms ease, border-color 170ms ease;
-}
-.tc-kpi-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: var(--kpi-accent, linear-gradient(90deg, #074F69, #0284c7));
-  opacity: 0.92;
-}
-.tc-kpi-accent-sky { --kpi-accent: linear-gradient(90deg, #0284c7, #38bdf8); }
-.tc-kpi-accent-indigo { --kpi-accent: linear-gradient(90deg, #074F69, #0ea5e9); }
-.tc-kpi-accent-amber { --kpi-accent: linear-gradient(90deg, #d97706, #f59e0b); }
-.tc-kpi-accent-emerald { --kpi-accent: linear-gradient(90deg, #059669, #10b981); }
-.tc-kpi-accent-rose { --kpi-accent: linear-gradient(90deg, #e11d48, #fb7185); }
-
-.tc-kpi-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--border-strong) !important;
-  box-shadow: var(--shadow-erp-hover) !important;
-}
-.tc-kpi-label {
-  font-size: 10.5px !important;
-  font-weight: 700 !important;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #64748b;
-}
-html.dark-mode .tc-kpi-label {
-  color: #94a3b8;
-}
-.tc-kpi-value {
-  font-size: 1.52rem !important;
-  line-height: 1.2 !important;
-  font-weight: 800 !important;
-  letter-spacing: -0.03em;
-}
 .tc-kpi-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 23px;
+  height: 23px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+  background-color: rgba(255, 255, 255, 0.78) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+html.dark-mode .tc-kpi-icon {
+  background-color: rgba(15, 23, 42, 0.65) !important;
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.18);
+}
+.tc-kpi-icon svg {
+  width: 13px !important;
+  height: 13px !important;
 }
 
 /* ==========================================================================
@@ -794,13 +929,13 @@ table tbody td {
   padding-bottom: 0.56rem;
 }
 
-/* Zebra striping sutil para lectura horizontal de grillas financieras anchas */
-html:not(.dark-mode) table tbody tr:nth-child(even):not(.tc-zone-hdr):not([class*="bg-"]) > td {
+/* Zebra striping sutil (NUNCA sobrescribe celdas de mapa de calor con bg-* o color propio, ej. Luis Quispe 09h-11h) */
+html:not(.dark-mode) table tbody tr:nth-child(even):not(.tc-zone-hdr):not([class*="bg-"]) > td:not([class*="bg-"]):not([style*="background"]) {
   background-color: rgba(248, 250, 252, 0.72);
 }
 
-/* Hover de grilla ERP con indicador lateral de fila activa */
-html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not(.tc-zone-hdr):hover > td {
+/* Hover de grilla ERP con indicador lateral de fila activa (preservando celdas heatmap oscuras) */
+html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not(.tc-zone-hdr):hover > td:not([class*="bg-sky-800"]):not([class*="bg-emerald-700"]):not([class*="bg-brand-"]) {
   background-color: #eff6ff !important;
   color: #0f172a !important;
   transition: background-color 90ms ease;
@@ -808,7 +943,7 @@ html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg
 html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not(.tc-zone-hdr):hover > td:first-child {
   box-shadow: inset 3.5px 0 0 #0284c7;
 }
-html.dark-mode table tbody tr:hover > td {
+html.dark-mode table tbody tr:hover > td:not([class*="bg-sky-800"]):not([class*="bg-emerald-700"]):not([class*="bg-brand-"]) {
   background-color: rgba(30, 58, 95, 0.42) !important;
 }
 html.dark-mode table tbody tr:hover > td:first-child {
