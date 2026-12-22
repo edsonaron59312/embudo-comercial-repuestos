@@ -16,7 +16,13 @@
         </button>
       </div>
 
-      <nav class="flex-1 p-2.5 space-y-1 overflow-y-auto thin-scroll">
+      <div class="sb-label tc-sb-search-wrap">
+        <svg class="tc-sb-search-ico" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"/></svg>
+        <input id="sb-module-filter" type="search" oninput="window.filtrarModulosSidebar && window.filtrarModulosSidebar(this.value)" placeholder="Ir a módulo..." autocomplete="off" class="tc-sb-search-input" />
+        <span class="tc-sb-search-kbd">/</span>
+      </div>
+
+      <nav class="flex-1 px-2.5 py-1.5 space-y-0.5 overflow-y-auto thin-scroll">
         <p class="sb-label px-2.5 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">Analisis Comercial</p>
 
         <button id="nav-general" onclick="cambiarVista('general')" title="Tablero General" class="sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition bg-brand-teal text-white">

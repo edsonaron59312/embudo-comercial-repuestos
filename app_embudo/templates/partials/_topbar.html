@@ -1,27 +1,40 @@
 <header id="topbar" class="border-b border-slate-200/90 shadow-sm sticky top-0 z-30">
-        <div class="w-full px-4 lg:px-6 py-2.5 space-y-2">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 min-w-0">
+        <!-- Pestanas dinamicas de Modulos Abiertos ERP + Ticker Financiero en Vivo -->
+        <div id="tc-erp-tabs-bar" class="no-print">
+          <div id="tc-erp-tabs-list" class="tc-erp-tabs-list"></div>
+          <div id="tc-erp-live-ticker" title="Resumen comercial acumulado del periodo activo">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span id="tc-erp-ticker-txt">Spring ERP conectado</span>
+          </div>
+        </div>
+
+        <div class="w-full px-4 lg:px-5 py-2 space-y-1.5">
+          <div class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
               <button onclick="toggleMobileSidebar(true)" class="lg:hidden p-1.5 rounded-lg bg-brand-dark text-white" title="Abrir menu">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
               </button>
-              <div class="min-w-0">
-                <div class="tc-erp-crumb-row no-print">
-                  <span class="tc-erp-suite-tag">SPRING ERP</span>
-                  <span id="erp-crumb-area" class="tc-erp-area-lbl">COMERCIAL · REPUESTOS</span>
-                  <span class="text-slate-300 text-[10px]">/</span>
-                  <span id="erp-crumb-code" class="tc-erp-code-tag">MOD-EMB-01</span>
-                  <span id="erp-live-conn-pill" class="tc-erp-live-pill" title="Sincronización automática activa contra Spring SQL Server">
-                    <span class="tc-erp-live-dot"></span>
-                    <span>SQL EN VIVO</span>
-                  </span>
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                  <div class="tc-erp-crumb-row no-print" style="margin-bottom:0;">
+                    <span class="tc-erp-suite-tag">SPRING ERP</span>
+                    <span id="erp-crumb-area" class="tc-erp-area-lbl">COMERCIAL · REPUESTOS</span>
+                    <span class="text-slate-300 text-[10px]">/</span>
+                    <span id="erp-crumb-code" class="tc-erp-code-tag">MOD-EMB-01</span>
+                    <span id="erp-live-conn-pill" class="tc-erp-live-pill" title="Sincronización automática activa contra Spring SQL Server">
+                      <span class="tc-erp-live-dot"></span>
+                      <span>SQL EN VIVO</span>
+                    </span>
+                  </div>
                 </div>
-                <h1 id="page-title" class="text-sm sm:text-[17px] font-extrabold tracking-tight text-slate-900 truncate">Tablero General - Embudo Comercial</h1>
-                <p id="sync-info" class="text-[11px] text-slate-500 font-medium truncate">Cargando telemetría ERP...</p>
+                <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 mt-0.5 min-w-0">
+                  <h1 id="page-title" class="text-sm sm:text-[16px] font-extrabold tracking-tight text-slate-900 truncate">Tablero General - Embudo Comercial</h1>
+                  <p id="sync-info" class="text-[10.5px] text-slate-500 font-medium truncate">Cargando telemetría ERP...</p>
+                </div>
               </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div id="topbar-actions-cluster" class="flex flex-wrap items-center gap-1 shrink-0">
               <button id="btn-cmd-palette" type="button" onclick="window.abrirPaletaComandos && window.abrirPaletaComandos()" title="Ir rapido a cualquier modulo o accion (Ctrl + K)" class="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100/80 hover:bg-slate-200/70 text-slate-600 border border-slate-200/80 transition">
                 <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"/></svg>
                 <span>Buscar</span>
@@ -56,8 +69,8 @@
                 </div>
               </div>
               <span id="badge-filtro-activo" style="display:none !important;" class="hidden text-[11px] text-sky-900 bg-sky-50 border border-sky-200 px-2.5 py-1 rounded font-semibold"></span>
-              <button id="btn-toggle-reglas" onclick="toggleReglasNegocio()" title="Alterna entre vista gerencial (con exclusiones) y vista contable bruta ERP" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100">
-                Reglas Negocio: ON
+              <button id="btn-toggle-reglas" onclick="toggleReglasNegocio()" title="Alterna entre vista gerencial (con exclusiones) y vista contable bruta ERP" class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100">
+                Reglas: ON
               </button>
               <button id="btn-limpiar-filtros" onclick="limpiarFiltros()" class="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-semibold px-3 py-1.5 rounded-lg transition">
                 <span>Limpiar</span>

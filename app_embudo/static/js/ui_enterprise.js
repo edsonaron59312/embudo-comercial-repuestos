@@ -165,16 +165,16 @@
       btnSync.parentElement.insertBefore(btnPres, btnSync);
     }
 
-    // Pacing Bar en el header principal
+    // Pacing Bar ultra-compacta en el header principal
     const header = btnSync ? btnSync.closest('header') : document.querySelector('header');
     if (header && !document.getElementById('ui-pacing-bar')) {
       const pacing = document.createElement('div');
       pacing.id = 'ui-pacing-bar';
-      pacing.className = 'mt-2 pt-2 px-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-[11px] w-full box-border';
+      pacing.className = 'py-1.5 px-4 lg:px-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10.5px] w-full box-border bg-slate-50/60';
       pacing.innerHTML = `
         <div class="flex items-center gap-2.5 flex-1 min-w-[240px]">
-          <span class="font-bold uppercase tracking-wide text-slate-500 whitespace-nowrap">Ritmo del Mes</span>
-          <div class="flex-1 max-w-xs h-2 bg-slate-200 rounded-full overflow-hidden">
+          <span class="font-extrabold uppercase tracking-wider text-[9.5px] text-slate-500 whitespace-nowrap">Ritmo Mes</span>
+          <div class="flex-1 max-w-[220px] h-1.5 bg-slate-200 rounded-full overflow-hidden">
             <div id="ui-pacing-fill" class="h-full bg-brand-teal rounded-full transition-all duration-300" style="width: 0%"></div>
           </div>
           <span id="ui-pacing-txt" class="font-semibold text-slate-700 whitespace-nowrap">Cargando ritmo...</span>
@@ -216,6 +216,16 @@
         : `Avance esperado al corte: ${pctEsp.toFixed(1)}% (${fmtUSD0(totE)} de ${fmtUSD0(totM)})`;
     } else {
       txt.textContent = `Periodo ${per}`;
+    }
+
+    // Actualizar ticker financiero ejecutivo en la barra de pestanas ERP
+    const tickerEl = document.getElementById('tc-erp-ticker-txt');
+    if (tickerEl && lastData.kpis) {
+      const kp = lastData.kpis;
+      const netoTxt = fmtUSD0(kp.monto_facturado_neto_post_nc_usd || kp.monto_facturado_usd || totR || 0);
+      const cotTxt = fmtInt(kp.cotizaciones_unicas || 0);
+      const pedTxt = fmtInt(kp.pedidos_unicos || 0);
+      tickerEl.innerHTML = `Neto: <strong class="text-emerald-700">${netoTxt}</strong> <span class="text-slate-300">|</span> ${cotTxt} cot. &rarr; ${pedTxt} ped.${pctReal > 0 ? ` <span class="text-slate-300">|</span> Meta: <strong>${pctReal.toFixed(1)}%</strong>` : ''}`;
     }
 
     const diaVal = (document.getElementById('f-dia') || {}).value || '';
@@ -589,11 +599,11 @@
     });
     origRow.appendChild(advPanel);
 
-    // Barra de Chips removibles
+    // Barra de Chips removibles integrada en la misma linea de filtros (ahorra 32px de alto)
     const chipsBar = document.createElement('div');
     chipsBar.id = 'ui-chips-bar';
-    chipsBar.className = 'hidden w-full mt-2 flex flex-wrap items-center gap-1.5';
-    origRow.appendChild(chipsBar);
+    chipsBar.className = 'hidden inline-flex flex-wrap items-center gap-1 ml-1 pl-2 border-l border-slate-200';
+    origRow.insertBefore(chipsBar, advPanel);
 
     document.getElementById('ui-cal-btn').onclick = (e) => {
       e.stopPropagation();
@@ -933,6 +943,211 @@
     }
   }
 
+  // --------------------------------------------------------------------------
+  // 7. PESTAÑAS DE TRABAJO ERP (MULTI-TAB WORKSPACE) & BUSCADOR DE SIDEBAR
+  // --------------------------------------------------------------------------
+  const ERP_TAB_LABELS = {
+    general: 'Tablero General',
+    calendario: 'Calendario y Horas',
+    velocimetros: 'Metas y Rentabilidad',
+    rentabilidad: 'Rentabilidad',
+    clientes: 'Clientes y Pareto',
+    historico: 'Evolución Histórica',
+    cotizaciones: 'Cotizaciones (Doc)',
+    comprobantes: 'Comprobantes',
+    promociones: 'Promociones',
+    mlpricing: 'Precios IA',
+    almacen: 'Almacén',
+    admin: 'Administrador',
+    roles_cuentas: 'Roles y Cuentas',
+    'ext:radar_margen': 'Radar Margen',
+    'ext:consulta_stock': 'Consulta Stock',
+    'ext:transito_almacenes': 'Tránsito Almacenes',
+    'ext:ordenes_compra': 'OC e Importaciones',
+  };
+
+  let erpOpenTabs = [];
+  let erpActiveTab = 'general';
+
+  function _loadErpTabs() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('tc_erp_open_tabs') || 'null');
+      if (Array.isArray(saved) && saved.length) {
+        erpOpenTabs = saved.filter(k => ERP_TAB_LABELS[k]).slice(0, 6);
+      }
+    } catch (_) {}
+    if (!erpOpenTabs.length) erpOpenTabs = ['general'];
+  }
+
+  function _saveErpTabs() {
+    try { sessionStorage.setItem('tc_erp_open_tabs', JSON.stringify(erpOpenTabs)); } catch (_) {}
+  }
+
+  function _isTabPermitted(tabKey) {
+    if (tabKey.startsWith('ext:')) {
+      const navMap = {
+        'ext:radar_margen': 'nav-radar-margen',
+        'ext:consulta_stock': 'nav-consulta-stock',
+        'ext:transito_almacenes': 'nav-transito-almacenes',
+        'ext:ordenes_compra': 'nav-ordenes-compra',
+      };
+      const nb = document.getElementById(navMap[tabKey]);
+      return Boolean(nb && !nb.classList.contains('hidden') && nb.style.display !== 'none');
+    }
+    const navId = tabKey === 'roles_cuentas' ? 'nav-roles-cuentas' : (tabKey === 'almacen' ? 'nav-almacen-dashboard' : ('nav-' + tabKey));
+    const btn = document.getElementById(navId) || (tabKey === 'almacen' ? document.getElementById('nav-almacen') : null);
+    if (!btn) return tabKey === 'general';
+    return !btn.classList.contains('hidden') && btn.style.display !== 'none';
+  }
+
+  function renderErpWorkspaceTabs() {
+    const listEl = document.getElementById('tc-erp-tabs-list');
+    if (!listEl) return;
+    const validTabs = erpOpenTabs.filter(_isTabPermitted);
+    if (!validTabs.length) {
+      if (_isTabPermitted('almacen')) validTabs.push('almacen');
+      else validTabs.push('general');
+    }
+    erpOpenTabs = validTabs;
+
+    listEl.innerHTML = erpOpenTabs.map(tk => {
+      const isAct = tk === erpActiveTab;
+      const canClose = erpOpenTabs.length > 1;
+      const lbl = ERP_TAB_LABELS[tk] || tk;
+      return `
+        <div class="tc-erp-tab ${isAct ? 'active' : ''}" data-erp-tab="${escHtml(tk)}" title="Cambiar a ${escHtml(lbl)}">
+          <span class="tc-erp-tab-dot"></span>
+          <span>${escHtml(lbl)}</span>
+          ${canClose ? `<span class="tc-erp-tab-close" data-close-tab="${escHtml(tk)}" title="Cerrar pestaña">&times;</span>` : ''}
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.tc-erp-tab').forEach(tabEl => {
+      tabEl.onclick = (ev) => {
+        const closeBtn = ev.target && ev.target.closest ? ev.target.closest('[data-close-tab]') : null;
+        if (closeBtn) {
+          ev.stopPropagation();
+          const closeKey = closeBtn.getAttribute('data-close-tab');
+          erpOpenTabs = erpOpenTabs.filter(x => x !== closeKey);
+          _saveErpTabs();
+          if (erpActiveTab === closeKey && erpOpenTabs.length) {
+            _activateErpTab(erpOpenTabs[erpOpenTabs.length - 1]);
+          } else {
+            renderErpWorkspaceTabs();
+          }
+          return;
+        }
+        const tk = tabEl.getAttribute('data-erp-tab');
+        if (tk) _activateErpTab(tk);
+      };
+    });
+  }
+
+  function _activateErpTab(tk) {
+    if (tk.startsWith('ext:')) {
+      const navMap = {
+        'ext:radar_margen': 'nav-radar-margen',
+        'ext:consulta_stock': 'nav-consulta-stock',
+        'ext:transito_almacenes': 'nav-transito-almacenes',
+        'ext:ordenes_compra': 'nav-ordenes-compra',
+      };
+      const nb = document.getElementById(navMap[tk]);
+      if (nb) nb.click();
+      erpActiveTab = tk;
+      renderErpWorkspaceTabs();
+      return;
+    }
+    if (typeof window.cambiarVista === 'function') {
+      window.cambiarVista(tk);
+    }
+  }
+
+  function registerErpTabVisit(tk) {
+    if (!ERP_TAB_LABELS[tk]) return;
+    erpActiveTab = tk;
+    if (!erpOpenTabs.includes(tk)) {
+      if (erpOpenTabs.length >= 6) {
+        erpOpenTabs.splice(1, 1);
+      }
+      erpOpenTabs.push(tk);
+    }
+    _saveErpTabs();
+    renderErpWorkspaceTabs();
+  }
+
+  window.filtrarModulosSidebar = function (qRaw) {
+    const q = String(qRaw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+    const nav = document.querySelector('#sidebar nav');
+    if (!nav) return;
+    nav.querySelectorAll('button.sb-item, a.sb-item').forEach(btn => {
+      if (btn.getAttribute('data-always-hidden') === '1') return;
+      if (btn.classList.contains('hidden')) return;
+      if (!q) {
+        btn.style.removeProperty('display');
+        return;
+      }
+      const txt = String(btn.textContent || btn.title || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      btn.style.display = txt.includes(q) ? '' : 'none';
+    });
+    if (q === '' && typeof window.__aplicarGuardSidebarDinamico === 'function') {
+      window.__aplicarGuardSidebarDinamico();
+    }
+  };
+
+  function setupErpWorkspaceAndSidebarSearch() {
+    _loadErpTabs();
+    if (typeof window.cambiarVista === 'function' && !window.cambiarVista.__erpTabsWrapped) {
+      const prevCV = window.cambiarVista;
+      const wrappedCV = function (vista) {
+        const res = prevCV.apply(this, arguments);
+        registerErpTabVisit(typeof vistaActual !== 'undefined' ? vistaActual : vista);
+        return res;
+      };
+      wrappedCV.__erpTabsWrapped = true;
+      window.cambiarVista = wrappedCV;
+    }
+
+    document.addEventListener('click', (ev) => {
+      const nb = ev.target && ev.target.closest ? ev.target.closest('#sidebar button, #sidebar a') : null;
+      if (!nb || !nb.id) return;
+      const extMap = {
+        'nav-radar-margen': { key: 'ext:radar_margen', area: 'PRICING · RADAR DIARIO', code: 'MOD-RAD-15' },
+        'nav-consulta-stock': { key: 'ext:consulta_stock', area: 'INVENTARIO · STOCK ERP', code: 'MOD-STK-16' },
+        'nav-transito-almacenes': { key: 'ext:transito_almacenes', area: 'LOGÍSTICA · TRÁNSITO', code: 'MOD-TRN-17' },
+        'nav-ordenes-compra': { key: 'ext:ordenes_compra', area: 'ABASTECIMIENTO · OC', code: 'MOD-COM-18' },
+      };
+      if (extMap[nb.id]) {
+        registerErpTabVisit(extMap[nb.id].key);
+        if (typeof window.actualizarBreadcrumbERP === 'function') {
+          window.actualizarBreadcrumbERP('', extMap[nb.id].area, extMap[nb.id].code);
+        }
+      }
+    });
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === '/' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        const inp = document.getElementById('sb-module-filter');
+        if (inp && inp.offsetParent !== null) {
+          ev.preventDefault();
+          inp.focus();
+        }
+      }
+    });
+
+    setTimeout(renderErpWorkspaceTabs, 350);
+    setTimeout(renderErpWorkspaceTabs, 1400);
+  }
+
   function hookCoreFunctions() {
     if (typeof window.cargarDashboard === 'function' && !window.cargarDashboard.__uiWrapped) {
       const origCargar = window.cargarDashboard;
@@ -986,6 +1201,7 @@
     ensureGlobalOverlays();
     setupHeaderEnhancements();
     setupCleanFilterBar();
+    setupErpWorkspaceAndSidebarSearch();
     hookCoreFunctions();
     hookSeleccionarAsesorGlobal();
     setTimeout(() => {

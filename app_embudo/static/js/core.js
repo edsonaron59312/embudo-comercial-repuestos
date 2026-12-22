@@ -232,11 +232,11 @@ function toggleReglasNegocio() {
   aplicarReglas = !aplicarReglas;
   const btn = document.getElementById('btn-toggle-reglas');
   if (aplicarReglas) {
-    btn.textContent = 'Reglas Negocio: ON';
-    btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100';
+    btn.textContent = 'Reglas: ON';
+    btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold border transition bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100';
   } else {
-    btn.textContent = 'Vista Bruta ERP (Reglas OFF)';
-    btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100';
+    btn.textContent = 'Reglas: OFF (Bruta)';
+    btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold border transition bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100';
   }
   lastHistorico = null;
   cargarDashboard();

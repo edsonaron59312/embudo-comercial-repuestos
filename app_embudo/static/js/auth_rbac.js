@@ -744,24 +744,33 @@
       }
     }
 
-    // 4. Badge de usuario + boton Cerrar Sesion en el sidebar
+    // 4. Badge de usuario con Avatar de Iniciales + boton Cerrar Sesion en el sidebar
     const aside = document.querySelector('aside');
     if (aside && !document.getElementById('tc-user-badge')) {
       const box = document.createElement('div');
       box.id = 'tc-user-badge';
       const scopeTxt = user.ubi_scope && user.ubi_scope !== 'TODAS' ? ' - ' + user.ubi_scope : '';
-      box.className = 'mx-3 mb-3 p-2.5 rounded-lg bg-slate-800/80 border border-slate-700 text-xs transition-all';
+      const iniciales = String(user.nombre || user.username || 'U')
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map(w => (w[0] || '').toUpperCase())
+        .join('') || 'U';
+      box.className = 'mx-2.5 mb-2.5 p-2 rounded-xl bg-slate-900/95 border border-slate-800 text-xs transition-all shadow-sm';
       box.title = `${user.nombre} (${user.rol}${scopeTxt})`;
       box.innerHTML = `
-        <div class="sb-label">
-          <p class="font-bold text-white truncate">${escHtml(user.nombre)}</p>
-          <p class="text-[10px] text-sky-300 font-semibold uppercase tracking-wide mt-0.5 truncate">${escHtml(user.rol)}${user.ubi_scope && user.ubi_scope !== 'TODAS' ? ' &middot; ' + escHtml(user.ubi_scope) : ''}</p>
+        <div class="sb-label flex items-center gap-2 min-w-0">
+          <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500 to-brand-teal text-white font-extrabold text-[10.5px] flex items-center justify-center shrink-0 ring-1 ring-white/20 shadow">${escHtml(iniciales)}</div>
+          <div class="min-w-0 flex-1">
+            <p class="font-bold text-slate-100 text-[11.5px] leading-tight truncate">${escHtml(user.nombre)}</p>
+            <p class="text-[9.5px] text-sky-400 font-bold uppercase tracking-wider truncate">${escHtml(user.rol)}${user.ubi_scope && user.ubi_scope !== 'TODAS' ? ' &middot; ' + escHtml(user.ubi_scope) : ''}</p>
+          </div>
         </div>
-        <button type="button" onclick="cerrarSesionPortal()" title="Cerrar sesion (${escHtml(user.nombre)})" class="tc-logout-btn mt-2 w-full py-1.5 px-2 rounded bg-slate-700 hover:bg-rose-700 text-white text-[11px] font-semibold transition flex items-center justify-center gap-1.5">
+        <button type="button" onclick="cerrarSesionPortal()" title="Cerrar sesion (${escHtml(user.nombre)})" class="tc-logout-btn mt-2 w-full py-1 px-2 rounded-lg bg-slate-800 hover:bg-rose-700/90 border border-slate-700/80 hover:border-rose-500 text-slate-200 hover:text-white text-[10.5px] font-semibold transition flex items-center justify-center gap-1.5">
           <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"/>
           </svg>
-          <span class="sb-label">Cerrar sesion</span>
+          <span class="sb-label">Cerrar sesión</span>
         </button>
       `;
       aside.appendChild(box);
