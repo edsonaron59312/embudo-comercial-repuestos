@@ -127,6 +127,8 @@ function renderTableroGeneral() {
   document.getElementById('kpi-nc-usd').textContent = fmtUSD0(ncMostrar);
   document.getElementById('kpi-nc-docs').textContent = `${fmtInt(ncDocsMostrar)} NC aplicadas${pctMermaGlobal > 0 ? ' (' + pctMermaGlobal.toFixed(1) + '% s/ Bruto)' : ''}`;
 
+  renderKpiSparklines();
+
   document.getElementById('vc-kpi-total').textContent = fmtInt(k.cot_unicas);
   document.getElementById('vc-kpi-monto').textContent = fmtUSD0(k.monto_cotizado_usd);
   document.getElementById('vc-kpi-ticket').textContent = fmtUSD(k.ticket_prom_cot_usd);
@@ -471,6 +473,82 @@ function _optsEmbudoEjecutivo(esUsd, onClickFn, serieFechas) {
       }
     }
   };
+}
+
+function _buildSparklineSvg(vals, labels, strokeHex, gradId, esUsd) {
+  const clean = (vals || []).map(v => Math.max(0, Number(v || 0)));
+  if (clean.length < 2 || clean.every(v => v === 0)) return '';
+  const w = 78, h = 25, padX = 3, padY = 3.5;
+  const minV = Math.min(...clean);
+  const maxV = Math.max(...clean);
+  const span = (maxV - minV) > 0 ? (maxV - minV) : (maxV || 1);
+  const pts = clean.map((v, i) => {
+    const x = padX + (i / (clean.length - 1)) * (w - padX * 2);
+    const y = (h - padY) - ((v - minV) / span) * (h - padY * 2);
+    return [Number(x.toFixed(1)), Number(y.toFixed(1))];
+  });
+  let dLine = `M ${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1], curr = pts[i];
+    const cx = Number(((prev[0] + curr[0]) / 2).toFixed(1));
+    dLine += ` Q ${prev[0]} ${prev[1]}, ${cx} ${Number(((prev[1] + curr[1]) / 2).toFixed(1))}`;
+  }
+  const last = pts[pts.length - 1];
+  dLine += ` T ${last[0]} ${last[1]}`;
+  const dArea = `${dLine} L ${last[0]} ${h - 1} L ${pts[0][0]} ${h - 1} Z`;
+
+  const fmtVal = (v) => esUsd ? fmtUSD0(v) : fmtInt(v);
+  const firstLbl = labels && labels.length ? labels[0] : '';
+  const lastLbl = labels && labels.length ? labels[labels.length - 1] : '';
+  const tip = `Tendencia (${clean.length} pts${firstLbl && lastLbl ? ': ' + firstLbl + ' → ' + lastLbl : ''}) · Pico: ${fmtVal(maxV)} · Último: ${fmtVal(clean[clean.length - 1])}`;
+
+  return `
+    <svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="overflow-visible block" role="img" aria-label="${escHtml(tip)}">
+      <title>${escHtml(tip)}</title>
+      <defs>
+        <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${strokeHex}" stop-opacity="0.28"/>
+          <stop offset="100%" stop-color="${strokeHex}" stop-opacity="0.01"/>
+        </linearGradient>
+      </defs>
+      <path d="${dArea}" fill="url(#${gradId})"></path>
+      <path d="${dLine}" fill="none" stroke="${strokeHex}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+      <circle cx="${last[0]}" cy="${last[1]}" r="2.3" fill="${strokeHex}" stroke="#ffffff" stroke-width="1"></circle>
+    </svg>
+  `;
+}
+
+function renderKpiSparklines() {
+  if (!lastData || !lastData.estado_15d) return;
+  const raw = [...(lastData.estado_15d.balas_op_tiempo || [])]
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+    .filter(r => (Number(r.cot_docs || 0) + Number(r.ped_docs || 0) + Number(r.fac_usd || 0)) > 0);
+  const serie = raw.slice(-16);
+  const labels = serie.map(r => lastData.es_multimes ? labelMesCorto(r.id) : String(r.id).slice(5));
+
+  // Serie diaria de Notas de Credito (desde docs_fac o diferencia bruta-neta por dia)
+  const ncMap = {};
+  if (Array.isArray(lastData.docs_fac)) {
+    lastData.docs_fac.forEach(d => {
+      const f = String(d.Fecha_Factura || d.Fecha || '').slice(0, lastData.es_multimes ? 7 : 10);
+      const m = Number(d.Monto_Facturado_USD ?? d.Neto_USD ?? 0);
+      const esNc = String(d.Tipo || '').toUpperCase() === 'NC' || m < 0;
+      if (f && esNc) ncMap[f] = (ncMap[f] || 0) + Math.abs(m);
+    });
+  }
+  const ncSerie = serie.map(r => Number(ncMap[r.id] || Math.abs(Number(r.nc_usd || 0)) || 0));
+
+  const specs = [
+    { id: 'kpi-spk-cot-u', vals: serie.map(r => r.cot_docs), color: '#0284c7', gid: 'spkGradSky', usd: false },
+    { id: 'kpi-spk-m-cot', vals: serie.map(r => r.cot_usd), color: '#6366f1', gid: 'spkGradInd', usd: true },
+    { id: 'kpi-spk-ped-u', vals: serie.map(r => r.ped_docs), color: '#d97706', gid: 'spkGradAmb', usd: false },
+    { id: 'kpi-spk-m-neto', vals: serie.map(r => r.fac_usd), color: '#059669', gid: 'spkGradEme', usd: true },
+    { id: 'kpi-spk-nc-usd', vals: ncSerie, color: '#e11d48', gid: 'spkGradRos', usd: true },
+  ];
+  specs.forEach(sp => {
+    const el = document.getElementById(sp.id);
+    if (el) el.innerHTML = _buildSparklineSvg(sp.vals, labels, sp.color, sp.gid, sp.usd);
+  });
 }
 
 function renderEmbudoDiario() {

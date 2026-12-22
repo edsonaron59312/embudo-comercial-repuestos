@@ -453,6 +453,7 @@
       'nav-general': 'general',
       'nav-velocimetros': 'velocimetros',
       'nav-rentabilidad': 'rentabilidad',
+      'nav-margen-clientes': 'margen_clientes',
       'nav-clientes': 'clientes',
       'nav-estado15d': 'control15d',
       'nav-historico': 'historico',
@@ -475,7 +476,14 @@
     };
     const rolUpper = String(user.rol || '').trim().toUpperCase();
     const vistasSet = new Set(vistas);
+    const puedeMgClientes = Boolean(
+      rolUpper === 'ADMIN_MAESTRO' ||
+      (user.permisos && user.permisos.ver_costos && user.permisos.ver_margen && (vistasSet.has('margen_clientes') || vistasSet.has('rentabilidad')))
+    );
     if (rolUpper === 'ADMIN_MAESTRO') vistasSet.add('roles_cuentas');
+    if (puedeMgClientes) vistasSet.add('margen_clientes');
+    const swMgCliTab = document.getElementById('sw-mr-mgcli');
+    if (swMgCliTab) swMgCliTab.classList.toggle('hidden', !puedeMgClientes);
 
     Object.keys(mapNav).forEach(id => {
       const el = document.getElementById(id);
@@ -525,6 +533,9 @@
         const rAct = String((uAct && uAct.rol) || '').trim().toUpperCase();
         const vAct = new Set(((uAct && uAct.permisos && uAct.permisos.vistas) || []));
         if (rAct === 'ADMIN_MAESTRO') vAct.add('roles_cuentas');
+        if (rAct === 'ADMIN_MAESTRO' || (uAct && uAct.permisos && uAct.permisos.ver_costos && uAct.permisos.ver_margen && (vAct.has('margen_clientes') || vAct.has('rentabilidad')))) {
+          vAct.add('margen_clientes');
+        }
 
         Object.keys(mapNav).forEach(idBtn => {
           const bEl = document.getElementById(idBtn);

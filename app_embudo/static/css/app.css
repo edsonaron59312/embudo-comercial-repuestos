@@ -831,6 +831,40 @@ html.dark-mode .tc-kpi-icon {
   width: 13px !important;
   height: 13px !important;
 }
+.tc-kpi-spark {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  height: 25px;
+  min-width: 72px;
+  opacity: 0.94;
+  transition: transform 150ms ease, opacity 150ms ease;
+}
+.tc-kpi-card:hover .tc-kpi-spark {
+  opacity: 1;
+  transform: scale(1.03);
+}
+
+/* Filas de alerta amarilla / coral estilo Tabla Dinamica ERP en Margen por Cliente */
+html:not(.dark-mode) tr.tc-mgcli-row-warn > td {
+  background-color: #fef9c3 !important;
+}
+html:not(.dark-mode) tr.tc-mgcli-row-warn:hover > td {
+  background-color: #fef08a !important;
+}
+html:not(.dark-mode) tr.tc-mgcli-row-loss > td {
+  background-color: #ffe4e6 !important;
+}
+html:not(.dark-mode) tr.tc-mgcli-row-loss:hover > td {
+  background-color: #fecdd3 !important;
+}
+html.dark-mode tr.tc-mgcli-row-warn > td {
+  background-color: rgba(234, 179, 8, 0.16) !important;
+}
+html.dark-mode tr.tc-mgcli-row-loss > td {
+  background-color: rgba(244, 63, 94, 0.18) !important;
+}
 
 /* ==========================================================================
    4. CONTROLES SEGMENTADOS TIPO CAPSULA (Apple / Linear Pill Switchers)

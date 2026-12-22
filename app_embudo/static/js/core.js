@@ -10,6 +10,8 @@ const HORAS_LAB = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
 const TITULOS_VISTA = {
   general: 'Tablero General - Embudo Comercial',
   velocimetros: 'Seguimiento por Zonas - Velocimetros de Asesores',
+  rentabilidad: 'Rentabilidad y Margen por Asesor',
+  margen_clientes: 'Auditoría de Margen por Cliente, Facturas y Repuestos',
   estado15d: 'Control 15 Dias, Arrastre y Graficos de Balas',
   historico: 'Evolucion Historica Mensual',
   almacen: 'Evolutivo de Ventas Almacen (2025 vs 2026)',
@@ -26,6 +28,7 @@ const META_ERP_VISTA = {
   calendario: { area: 'OPERACIONES · HORARIOS', code: 'MOD-OPE-02' },
   velocimetros: { area: 'METAS & DESEMPEÑO', code: 'MOD-KPI-03' },
   rentabilidad: { area: 'FINANZAS · MARGEN', code: 'MOD-FIN-04' },
+  margen_clientes: { area: 'FINANZAS · AUDITORÍA CLIENTES', code: 'MOD-FIN-15' },
   clientes: { area: 'CRM · CARTERA ABC', code: 'MOD-CRM-05' },
   estado15d: { area: 'COHORTES · 15 DÍAS', code: 'MOD-COH-06' },
   historico: { area: 'BI · SERIES HISTÓRICAS', code: 'MOD-HIS-07' },
@@ -330,15 +333,15 @@ function cambiarVista(vista) {
   toggleMobileSidebar(false);
   document.getElementById('page-title').textContent = TITULOS_VISTA[vista] || 'TRACTO PULSO · Inteligencia Comercial';
   actualizarBreadcrumbERP(vista);
-  const esMetasRent = (vista === 'velocimetros' || vista === 'rentabilidad');
-  ['general', 'rentabilidad', 'clientes', 'velocimetros', 'estado15d', 'historico', 'calendario', 'cotizaciones', 'comprobantes', 'promociones', 'mlpricing', 'almacen', 'admin', 'roles_cuentas'].forEach(v => {
+  const esMetasRent = (vista === 'velocimetros' || vista === 'rentabilidad' || vista === 'margen_clientes');
+  ['general', 'rentabilidad', 'margen_clientes', 'clientes', 'velocimetros', 'estado15d', 'historico', 'calendario', 'cotizaciones', 'comprobantes', 'promociones', 'mlpricing', 'almacen', 'admin', 'roles_cuentas'].forEach(v => {
     const elVista = document.getElementById('vista-' + v);
     if (elVista) elVista.classList.toggle('hidden', vista !== v);
-    const navId = (v === 'roles_cuentas') ? 'nav-roles-cuentas' : ('nav-' + v);
+    const navId = (v === 'roles_cuentas') ? 'nav-roles-cuentas' : ((v === 'margen_clientes') ? 'nav-margen-clientes' : ('nav-' + v));
     const btn = document.getElementById(navId);
     if (!btn) return;
     const ocultoFijo = btn.getAttribute('data-always-hidden') === '1';
-    const activo = (v === 'velocimetros') ? esMetasRent : (vista === v);
+    const activo = (v === 'velocimetros') ? (vista === 'velocimetros' || vista === 'rentabilidad') : (vista === v);
     btn.className = (ocultoFijo ? 'hidden ' : '') + (activo
       ? 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition bg-brand-teal text-white'
       : 'sb-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800 hover:text-white');
@@ -348,12 +351,15 @@ function cambiarVista(vista) {
     barMR.classList.toggle('hidden', !esMetasRent);
     const swVel = document.getElementById('sw-mr-vel');
     const swRent = document.getElementById('sw-mr-rent');
+    const swMgCli = document.getElementById('sw-mr-mgcli');
     const clsOn = 'px-3.5 py-1.5 rounded-md text-xs font-bold transition bg-brand-dark text-white shadow-sm';
     const clsOff = 'px-3.5 py-1.5 rounded-md text-xs font-bold transition text-slate-600 hover:text-slate-900';
     if (swVel) swVel.className = vista === 'velocimetros' ? clsOn : clsOff;
     if (swRent) swRent.className = vista === 'rentabilidad' ? clsOn : clsOff;
+    if (swMgCli) swMgCli.className = vista === 'margen_clientes' ? clsOn : clsOff;
   }
   if (vista === 'rentabilidad' && lastData) renderRentabilidad();
+  if (vista === 'margen_clientes' && typeof window.cargarMargenClientes === 'function') window.cargarMargenClientes(true);
   if (vista === 'clientes') cargarClientesAnalytics();
   if (vista === 'velocimetros' && lastData) renderVelocimetros();
   if (vista === 'estado15d' && lastData) renderEstado15d();

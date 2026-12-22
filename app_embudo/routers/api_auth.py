@@ -29,6 +29,7 @@ CATALOGO_MODULOS = [
     {"key": "calendario", "nav_id": "nav-calendario", "nombre": "Calendario y Horas", "grupo": "Análisis Comercial", "descripcion": "Calendario operativo y matrices de actividad por hora.", "orden": 20},
     {"key": "velocimetros", "nav_id": "nav-velocimetros", "nombre": "Metas y Rentabilidad", "grupo": "Análisis Comercial", "descripcion": "Velocímetros de cumplimiento por zona y asesor.", "orden": 30},
     {"key": "rentabilidad", "nav_id": "nav-rentabilidad", "nombre": "Rentabilidad y Margen", "grupo": "Análisis Comercial", "descripcion": "Vista detallada de márgenes y rentabilidad.", "orden": 40},
+    {"key": "margen_clientes", "nav_id": "nav-margen-clientes", "nombre": "Margen por Cliente", "grupo": "Análisis Comercial", "descripcion": "Auditoría de clientes con margen bajo por asesor, facturas amarradas y repuestos.", "orden": 45},
     {"key": "clientes", "nav_id": "nav-clientes", "nombre": "Clientes y Pareto", "grupo": "Análisis Comercial", "descripcion": "Análisis Pareto ABC, retención y cartera de clientes.", "orden": 50},
     {"key": "control15d", "nav_id": "nav-estado15d", "nombre": "Control 15d y Balas", "grupo": "Análisis Comercial", "descripcion": "Seguimiento de avance a 15 días y gráficos de balas.", "orden": 60},
     {"key": "historico", "nav_id": "nav-historico", "nombre": "Evolución Histórica", "grupo": "Análisis Comercial", "descripcion": "Comparativo histórico mensual y evolución diaria.", "orden": 70},
@@ -71,14 +72,14 @@ PERMISOS_POR_ROL = {
         "editar_admin": True,
     },
     "GERENCIA_REPUESTOS": {
-        "vistas": ["general", "velocimetros", "rentabilidad", "clientes", "control15d", "historico", "calendario", "cotizaciones", "comprobantes", "promociones", "mlpricing", "radar_margen", "consulta_stock", "transito_almacenes", "ordenes_compra"],
+        "vistas": ["general", "velocimetros", "rentabilidad", "margen_clientes", "clientes", "control15d", "historico", "calendario", "cotizaciones", "comprobantes", "promociones", "mlpricing", "radar_margen", "consulta_stock", "transito_almacenes", "ordenes_compra"],
         "ver_margen": True,
         "ver_costos": True,
         "exportar": True,
         "editar_admin": False,
     },
     "JEFE_COMERCIAL": {
-        "vistas": ["general", "velocimetros", "rentabilidad", "clientes", "control15d", "historico", "calendario", "cotizaciones", "comprobantes", "consulta_stock", "transito_almacenes", "ordenes_compra"],
+        "vistas": ["general", "velocimetros", "rentabilidad", "margen_clientes", "clientes", "control15d", "historico", "calendario", "cotizaciones", "comprobantes", "consulta_stock", "transito_almacenes", "ordenes_compra"],
         "ver_margen": True,
         "ver_costos": True,
         "exportar": True,
@@ -215,8 +216,9 @@ def init_rbac_db(conn: sqlite3.Connection) -> None:
             # Asegurar que modulos nuevos agregados al catalogo tengan fila para roles existentes
             # Para ADMIN_MAESTRO los nuevos modulos se activan por defecto.
             default_on = 1 if rol_cod == "ADMIN_MAESTRO" else 0
+            vistas_def = set(perms.get("vistas") or [])
             for mod in CATALOGO_MODULOS:
-                val = 1 if (rol_cod == "ADMIN_MAESTRO" or mod["key"] in set(perms.get("vistas") or []) and mod["key"] in {"roles_cuentas"}) else default_on
+                val = 1 if (rol_cod == "ADMIN_MAESTRO" or (mod["key"] in vistas_def and mod["key"] in {"roles_cuentas", "margen_clientes"})) else default_on
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO rbac_rol_modulos (rol_codigo, modulo_key, habilitado)

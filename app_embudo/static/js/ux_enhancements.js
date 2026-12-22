@@ -150,6 +150,7 @@
     { id: 'v-general', label: 'Tablero General — Embudo Comercial', tag: 'Vista', run: () => cambiarVista('general') },
     { id: 'v-cal', label: 'Calendario Operativo y Matrices por Hora', tag: 'Vista', run: () => cambiarVista('calendario') },
     { id: 'v-vel', label: 'Metas, Velocimetros y Rentabilidad', tag: 'Vista', run: () => cambiarVista('velocimetros') },
+    { id: 'v-mgcli', label: 'Margen por Cliente y Asesor (Facturas y Repuestos)', tag: 'Finanzas', run: () => { const b = document.getElementById('nav-margen-clientes'); if (b && !b.classList.contains('hidden')) cambiarVista('margen_clientes'); } },
     { id: 'v-cli', label: 'Clientes, Pareto ABC e Inactivos', tag: 'Vista', run: () => cambiarVista('clientes') },
     { id: 'v-hist', label: 'Evolucion Historica Mensual', tag: 'Vista', run: () => { cambiarVista('historico'); if (typeof cambiarSubvistaHistorico === 'function') cambiarSubvistaHistorico('mensual'); } },
     { id: 'v-hist-dia', label: 'Pulso Diario del Mes — Venta Dia a Dia (lun-01, mar-02...)', tag: 'Vista', run: () => typeof irAPulsoDiarioHistorico === 'function' ? irAPulsoDiarioHistorico() : cambiarVista('historico') },

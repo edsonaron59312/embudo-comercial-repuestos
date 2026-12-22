@@ -1,0 +1,137 @@
+<!-- VISTA AUDITORIA DE MARGEN POR CLIENTE Y ASESOR (CON DRILL-DOWN A FACTURAS Y REPUESTOS) -->
+<div id="vista-margen_clientes" class="hidden space-y-3">
+  <!-- Barra de Filtros Ejecutivos -->
+  <section class="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
+    <div class="flex flex-wrap items-end gap-2.5">
+      <div>
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Filtro de Fecha</label>
+        <select id="mgc-modo-fecha" onchange="window.cambiarModoFechaMargenClientes && window.cambiarModoFechaMargenClientes()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white text-slate-800">
+          <option value="periodo" selected>Sincronizado con Tablero</option>
+          <option value="rango">Rango de Fechas (Desde - Hasta)</option>
+          <option value="dia">Día Específico</option>
+        </select>
+      </div>
+
+      <div id="mgc-wrap-rango" class="hidden flex items-end gap-1.5">
+        <div>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Desde</label>
+          <input type="date" id="mgc-fini" onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Hasta</label>
+          <input type="date" id="mgc-ffin" onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+        </div>
+      </div>
+
+      <div id="mgc-wrap-dia" class="hidden">
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Fecha</label>
+        <input type="date" id="mgc-dia" onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+      </div>
+
+      <div>
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Zona</label>
+        <select id="mgc-ubi" onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium bg-white text-slate-800">
+          <option value="">Todas las Zonas</option>
+          <option value="CENTRO">Zona Centro</option>
+          <option value="NORTE">Zona Norte</option>
+          <option value="SUR">Zona Sur</option>
+        </select>
+      </div>
+
+      <div class="min-w-[215px]">
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Vendedor / Asesor</label>
+        <select id="mgc-asesor" onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white text-slate-900">
+          <option value="">Todos los Asesores</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Alerta MG Bajo</label>
+        <select id="mgc-umbral" onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white text-slate-800">
+          <option value="0">En pérdida (&lt; 0%)</option>
+          <option value="15">Crítico (&lt; 15%)</option>
+          <option value="20" selected>MG Bajo (&lt; 20%)</option>
+          <option value="25">Alerta (&lt; 25%)</option>
+          <option value="35">Bajo Meta (&lt; 35%)</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Mostrar</label>
+        <select id="mgc-solo-bajos" onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium bg-white text-slate-800">
+          <option value="0" selected>Todos (Resaltar MG bajo)</option>
+          <option value="1">Solo Clientes con MG Bajo</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Vinculadas</label>
+        <select id="mgc-intercompany" onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-2.5 py-1.5 rounded-lg border border-amber-300 text-xs font-semibold bg-amber-50 text-amber-950">
+          <option value="excluir" selected>Excluir Tracusa / Global Bus</option>
+          <option value="todos">Incluir Todas</option>
+          <option value="solo">Solo Vinculadas</option>
+        </select>
+      </div>
+
+      <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 pb-1.5 cursor-pointer select-none">
+        <input type="checkbox" id="mgc-inc-nc" checked onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="rounded border-slate-300">
+        <span>Neto Post-NC</span>
+      </label>
+
+      <div class="flex items-center gap-1.5 ml-auto">
+        <button type="button" onclick="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-3 py-1.5 rounded-lg bg-brand-teal hover:opacity-95 text-white text-xs font-bold shadow-sm transition">
+          Consultar
+        </button>
+        <button type="button" onclick="window.exportarMargenClientesExcel && window.exportarMargenClientesExcel()" class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold transition">
+          Excel
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 Tarjetas KPI Pasteles Compactas -->
+  <section id="mgc-kpis-bar" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3"></section>
+
+  <!-- Tabla Principal Estilo Pivot Spring ERP + Drill-Down Facturas & Repuestos -->
+  <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="px-3.5 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="text-xs sm:text-sm font-extrabold text-slate-900">Auditoría de Margen por Cliente (Clic en fila para ver Facturas y Repuestos)</h2>
+        <span id="mgc-periodo-badge" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-sky-50 text-sky-800 border border-sky-200">-</span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="tc-segmented">
+          <button type="button" id="mgc-ord-venta" onclick="window.cambiarOrdenMargenClientes('venta')" class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-brand-dark text-white">Mayor Venta</button>
+          <button type="button" id="mgc-ord-mg" onclick="window.cambiarOrdenMargenClientes('mg_asc')" class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-100 text-slate-700">Menor % MG</button>
+          <button type="button" id="mgc-ord-arrastre" onclick="window.cambiarOrdenMargenClientes('arrastre')" class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-100 text-slate-700">Mayor Arrastre MG</button>
+        </div>
+        <input id="mgc-buscar" type="search" oninput="window.filtrarTablaMargenClientes && window.filtrarTablaMargenClientes(this.value)" placeholder="Buscar cliente, RUC o asesor..." class="px-2.5 py-1 rounded-lg border border-slate-300 text-xs w-48 sm:w-60 bg-white">
+      </div>
+    </div>
+
+    <div class="overflow-x-auto border-0">
+      <table class="w-full text-left border-collapse text-xs tc-compact-table">
+        <thead class="bg-brand-dark text-white sticky top-0 z-10">
+          <tr>
+            <th class="px-2.5 py-2 w-8 text-center"></th>
+            <th class="px-2.5 py-2 whitespace-nowrap">RUC / Cliente</th>
+            <th class="px-2.5 py-2 min-w-[230px]">Razón Social (ncliente)</th>
+            <th class="px-2.5 py-2 whitespace-nowrap">Asesor · Sede</th>
+            <th class="px-2.5 py-2 text-center whitespace-nowrap">Docs</th>
+            <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Facturación bruta antes de Notas de Crédito (montobrutoext)">Monto Bruto</th>
+            <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Venta neta Sin IGV post-NC (montototalext)">Venta Neta</th>
+            <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Costo total en dólares (CostoDolar)">Costo USD</th>
+            <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Utilidad bruta en dólares (Venta Neta - Costo)">Margen USD</th>
+            <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Porcentaje de margen sobre Venta Neta">% MG</th>
+            <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Puntos porcentuales que este cliente suma o resta al % MG total del vendedor">Impacto MG</th>
+          </tr>
+        </thead>
+        <tbody id="mgc-tbody" class="divide-y divide-slate-200">
+          <tr><td colspan="11" class="px-4 py-8 text-center text-slate-400">Selecciona un asesor o periodo para analizar el margen por cliente...</td></tr>
+        </tbody>
+        <tfoot id="mgc-tfoot"></tfoot>
+      </table>
+    </div>
+  </section>
+</div>

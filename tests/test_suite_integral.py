@@ -1068,6 +1068,24 @@ class EmbudoIntegralTestSuite(unittest.TestCase):
             self.assertEqual(ws.cell(5, 11).value, "LF17356")
             self.assertEqual(float(ws.cell(5, 18).value), 4.0)
 
+    def test_16_margen_clientes_rbac_y_drilldown(self):
+        # 1. ASESOR (sin ver_costos) bloqueado con 403 en ambos endpoints
+        self.assertEqual(
+            self.client.get("/api/margen_clientes?periodo=2026-11", headers=self.asesor_headers).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get("/api/margen_clientes/detalle?periodo=2026-11&cliente_key=20100000001", headers=self.asesor_headers).status_code,
+            403,
+        )
+        # 2. ADMIN_MAESTRO accede con 200 y estructura ejecutiva completa
+        r_adm = self.client.get("/api/margen_clientes?periodo=2026-11", headers=self.admin_headers)
+        self.assertEqual(r_adm.status_code, 200)
+        body = r_adm.json()
+        self.assertTrue(body["ok"])
+        self.assertIn("kpis", body)
+        self.assertIn("clientes", body)
+
 
 if __name__ == "__main__":
     unittest.main()

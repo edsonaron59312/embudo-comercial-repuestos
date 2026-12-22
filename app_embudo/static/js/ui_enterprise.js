@@ -954,6 +954,7 @@
     calendario: 'Calendario y Horas',
     velocimetros: 'Metas y Rentabilidad',
     rentabilidad: 'Rentabilidad',
+    margen_clientes: 'Margen por Cliente',
     clientes: 'Clientes y Pareto',
     historico: 'Evolución Histórica',
     cotizaciones: 'Cotizaciones (Doc)',
@@ -997,7 +998,11 @@
       const nb = document.getElementById(navMap[tabKey]);
       return Boolean(nb && !nb.classList.contains('hidden') && nb.style.display !== 'none');
     }
-    const navId = tabKey === 'roles_cuentas' ? 'nav-roles-cuentas' : (tabKey === 'almacen' ? 'nav-almacen-dashboard' : ('nav-' + tabKey));
+    const navId = tabKey === 'roles_cuentas'
+      ? 'nav-roles-cuentas'
+      : (tabKey === 'margen_clientes'
+        ? 'nav-margen-clientes'
+        : (tabKey === 'almacen' ? 'nav-almacen-dashboard' : ('nav-' + tabKey)));
     const btn = document.getElementById(navId) || (tabKey === 'almacen' ? document.getElementById('nav-almacen') : null);
     if (!btn) return tabKey === 'general';
     return !btn.classList.contains('hidden') && btn.style.display !== 'none';

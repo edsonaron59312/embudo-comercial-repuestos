@@ -828,3 +828,731 @@ def exportar_rentabilidad_xlsx(payload: dict, scope: DataScope = Depends(get_dat
             "Access-Control-Expose-Headers": "Content-Disposition",
         },
     )
+
+
+# ==============================================================================
+# AUDITORIA DE MARGEN POR CLIENTE Y ASESOR (CON DRILL-DOWN A FACTURAS Y SKUS)
+# ==============================================================================
+_COMP_FISCAL_CACHE: dict[str, dict] = {}
+
+
+def _clasificar_intercompany_cli(ruc_raw: str, nombre_raw: str) -> str:
+    ruc = str(ruc_raw or "").strip()
+    nom = str(nombre_raw or "").strip().upper()
+    if "20548366942" in ruc or "TRACUSA" in nom:
+        return "TRACUSA"
+    if "20517501019" in ruc or "GLOBAL BUS" in nom:
+        return "GLOBAL_BUS"
+    if (
+        "20293774308" in ruc
+        or "TRACTO CAMIONES" in nom
+        or "SUPER TOLVAS" in nom
+        or "TRACTO FINANCE" in nom
+        or "TRACTO INMOBILIARIA" in nom
+        or "MARTINEZ MOTORS" in nom
+        or "MARTINEZ BUS" in nom
+    ):
+        return "OTRA_VINCULADA"
+    return ""
+
+
+def _enriquecer_comprobantes_spring(comp_ids: list[str]) -> dict[str, dict]:
+    """Obtiene Serie-Numero (FF03-...) y ClienteNumero (ej. 116431) desde Spring ERP con cache en memoria."""
+    limpios = [str(c).strip() for c in comp_ids if str(c or "").strip().isdigit()]
+    faltantes = [int(c) for c in set(limpios) if c not in _COMP_FISCAL_CACHE]
+    if faltantes:
+        try:
+            from app_embudo.integrations.spring_erp import spring_erp_cursor
+
+            with spring_erp_cursor() as cur:
+                for i in range(0, len(faltantes), 150):
+                    chunk = tuple(faltantes[i : i + 150])
+                    ph = ",".join("?" for _ in chunk)
+                    cur.execute(
+                        f"""
+                        SELECT Comprobante, SerieDocumento, NumeroDocumento, Cliente
+                        FROM IN_Comprobante WITH (NOLOCK)
+                        WHERE Comprobante IN ({ph})
+                        """,
+                        chunk,
+                    )
+                    for cid, serie, num, cli_num in cur.fetchall():
+                        s = str(serie or "").strip().upper()
+                        n = str(num or "").strip()
+                        cn = str(cli_num or "").strip()
+                        if cn.endswith(".0"):
+                            cn = cn[:-2]
+                        _COMP_FISCAL_CACHE[str(cid).strip()] = {
+                            "nro_documento": f"{s}-{n}" if (s and n) else f"#{cid}",
+                            "cliente_cod": cn,
+                        }
+        except Exception:
+            pass
+    return _COMP_FISCAL_CACHE
+
+
+def _cargar_df_margen_clientes_base(
+    db_path: str,
+    modo_fecha: str,
+    periodo: str,
+    dia: str,
+    corte_hasta: str,
+    fecha_inicio: str,
+    fecha_fin: str,
+    ubi: str,
+    incluir_nc: int,
+    reglas: int,
+    filtro_intercompany: str,
+    scope: DataScope,
+) -> tuple[pd.DataFrame, str]:
+    import sqlite3
+
+    if not os.path.exists(db_path):
+        return pd.DataFrame(), ""
+
+    modo = (modo_fecha or "periodo").strip().lower()
+    per_clean = (periodo or "").strip().replace("_", "-")
+    dia_clean = (dia or "").strip()
+    corte_clean = (corte_hasta or "").strip()[:10]
+    f_ini = (fecha_inicio or "").strip()[:10]
+    f_fin = (fecha_fin or "").strip()[:10]
+
+    with sqlite3.connect(db_path, timeout=20) as con:
+        has_tbl = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='velocimetro_oficial_detalle'"
+        ).fetchone()
+        if not has_tbl:
+            return pd.DataFrame(), ""
+
+        cols_exist = {
+            str(r[1]).lower(): str(r[1])
+            for r in con.execute("PRAGMA table_info(velocimetro_oficial_detalle)").fetchall()
+        }
+        def _sel_col(name: str, fallback_sql: str) -> str:
+            real = cols_exist.get(name.lower())
+            return f"{real} AS {name}" if real else f"{fallback_sql} AS {name}"
+
+        row_max = con.execute(
+            "SELECT MAX(substr(CAST(fecha AS TEXT), 1, 10)) FROM velocimetro_oficial_detalle"
+        ).fetchone()
+        max_fecha = str((row_max and row_max[0]) or "")[:10]
+
+        where_sql = ""
+        params: list = []
+        etiqueta = ""
+
+        if modo == "rango":
+            fi = f_ini or (max_fecha[:8] + "01" if max_fecha else "")
+            ff = f_fin or max_fecha
+            if fi and ff and fi > ff:
+                fi, ff = ff, fi
+            where_sql = "substr(CAST(fecha AS TEXT), 1, 10) BETWEEN ? AND ?"
+            params = [fi, ff]
+            etiqueta = f"Rango {fi} al {ff}"
+        elif modo == "dia":
+            fd = dia_clean[:10] if len(dia_clean) >= 10 else max_fecha
+            where_sql = "substr(CAST(fecha AS TEXT), 1, 10) = ?"
+            params = [fd]
+            etiqueta = f"Día {fd}"
+        elif modo == "mes":
+            ym = per_clean[:7] if re.match(r"^\d{4}-\d{2}", per_clean) else (max_fecha[:7] if max_fecha else "")
+            partes = ym.split("-")
+            if len(partes) == 2 and partes[0].isdigit() and partes[1].isdigit():
+                where_sql = "anno = ? AND mes = ?"
+                params = [int(partes[0]), int(partes[1])]
+                etiqueta = f"Mes {ym}"
+            else:
+                where_sql = "substr(CAST(fecha AS TEXT), 1, 7) = ?"
+                params = [ym]
+                etiqueta = f"Mes {ym}"
+        else:
+            # Modo sincronizado con filtros globales del tablero (periodo + dia/rango + corte_hasta)
+            if ".." in dia_clean:
+                a, b = [x.strip()[:10] for x in dia_clean.split("..", 1)]
+                if a > b:
+                    a, b = b, a
+                where_sql = "substr(CAST(fecha AS TEXT), 1, 10) BETWEEN ? AND ?"
+                params = [a, b]
+                etiqueta = f"Rango {a} al {b}"
+            elif re.match(r"^\d{4}-\d{2}-\d{2}$", dia_clean):
+                where_sql = "substr(CAST(fecha AS TEXT), 1, 10) = ?"
+                params = [dia_clean]
+                etiqueta = f"Día {dia_clean}"
+            elif re.match(r"^\d{4}-\d{2}$", per_clean):
+                anno_v, mes_v = int(per_clean[:4]), int(per_clean[5:7])
+                if corte_clean and re.match(r"^\d{4}-\d{2}-\d{2}$", corte_clean):
+                    where_sql = "anno = ? AND mes = ? AND substr(CAST(fecha AS TEXT), 1, 10) <= ?"
+                    params = [anno_v, mes_v, corte_clean]
+                    etiqueta = f"{per_clean} (corte al {corte_clean})"
+                else:
+                    where_sql = "anno = ? AND mes = ?"
+                    params = [anno_v, mes_v]
+                    etiqueta = f"Periodo {per_clean}"
+            elif re.match(r"^\d{4}$", per_clean):
+                where_sql = "anno = ?"
+                params = [int(per_clean)]
+                etiqueta = f"Año {per_clean}"
+            else:
+                ym_def = max_fecha[:7] if max_fecha else "2026-12"
+                anno_v, mes_v = int(ym_def[:4]), int(ym_def[5:7])
+                where_sql = "anno = ? AND mes = ?"
+                params = [anno_v, mes_v]
+                etiqueta = f"Periodo {ym_def}"
+
+        select_exprs = ", ".join([
+            _sel_col("fecha", "''"),
+            _sel_col("fecha_hora", "''"),
+            _sel_col("comprobante", "''"),
+            _sel_col("tipo_comprobante", "'FA'"),
+            _sel_col("doc_fiscal", "''"),
+            _sel_col("id_vendedor", "''"),
+            _sel_col("vendedor", "''"),
+            _sel_col("sucursal", "''"),
+            _sel_col("region_mayor", "''"),
+            _sel_col("cliente_nombre", "''"),
+            _sel_col("cliente_ruc", "''"),
+            _sel_col("codigo_repuesto", "''"),
+            _sel_col("descripcion_repuesto", "''"),
+            _sel_col("cantidad", "1"),
+            _sel_col("venta_bruta_usd", "0"),
+            _sel_col("notas_credito_usd", "0"),
+            _sel_col("venta_neta_usd", "0"),
+            _sel_col("costo_usd", "0"),
+        ])
+
+        df = pd.read_sql_query(
+            f"""
+            SELECT {select_exprs}
+            FROM velocimetro_oficial_detalle
+            WHERE {where_sql}
+            """,
+            con,
+            params=params,
+        )
+
+    if df.empty:
+        return df, etiqueta
+
+    for col in ("cantidad", "venta_bruta_usd", "notas_credito_usd", "venta_neta_usd", "costo_usd"):
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+
+    df["Cod_Asesor_Norm"] = df["id_vendedor"].map(
+        lambda x: str(x or "").strip().zfill(3) if str(x or "").strip().isdigit() else str(x or "").strip()
+    )
+
+    # Filtrar solo asesores comerciales de Repuestos (igual que Tablero General y Velocimetros)
+    cods_repuestos = {"001"}
+    for k in ASESORES_REPUESTOS.keys():
+        s = str(k).strip()
+        cods_repuestos.add(s.zfill(3) if s.isdigit() else s)
+
+    vend_up = df["vendedor"].fillna("").astype(str).str.upper()
+    es_taller_siniestro = (
+        vend_up.str.contains("TALLER", na=False)
+        | vend_up.str.contains("SINIESTRO", na=False)
+        | vend_up.str.contains("CONCESI", na=False)
+    )
+    df = df[df["Cod_Asesor_Norm"].isin(cods_repuestos) & (~es_taller_siniestro)].copy()
+    if df.empty:
+        return df, etiqueta
+
+    # Enriquecer nombre oficial y Ubi desde catalogo de asesores
+    def _ubi_row(row):
+        info = ASESORES_REPUESTOS.get(row["Cod_Asesor_Norm"])
+        if info and info.get("ubi"):
+            return str(info["ubi"]).strip().upper()
+        reg = str(row.get("region_mayor") or "").strip().upper()
+        return reg if reg in {"CENTRO", "NORTE", "SUR"} else "CENTRO"
+
+    def _nom_ase(row):
+        info = ASESORES_REPUESTOS.get(row["Cod_Asesor_Norm"])
+        if info and info.get("nombre"):
+            return str(info["nombre"]).strip()
+        return str(row.get("vendedor") or row["Cod_Asesor_Norm"]).strip()
+
+    df["Ubi_Norm"] = df.apply(_ubi_row, axis=1)
+    df["Asesor_Nombre"] = df.apply(_nom_ase, axis=1)
+
+    # Blindaje RBAC por alcance de zona / asesor
+    if scope.cod_asesor:
+        cod_sc = str(scope.cod_asesor).strip().zfill(3) if str(scope.cod_asesor).strip().isdigit() else str(scope.cod_asesor).strip()
+        df = df[df["Cod_Asesor_Norm"] == cod_sc].copy()
+    elif scope.ubi_scope:
+        df = df[df["Ubi_Norm"] == str(scope.ubi_scope).strip().upper()].copy()
+
+    ubi_filt = str(ubi or "").strip().upper()
+    if ubi_filt and ubi_filt not in {"TODAS", "TODOS"}:
+        df = df[df["Ubi_Norm"] == ubi_filt].copy()
+
+    if df.empty:
+        return df, etiqueta
+
+    if not int(incluir_nc or 0):
+        tipo_up = df["tipo_comprobante"].fillna("").astype(str).str.strip().str.upper()
+        df = df[(tipo_up != "NC") & (df["venta_neta_usd"] >= 0)].copy()
+
+    if df.empty:
+        return df, etiqueta
+
+    # Filtro Intercompany (Tracusa / Global Bus / vinculadas)
+    ft_mode = str(filtro_intercompany or "excluir").strip().lower()
+    if ft_mode != "todos":
+        ic_tags = [
+            _clasificar_intercompany_cli(r, n)
+            for r, n in zip(df["cliente_ruc"].fillna(""), df["cliente_nombre"].fillna(""))
+        ]
+        if ft_mode == "excluir":
+            mask_ic = [t == "" for t in ic_tags]
+        elif ft_mode == "solo":
+            mask_ic = [t != "" for t in ic_tags]
+        elif ft_mode == "solo_tracusa":
+            mask_ic = [t == "TRACUSA" for t in ic_tags]
+        elif ft_mode == "solo_globalbus":
+            mask_ic = [t == "GLOBAL_BUS" for t in ic_tags]
+        else:
+            mask_ic = [True] * len(ic_tags)
+        df = df[mask_ic].copy()
+
+    if df.empty:
+        return df, etiqueta
+
+    # Reglas dinamicas de negocio (exclusiones configuradas en Administrador)
+    if int(reglas or 0) == 1:
+        reglas_dyn = obtener_reglas_activas()
+        df["Cliente_Nombre"] = df["cliente_nombre"].fillna("").astype(str)
+        df["Cliente_RUC"] = df["cliente_ruc"].fillna("").astype(str)
+        df["Mes"] = df["fecha"].fillna("").astype(str).str.slice(0, 7)
+        df["Codigo_Repuesto"] = df["codigo_repuesto"].fillna("").astype(str)
+        df["Descripcion_Repuesto"] = df["descripcion_repuesto"].fillna("").astype(str)
+        df, _ = aplicar_exclusion_clientes(df, reglas_dyn.get("clientes", []))
+        df, _ = aplicar_exclusion_productos(df, reglas_dyn.get("productos", []))
+
+    if df.empty:
+        return df, etiqueta
+
+    df["cliente_ruc_clean"] = df["cliente_ruc"].fillna("").astype(str).str.strip()
+    df["cliente_nom_clean"] = df["cliente_nombre"].fillna("SIN NOMBRE").astype(str).str.strip()
+    df["cliente_key"] = np.where(
+        df["cliente_ruc_clean"] != "",
+        df["cliente_ruc_clean"],
+        df["cliente_nom_clean"].str.upper(),
+    )
+    return df, etiqueta
+
+
+@router.get("/margen_clientes")
+def listar_margen_clientes(
+    modo_fecha: str = "periodo",
+    periodo: str = "",
+    dia: str = "",
+    corte_hasta: str = "",
+    fecha_inicio: str = "",
+    fecha_fin: str = "",
+    ubi: str = "",
+    asesor: str = "",
+    umbral_mg: float = 20.0,
+    solo_bajos: int = 0,
+    incluir_nc: int = 1,
+    reglas: int = 1,
+    filtro_intercompany: str = "excluir",
+    scope: DataScope = Depends(get_data_scope),
+):
+    if not (scope.ver_costos and scope.ver_margen):
+        raise HTTPException(
+            status_code=403,
+            detail="Acceso restringido: tu rol no tiene permisos para auditar costos y márgenes por cliente.",
+        )
+
+    df_all, etiqueta = _cargar_df_margen_clientes_base(
+        db_path=settings.db_cache,
+        modo_fecha=modo_fecha,
+        periodo=periodo,
+        dia=dia,
+        corte_hasta=corte_hasta,
+        fecha_inicio=fecha_inicio,
+        fecha_fin=fecha_fin,
+        ubi=ubi,
+        incluir_nc=incluir_nc,
+        reglas=reglas,
+        filtro_intercompany=filtro_intercompany,
+        scope=scope,
+    )
+
+    vacio = {
+        "ok": True,
+        "etiqueta_periodo": etiqueta,
+        "umbral_mg": umbral_mg,
+        "asesores": [],
+        "kpis": {
+            "total_clientes": 0,
+            "clientes_bajos": 0,
+            "clientes_negativos": 0,
+            "venta_bruta_usd": 0.0,
+            "nc_usd": 0.0,
+            "venta_neta_usd": 0.0,
+            "costo_usd": 0.0,
+            "margen_usd": 0.0,
+            "mg_pct": 0.0,
+            "mg_sin_bajos_pct": 0.0,
+            "arrastre_bajos_pts": 0.0,
+        },
+        "clientes": [],
+    }
+    if df_all.empty:
+        return vacio
+
+    # Resumen de asesores disponibles en el rango seleccionado (para el selector Nvendedor)
+    grp_ase = df_all.groupby(["Cod_Asesor_Norm", "Asesor_Nombre", "Ubi_Norm"], as_index=False).agg(
+        venta_neta_usd=("venta_neta_usd", "sum"),
+        costo_usd=("costo_usd", "sum"),
+    )
+    grp_ase_cli = df_all.groupby(["Cod_Asesor_Norm", "cliente_key"], as_index=False).agg(
+        v_cli=("venta_neta_usd", "sum"),
+        c_cli=("costo_usd", "sum"),
+    )
+    bajos_por_ase: dict[str, int] = {}
+    for _, rc in grp_ase_cli.iterrows():
+        vn = float(rc["v_cli"] or 0.0)
+        cs = float(rc["c_cli"] or 0.0)
+        if vn > 0.5:
+            mp = ((vn - cs) / vn) * 100.0
+            if mp < umbral_mg:
+                ca = str(rc["Cod_Asesor_Norm"])
+                bajos_por_ase[ca] = bajos_por_ase.get(ca, 0) + 1
+
+    asesores_out = []
+    for _, ra in grp_ase.iterrows():
+        vn = round(float(ra["venta_neta_usd"] or 0.0), 2)
+        cs = round(float(ra["costo_usd"] or 0.0), 2)
+        if abs(vn) < 0.01 and abs(cs) < 0.01:
+            continue
+        mg = round(vn - cs, 2)
+        mp = round((mg / vn) * 100.0, 1) if vn > 0 else 0.0
+        ca = str(ra["Cod_Asesor_Norm"])
+        asesores_out.append({
+            "cod": ca,
+            "nombre": str(ra["Asesor_Nombre"]),
+            "ubi": str(ra["Ubi_Norm"]),
+            "venta_neta_usd": vn,
+            "margen_usd": mg,
+            "mg_pct": mp,
+            "clientes_bajos": bajos_por_ase.get(ca, 0),
+        })
+    asesores_out.sort(key=lambda x: (-x["clientes_bajos"], -x["venta_neta_usd"]))
+
+    # Filtrar por asesor si se especifico (por codigo 576 o nombre Deybi Lopez)
+    ase_q = str(asesor or "").strip()
+    df = df_all
+    if ase_q:
+        if ase_q.isdigit():
+            df = df_all[df_all["Cod_Asesor_Norm"] == ase_q.zfill(3)].copy()
+        else:
+            ase_up = ase_q.upper()
+            df = df_all[
+                (df_all["Asesor_Nombre"].str.upper() == ase_up)
+                | (df_all["vendedor"].fillna("").astype(str).str.strip().str.upper() == ase_up)
+                | (df_all["Cod_Asesor_Norm"].str.upper() == ase_up)
+            ].copy()
+
+    if df.empty:
+        vacio["asesores"] = asesores_out
+        return vacio
+
+    df["es_nc_flag"] = df["tipo_comprobante"].fillna("").astype(str).str.strip().str.upper() == "NC"
+    df["comp_clean"] = df["comprobante"].fillna("").astype(str).str.strip()
+
+    tot_bruta = float(df["venta_bruta_usd"].sum())
+    tot_nc = float(df["notas_credito_usd"].sum())
+    tot_neta = float(df["venta_neta_usd"].sum())
+    tot_costo = float(df["costo_usd"].sum())
+    tot_mg = tot_neta - tot_costo
+    tot_mg_pct = (tot_mg / tot_neta * 100.0) if tot_neta > 0 else 0.0
+
+    # Agrupar exactamente por Cliente (igual a la tabla dinamica de Spring ERP)
+    grp_cli = df.groupby("cliente_key", as_index=False).agg(
+        cliente_ruc=("cliente_ruc_clean", "first"),
+        cliente_nombre=("cliente_nom_clean", "first"),
+        asesor_principal=("Asesor_Nombre", "first"),
+        cod_asesor=("Cod_Asesor_Norm", "first"),
+        ubi=("Ubi_Norm", "first"),
+        sede=("sucursal", "first"),
+        ult_fecha=("fecha", "max"),
+        monto_bruto_usd=("venta_bruta_usd", "sum"),
+        nc_usd=("notas_credito_usd", "sum"),
+        venta_neta_usd=("venta_neta_usd", "sum"),
+        costo_usd=("costo_usd", "sum"),
+        items_cnt=("codigo_repuesto", "size"),
+        docs_total=("comp_clean", "nunique"),
+    )
+
+    # Contar FA vs NC por cliente
+    docs_nc_map = (
+        df[df["es_nc_flag"]].groupby("cliente_key")["comp_clean"].nunique().to_dict()
+    )
+
+    clientes_all = []
+    neta_sin_bajos = tot_neta
+    costo_sin_bajos = tot_costo
+    cnt_bajos = 0
+    cnt_neg = 0
+
+    for _, r in grp_cli.iterrows():
+        bruta = round(float(r["monto_bruto_usd"] or 0.0), 2)
+        nc_v = round(float(r["nc_usd"] or 0.0), 2)
+        neta = round(float(r["venta_neta_usd"] or 0.0), 2)
+        costo = round(float(r["costo_usd"] or 0.0), 2)
+        if abs(neta) < 0.01 and abs(bruta) < 0.01 and abs(costo) < 0.01:
+            continue
+
+        mg = round(neta - costo, 2)
+        mg_pct = round((mg / neta) * 100.0, 2) if neta > 0 else (-100.0 if (neta <= 0 and mg < 0) else 0.0)
+
+        # Cuantos puntos porcentuales mueve este cliente al % MG total del asesor/seleccion
+        rem_neta = tot_neta - neta
+        rem_mg = tot_mg - mg
+        mg_pct_sin_cli = (rem_mg / rem_neta * 100.0) if rem_neta > 1.0 else tot_mg_pct
+        impacto_pts = round(tot_mg_pct - mg_pct_sin_cli, 2)
+
+        es_bajo = (neta > 0.5 and mg_pct < umbral_mg) or (mg < -0.5)
+        if es_bajo:
+            cnt_bajos += 1
+            neta_sin_bajos -= neta
+            costo_sin_bajos -= costo
+        if mg < -0.01 or (neta > 0 and mg_pct < 0):
+            cnt_neg += 1
+
+        ckey = str(r["cliente_key"])
+        n_nc = int(docs_nc_map.get(ckey, 0))
+        n_tot = int(r["docs_total"] or 0)
+        n_fa = max(0, n_tot - n_nc)
+
+        clientes_all.append({
+            "cliente_key": ckey,
+            "cliente_ruc": str(r["cliente_ruc"] or ""),
+            "cliente_nombre": str(r["cliente_nombre"] or "-"),
+            "asesor": str(r["asesor_principal"] or "-"),
+            "cod_asesor": str(r["cod_asesor"] or ""),
+            "ubi": str(r["ubi"] or ""),
+            "sede": str(r["sede"] or ""),
+            "ult_fecha": str(r["ult_fecha"] or "")[:10],
+            "docs_fa": n_fa,
+            "docs_nc": n_nc,
+            "items_cnt": int(r["items_cnt"] or 0),
+            "monto_bruto_usd": bruta,
+            "nc_usd": nc_v,
+            "venta_neta_usd": neta,
+            "costo_usd": costo,
+            "margen_usd": mg,
+            "mg_pct": round(mg_pct, 1),
+            "impacto_mg_pts": impacto_pts,
+            "es_bajo": bool(es_bajo),
+        })
+
+    mg_sin_bajos_pct = (
+        round(((neta_sin_bajos - costo_sin_bajos) / neta_sin_bajos) * 100.0, 2)
+        if neta_sin_bajos > 1.0
+        else round(tot_mg_pct, 2)
+    )
+    arrastre_pts = round(tot_mg_pct - mg_sin_bajos_pct, 2)
+
+    salida = [c for c in clientes_all if c["es_bajo"]] if int(solo_bajos or 0) == 1 else clientes_all
+    # Orden por defecto: igual que la tabla dinamica de Excel (por Venta Neta descendente)
+    salida.sort(key=lambda x: -x["venta_neta_usd"])
+
+    return {
+        "ok": True,
+        "etiqueta_periodo": etiqueta,
+        "umbral_mg": umbral_mg,
+        "asesores": asesores_out,
+        "kpis": {
+            "total_clientes": len(clientes_all),
+            "clientes_bajos": cnt_bajos,
+            "clientes_negativos": cnt_neg,
+            "venta_bruta_usd": round(tot_bruta, 2),
+            "nc_usd": round(tot_nc, 2),
+            "venta_neta_usd": round(tot_neta, 2),
+            "costo_usd": round(tot_costo, 2),
+            "margen_usd": round(tot_mg, 2),
+            "mg_pct": round(tot_mg_pct, 1),
+            "mg_sin_bajos_pct": round(mg_sin_bajos_pct, 1),
+            "arrastre_bajos_pts": arrastre_pts,
+        },
+        "clientes": salida,
+    }
+
+
+@router.get("/margen_clientes/detalle")
+def obtener_detalle_margen_cliente(
+    cliente_key: str,
+    modo_fecha: str = "periodo",
+    periodo: str = "",
+    dia: str = "",
+    corte_hasta: str = "",
+    fecha_inicio: str = "",
+    fecha_fin: str = "",
+    ubi: str = "",
+    asesor: str = "",
+    incluir_nc: int = 1,
+    reglas: int = 1,
+    filtro_intercompany: str = "excluir",
+    scope: DataScope = Depends(get_data_scope),
+):
+    if not (scope.ver_costos and scope.ver_margen):
+        raise HTTPException(
+            status_code=403,
+            detail="Acceso restringido: tu rol no tiene permisos para auditar costos y repuestos por factura.",
+        )
+
+    ck = str(cliente_key or "").strip()
+    if not ck:
+        return {"ok": False, "error": "cliente_key requerido", "facturas": [], "repuestos": []}
+
+    df_all, etiqueta = _cargar_df_margen_clientes_base(
+        db_path=settings.db_cache,
+        modo_fecha=modo_fecha,
+        periodo=periodo,
+        dia=dia,
+        corte_hasta=corte_hasta,
+        fecha_inicio=fecha_inicio,
+        fecha_fin=fecha_fin,
+        ubi=ubi,
+        incluir_nc=incluir_nc,
+        reglas=reglas,
+        filtro_intercompany=filtro_intercompany,
+        scope=scope,
+    )
+    if df_all.empty:
+        return {"ok": True, "etiqueta_periodo": etiqueta, "cliente_cod": "", "facturas": [], "repuestos": []}
+
+    ase_q = str(asesor or "").strip()
+    df = df_all
+    if ase_q:
+        if ase_q.isdigit():
+            df = df_all[df_all["Cod_Asesor_Norm"] == ase_q.zfill(3)].copy()
+        else:
+            ase_up = ase_q.upper()
+            df = df_all[
+                (df_all["Asesor_Nombre"].str.upper() == ase_up)
+                | (df_all["vendedor"].fillna("").astype(str).str.strip().str.upper() == ase_up)
+                | (df_all["Cod_Asesor_Norm"].str.upper() == ase_up)
+            ].copy()
+
+    df_cli = df[
+        (df["cliente_key"] == ck)
+        | (df["cliente_ruc_clean"] == ck)
+        | (df["cliente_nom_clean"].str.upper() == ck.upper())
+    ].copy()
+
+    if df_cli.empty:
+        return {"ok": True, "etiqueta_periodo": etiqueta, "cliente_cod": "", "facturas": [], "repuestos": []}
+
+    comp_ids = df_cli["comprobante"].fillna("").astype(str).str.strip().unique().tolist()
+    fiscal_map = _enriquecer_comprobantes_spring(comp_ids)
+
+    cliente_cod_spring = ""
+    for cid in comp_ids:
+        info_f = fiscal_map.get(cid)
+        if info_f and info_f.get("cliente_cod"):
+            cliente_cod_spring = info_f["cliente_cod"]
+            break
+
+    facturas_acc: dict[str, dict] = {}
+    repuestos_out = []
+
+    for _, r in df_cli.iterrows():
+        cid = str(r["comprobante"] or "").strip()
+        doc_f = str(r.get("doc_fiscal") or "").strip()
+        info_sp = fiscal_map.get(cid, {})
+        nro_doc = info_sp.get("nro_documento") or doc_f or (f"#{cid}" if cid else "-")
+        tipo = str(r["tipo_comprobante"] or "FA").strip().upper()
+        fecha_d = str(r["fecha"] or "")[:10]
+        fh = str(r["fecha_hora"] or "")
+        hora_d = fh[11:16] if len(fh) >= 16 else ""
+        vend = str(r["Asesor_Nombre"] or r["vendedor"] or "-")
+        suc = str(r["sucursal"] or r["Ubi_Norm"] or "-")
+        cant = round(float(r["cantidad"] or 0.0), 2)
+        bruta = round(float(r["venta_bruta_usd"] or 0.0), 2)
+        nc_v = round(float(r["notas_credito_usd"] or 0.0), 2)
+        neta = round(float(r["venta_neta_usd"] or 0.0), 2)
+        costo = round(float(r["costo_usd"] or 0.0), 2)
+        mg = round(neta - costo, 2)
+        es_nc_item = (tipo == "NC") or (neta < 0)
+        if abs(neta) > 0.01:
+            mg_pct = round(((abs(neta) - abs(costo)) / abs(neta)) * 100.0, 1) if es_nc_item else round((mg / neta) * 100.0, 1)
+        else:
+            mg_pct = 0.0
+
+        qty_abs = abs(cant) if abs(cant) > 0 else 1.0
+        p_unit = round(abs(neta) / qty_abs, 2)
+        c_unit = round(abs(costo) / qty_abs, 2)
+
+        fkey = f"{cid}|{tipo}"
+        if fkey not in facturas_acc:
+            facturas_acc[fkey] = {
+                "comprobante": cid,
+                "nro_documento": nro_doc,
+                "tipo": tipo,
+                "fecha": fecha_d,
+                "hora": hora_d,
+                "asesor": vend,
+                "sucursal": suc,
+                "items_cnt": 0,
+                "unidades": 0.0,
+                "monto_bruto_usd": 0.0,
+                "nc_usd": 0.0,
+                "venta_neta_usd": 0.0,
+                "costo_usd": 0.0,
+                "margen_usd": 0.0,
+                "mg_pct": 0.0,
+            }
+        fa = facturas_acc[fkey]
+        fa["items_cnt"] += 1
+        fa["unidades"] = round(fa["unidades"] + cant, 2)
+        fa["monto_bruto_usd"] = round(fa["monto_bruto_usd"] + bruta, 2)
+        fa["nc_usd"] = round(fa["nc_usd"] + nc_v, 2)
+        fa["venta_neta_usd"] = round(fa["venta_neta_usd"] + neta, 2)
+        fa["costo_usd"] = round(fa["costo_usd"] + costo, 2)
+
+        repuestos_out.append({
+            "comprobante": cid,
+            "nro_documento": nro_doc,
+            "tipo": tipo,
+            "fecha": fecha_d,
+            "hora": hora_d,
+            "asesor": vend,
+            "sucursal": suc,
+            "codigo": str(r["codigo_repuesto"] or "-").strip(),
+            "descripcion": str(r["descripcion_repuesto"] or "-").strip(),
+            "cantidad": cant,
+            "precio_unit_usd": p_unit,
+            "costo_unit_usd": c_unit,
+            "monto_bruto_usd": bruta,
+            "nc_usd": nc_v,
+            "venta_neta_usd": neta,
+            "costo_usd": costo,
+            "margen_usd": mg,
+            "mg_pct": mg_pct,
+        })
+
+    facturas_out = []
+    for fa in facturas_acc.values():
+        fa["margen_usd"] = round(fa["venta_neta_usd"] - fa["costo_usd"], 2)
+        if abs(fa["venta_neta_usd"]) > 0.01:
+            if fa["tipo"] == "NC" or fa["venta_neta_usd"] < 0:
+                fa["mg_pct"] = round(((abs(fa["venta_neta_usd"]) - abs(fa["costo_usd"])) / abs(fa["venta_neta_usd"])) * 100.0, 1)
+            else:
+                fa["mg_pct"] = round((fa["margen_usd"] / fa["venta_neta_usd"]) * 100.0, 1)
+        else:
+            fa["mg_pct"] = 0.0
+        facturas_out.append(fa)
+
+    facturas_out.sort(key=lambda x: (x["fecha"], x["hora"], x["comprobante"]), reverse=True)
+    repuestos_out.sort(key=lambda x: (1 if (x["tipo"] == "NC" or x["venta_neta_usd"] < 0) else 0, x["mg_pct"], -abs(x["venta_neta_usd"])))
+
+    return {
+        "ok": True,
+        "etiqueta_periodo": etiqueta,
+        "cliente_cod": cliente_cod_spring,
+        "facturas": facturas_out,
+        "repuestos": repuestos_out,
+    }
