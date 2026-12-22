@@ -21,6 +21,31 @@ const TITULOS_VISTA = {
   admin: 'Administrador de Reglas de Negocio',
   roles_cuentas: 'Roles, Cuentas y Permisos de Modulos'
 };
+const META_ERP_VISTA = {
+  general: { area: 'COMERCIAL · REPUESTOS', code: 'MOD-EMB-01' },
+  calendario: { area: 'OPERACIONES · HORARIOS', code: 'MOD-OPE-02' },
+  velocimetros: { area: 'METAS & DESEMPEÑO', code: 'MOD-KPI-03' },
+  rentabilidad: { area: 'FINANZAS · MARGEN', code: 'MOD-FIN-04' },
+  clientes: { area: 'CRM · CARTERA ABC', code: 'MOD-CRM-05' },
+  estado15d: { area: 'COHORTES · 15 DÍAS', code: 'MOD-COH-06' },
+  historico: { area: 'BI · SERIES HISTÓRICAS', code: 'MOD-HIS-07' },
+  almacen: { area: 'LOGÍSTICA · ALMACÉN', code: 'MOD-ALM-08' },
+  cotizaciones: { area: 'DOCUMENTOS · COTIZACIONES', code: 'MOD-DOC-09' },
+  comprobantes: { area: 'FACTURACIÓN ELECTRÓNICA', code: 'MOD-FAC-10' },
+  promociones: { area: 'CAMPAÑAS · PROMOCIONES', code: 'MOD-PRM-11' },
+  mlpricing: { area: 'PRICING IA · ELASTICIDAD', code: 'MOD-PRC-12' },
+  admin: { area: 'GOBIERNO · REGLAS ERP', code: 'MOD-ADM-13' },
+  roles_cuentas: { area: 'SEGURIDAD · IAM & RBAC', code: 'MOD-IAM-14' }
+};
+
+function actualizarBreadcrumbERP(vista, customArea, customCode) {
+  const meta = META_ERP_VISTA[vista] || { area: 'COMERCIAL · REPUESTOS', code: 'MOD-ERP-00' };
+  const elArea = document.getElementById('erp-crumb-area');
+  const elCode = document.getElementById('erp-crumb-code');
+  if (elArea) elArea.textContent = customArea || meta.area;
+  if (elCode) elCode.textContent = customCode || meta.code;
+}
+window.actualizarBreadcrumbERP = actualizarBreadcrumbERP;
 
 let charts = {}, filtrosInit = false, vistaActual = 'general', dimResumen = 'asesor', calDim = 'asesor', calMetrica = 'cots', dimBalas = 'asesor', modoBalas = 'operativo', modoEmbudoDia = 'operativo', tabActiva = 'pedidos', lastData = null, lastHistorico = null, lastHistQuery = '', lastPromos = null, cotSeleccionada = null, fechaFiltro = '', corteHastaFiltro = '', sbColapsado = false, aplicarReglas = true;
 
@@ -219,16 +244,25 @@ function toggleReglasNegocio() {
 
 function badgeEstatus(est) {
   const map = {
-    'FACTURADO': 'bg-emerald-100 text-emerald-800', 'FACTURADO_TOTAL': 'bg-emerald-100 text-emerald-800',
-    'FACTURADO_PARCIAL': 'bg-amber-100 text-amber-800', 'FACTURADO_CON_NC_PARCIAL': 'bg-amber-100 text-amber-800',
-    'EN_PEDIDO_SIN_FACTURA': 'bg-amber-100 text-amber-800', 'VIGENTE_EN_GESTION': 'bg-sky-100 text-sky-800',
-    'DEVUELTO_NC': 'bg-purple-100 text-purple-800', 'PENDIENTE_DE_FACTURAR': 'bg-rose-100 text-rose-800',
-    'VENCIDA_NO_CONVERTIDA': 'bg-rose-100 text-rose-800', 'ANULADA': 'bg-slate-200 text-slate-700',
-    'ANULADO': 'bg-slate-200 text-slate-700', 'ACTIVO': 'bg-emerald-100 text-emerald-800',
-    'INACTIVO': 'bg-slate-200 text-slate-600', 'CRITICO_0_2D': 'bg-rose-100 text-rose-800',
-    'PRIORITARIO_3_7D': 'bg-amber-100 text-amber-800', 'NORMAL_8_15D': 'bg-sky-100 text-sky-800'
+    'FACTURADO': 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+    'FACTURADO_TOTAL': 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+    'FACTURADO_PARCIAL': 'bg-amber-50 text-amber-800 border border-amber-200',
+    'FACTURADO_CON_NC_PARCIAL': 'bg-amber-50 text-amber-800 border border-amber-200',
+    'EN_PEDIDO_SIN_FACTURA': 'bg-amber-50 text-amber-800 border border-amber-200',
+    'VIGENTE_EN_GESTION': 'bg-sky-50 text-sky-800 border border-sky-200',
+    'DEVUELTO_NC': 'bg-purple-50 text-purple-800 border border-purple-200',
+    'PENDIENTE_DE_FACTURAR': 'bg-rose-50 text-rose-800 border border-rose-200',
+    'VENCIDA_NO_CONVERTIDA': 'bg-rose-50 text-rose-800 border border-rose-200',
+    'ANULADA': 'bg-slate-100 text-slate-600 border border-slate-200',
+    'ANULADO': 'bg-slate-100 text-slate-600 border border-slate-200',
+    'ACTIVO': 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+    'INACTIVO': 'bg-slate-100 text-slate-600 border border-slate-200',
+    'CRITICO_0_2D': 'bg-rose-50 text-rose-800 border border-rose-200',
+    'PRIORITARIO_3_7D': 'bg-amber-50 text-amber-800 border border-amber-200',
+    'NORMAL_8_15D': 'bg-sky-50 text-sky-800 border border-sky-200'
   };
-  return `<span class="px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap ${map[est] || 'bg-slate-100 text-slate-700'}">${escHtml(est || '')}</span>`;
+  const label = String(est || '').replace(/_/g, ' ');
+  return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-bold tracking-tight whitespace-nowrap ${map[est] || 'bg-slate-100 text-slate-700 border border-slate-200'}">${escHtml(label)}</span>`;
 }
 
 function labelMesCorto(ym) {
@@ -295,6 +329,7 @@ function cambiarVista(vista) {
   vistaActual = vista;
   toggleMobileSidebar(false);
   document.getElementById('page-title').textContent = TITULOS_VISTA[vista] || 'TRACTO PULSO · Inteligencia Comercial';
+  actualizarBreadcrumbERP(vista);
   const esMetasRent = (vista === 'velocimetros' || vista === 'rentabilidad');
   ['general', 'rentabilidad', 'clientes', 'velocimetros', 'estado15d', 'historico', 'calendario', 'cotizaciones', 'comprobantes', 'promociones', 'mlpricing', 'almacen', 'admin', 'roles_cuentas'].forEach(v => {
     const elVista = document.getElementById('vista-' + v);
@@ -403,12 +438,24 @@ async function cargarDashboard() {
     }
 
   const excl = data.reglas_resumen || {};
-  const txtExcl = data.reglas_aplicadas && ((excl.filas_cli_excluidas || 0) + (excl.filas_prod_excluidas || 0) > 0)
-    ? ` | Reglas excluyeron ${fmtInt(excl.filas_cli_excluidas)} filas cli. y ${fmtInt(excl.filas_prod_excluidas)} filas prod.` : '';
-  const txtSubPeriodo = fechaFiltro
-    ? `| Subfiltro: ${fechaFiltro}`
-    : (corteHastaFiltro ? `| Corte al cierre: ${corteHastaFiltro} (Meta Mes 100%)` : '| Completo');
-  document.getElementById('sync-info').textContent = `Periodo: ${data.periodo} ${txtSubPeriodo} | Sincr. SQL: ${data.ultima_sync}${txtExcl}`;
+  const hasExcl = data.reglas_aplicadas && ((excl.filas_cli_excluidas || 0) + (excl.filas_prod_excluidas || 0) > 0);
+  const perFmt = escHtml(String(data.periodo || '').replace('_', '-'));
+  const syncFmt = escHtml(String(data.ultima_sync || ''));
+  const scopeFmt = fechaFiltro
+    ? `Subfiltro: ${escHtml(fechaFiltro)}`
+    : (corteHastaFiltro ? `Corte: ${escHtml(corteHastaFiltro)} (Meta 100%)` : 'Mes Completo');
+  const exclChip = hasExcl
+    ? `<span class="hidden md:inline text-slate-300">·</span><span class="hidden md:inline text-slate-500">Excl. ERP: ${fmtInt(excl.filas_cli_excluidas)} cli. / ${fmtInt(excl.filas_prod_excluidas)} prod.</span>`
+    : '';
+  document.getElementById('sync-info').innerHTML =
+    `<span class="inline-flex flex-wrap items-center gap-1.5">` +
+    `<span class="font-semibold text-slate-700">${perFmt}</span>` +
+    `<span class="text-slate-300">·</span>` +
+    `<span>${scopeFmt}</span>` +
+    `<span class="text-slate-300">·</span>` +
+    `<span class="font-mono text-[10.5px] text-brand-teal font-semibold">Sincr. SQL ${syncFmt}</span>` +
+    exclChip +
+    `</span>`;
   document.getElementById('sb-sync-time').textContent = `Sincr.: ${data.ultima_sync}`;
 
   const fTxt = [];

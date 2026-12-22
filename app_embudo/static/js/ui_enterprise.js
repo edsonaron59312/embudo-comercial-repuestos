@@ -202,13 +202,21 @@
     const all = (lastData.resumen_asesores || []).filter(r => Number(r.Meta_Mes_USD || 0) > 0);
     const totM = all.reduce((s, r) => s + Number(r.Meta_Mes_USD || 0), 0);
     const totE = all.reduce((s, r) => s + Number(r.Meta_Esperada_USD || 0), 0);
+    const totR = all.reduce((s, r) => s + Number(r.Facturado_Neto_USD || r.Monto_Neto_Post_NC_USD || 0), 0);
     const pctEsp = (totM > 0 && totE > 0) ? Math.min(100, (totE / totM * 100)) : 0;
+    const pctReal = (totM > 0 && totR > 0) ? (totR / totM * 100) : 0;
 
-    fill.style.width = pctEsp.toFixed(1) + '%';
+    fill.style.width = Math.min(100, pctReal > 0 ? pctReal : pctEsp).toFixed(1) + '%';
     const per = String((document.getElementById('f-periodo') || {}).value || lastData.periodo || '').replace('_', '-');
-    txt.textContent = pctEsp > 0
-      ? `Avance esperado al corte: ${pctEsp.toFixed(1)}% (${fmtUSD0(totE)} de ${fmtUSD0(totM)})`
-      : `Periodo ${per}`;
+    if (pctEsp > 0) {
+      const diffPts = (pctReal - pctEsp);
+      const diffCls = diffPts >= 0 ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold';
+      txt.innerHTML = pctReal > 0
+        ? `Real: <strong>${pctReal.toFixed(1)}%</strong> vs Esperado: <strong>${pctEsp.toFixed(1)}%</strong> (${fmtUSD0(totE)} de ${fmtUSD0(totM)}) · <span class="${diffCls}">${diffPts >= 0 ? '+' : ''}${diffPts.toFixed(1)} pts</span>`
+        : `Avance esperado al corte: ${pctEsp.toFixed(1)}% (${fmtUSD0(totE)} de ${fmtUSD0(totM)})`;
+    } else {
+      txt.textContent = `Periodo ${per}`;
+    }
 
     const diaVal = (document.getElementById('f-dia') || {}).value || '';
     const corteVal = (typeof corteHastaFiltro !== 'undefined' && corteHastaFiltro)
@@ -217,13 +225,13 @@
     if (rng) {
       if (diaVal.includes('..')) {
         const [a, b] = diaVal.split('..');
-        rng.innerHTML = `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-semibold">Rango prorrateado: ${escHtml(a)} al ${escHtml(b)}</span>`;
+        rng.innerHTML = `<span class="px-2.5 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-900 font-semibold text-[10.5px]">Rango prorrateado: ${escHtml(a)} al ${escHtml(b)}</span>`;
       } else if (diaVal.length === 10) {
-        rng.innerHTML = `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-semibold">Dia activo: ${escHtml(diaVal)}</span>`;
+        rng.innerHTML = `<span class="px-2.5 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-900 font-semibold text-[10.5px]">Día activo: ${escHtml(diaVal)}</span>`;
       } else if (corteVal) {
-        rng.innerHTML = `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-950 font-bold">Corte al cierre: ${escHtml(corteVal)} · Meta Mes 100%</span>`;
+        rng.innerHTML = `<span class="px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-amber-950 font-bold text-[10.5px]">Corte cierre: ${escHtml(corteVal)} · Meta 100%</span>`;
       } else {
-        rng.textContent = 'Vista: Mes completo (En vivo)';
+        rng.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 font-semibold text-[10.5px]"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Mes completo (En vivo)</span>`;
       }
     }
   }

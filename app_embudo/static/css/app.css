@@ -1,15 +1,19 @@
 :root {
-  --brand-dark: #0f172a;
-  --brand-dark-elev: #162134;
+  --brand-dark: #0b1324;
+  --brand-dark-elev: #131f35;
   --brand-teal: #074F69;
-  --brand-teal-hover: #0A6585;
+  --brand-teal-hover: #0369a1;
   --brand-accent: #0284c7;
-  --surface-canvas: #e9eef4;
-  --surface-card: #f4f7fa;
-  --surface-soft: #ecf1f6;
-  --surface-muted: #e2e9f0;
-  --border-subtle: rgba(203, 213, 225, 0.85);
-  --text-primary: #1e293b;
+  --surface-canvas: #eef2f6;
+  --surface-card: #ffffff;
+  --surface-soft: #f8fafc;
+  --surface-muted: #f1f5f9;
+  --border-subtle: #d8e1eb;
+  --border-strong: #c5d2e0;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --shadow-erp-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 22px -12px rgba(15, 23, 42, 0.07);
+  --shadow-erp-hover: 0 4px 10px -2px rgba(15, 23, 42, 0.06), 0 16px 32px -12px rgba(15, 23, 42, 0.11);
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -18,9 +22,20 @@ body {
   font-family: var(--font-sans);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   background-color: var(--surface-canvas) !important;
   color: var(--text-primary);
-  letter-spacing: -0.006em;
+  letter-spacing: -0.008em;
+}
+
+/* Alineacion numerica tabular tipo ERP Financiero (SAP Fiori / Bloomberg) */
+table td,
+table th,
+.tc-kpi-card p,
+.tc-mom-badge,
+.font-mono,
+#ui-pacing-txt {
+  font-variant-numeric: tabular-nums;
 }
 
 /* ==========================================================================
@@ -89,9 +104,10 @@ html:not(.dark-mode) main .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
 html:not(.dark-mode) input:not([type="checkbox"]):not([type="radio"]):not(#tc-login-user):not(#tc-login-pass),
 html:not(.dark-mode) select:not(#f-periodo),
 html:not(.dark-mode) textarea {
-  background-color: #f7f9fc !important;
+  background-color: #ffffff !important;
   border-color: #cbd5e1 !important;
-  color: #1e293b !important;
+  color: #0f172a !important;
+  box-shadow: 0 1px 1px rgba(15, 23, 42, 0.02);
 }
 
 h1, h2, h3, #kpi-cot-u, #kpi-m-cot, #kpi-ped-u, #kpi-m-neto, #kpi-nc-usd {
@@ -109,56 +125,174 @@ code, pre, .font-mono {
 .border-brand-teal { border-color: var(--brand-teal); }
 
 /* ==========================================================================
-   1. SIDEBAR REFINADO (Linear / Dark Slate Minimal)
+   1. SIDEBAR ENTERPRISE ERP (Deep Architectural Navy + Cyan Active Rail)
    ========================================================================== */
 #sidebar {
-  background: #0b1120;
-  border-right: 1px solid rgba(255, 255, 255, 0.06) !important;
+  background: linear-gradient(180deg, #060b16 0%, #0b1324 52%, #08101e 100%);
+  border-right: 1px solid rgba(148, 163, 184, 0.14) !important;
+  box-shadow: 4px 0 24px -12px rgba(2, 6, 23, 0.55);
+}
+#sidebar nav > p.sb-label {
+  position: relative;
+  color: #64748b !important;
+  font-size: 9.5px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.09em !important;
 }
 #sidebar .sb-item {
   position: relative;
-  border-radius: 9px;
+  border-radius: 8px;
   font-weight: 500;
   color: #94a3b8;
-  transition: background-color 140ms ease, color 140ms ease;
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
 }
 #sidebar .sb-item:hover:not(.bg-brand-teal) {
-  background-color: rgba(255, 255, 255, 0.05);
-  color: #f1f5f9;
+  background-color: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.05);
+  color: #f8fafc;
 }
 #sidebar .sb-item.bg-brand-teal {
-  background: rgba(56, 189, 248, 0.13) !important;
-  color: #f8fafc !important;
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.20) 0%, rgba(14, 165, 233, 0.06) 100%) !important;
+  color: #ffffff !important;
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.24);
+  border-color: rgba(56, 189, 248, 0.28) !important;
+  box-shadow: 0 2px 10px -4px rgba(14, 165, 233, 0.35);
 }
 #sidebar .sb-item.bg-brand-teal svg {
   color: #38bdf8;
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.35));
 }
 #sidebar .sb-item.bg-brand-teal::before {
   content: "";
   position: absolute;
-  left: -6px;
-  top: 7px;
-  bottom: 7px;
-  width: 3px;
+  left: -7px;
+  top: 6px;
+  bottom: 6px;
+  width: 3.5px;
   border-radius: 0 4px 4px 0;
-  background: #38bdf8;
+  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
 }
 
 /* ==========================================================================
-   2. TOPBAR & PILDORAS DE FILTRO (Glassmorphism + Clean Inputs)
+   2. TOPBAR ERP SHELL, BREADCRUMBS & COMMAND BAR
    ========================================================================== */
 #topbar {
-  background-color: rgba(241, 245, 249, 0.90) !important;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(203, 213, 225, 0.85) !important;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+  background: rgba(255, 255, 255, 0.93) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid #d5dfe9 !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 6px 16px -10px rgba(15, 23, 42, 0.05) !important;
 }
 html.dark-mode #topbar {
-  background-color: rgba(15, 23, 42, 0.86) !important;
-  border-bottom-color: rgba(51, 65, 85, 0.7) !important;
+  background: rgba(11, 19, 36, 0.90) !important;
+  border-bottom-color: rgba(51, 65, 85, 0.78) !important;
+}
+
+.tc-erp-crumb-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.tc-erp-suite-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1.5px 6.5px;
+  border-radius: 4px;
+  background: #0b1324;
+  color: #7dd3fc;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+html.dark-mode .tc-erp-suite-tag {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+.tc-erp-area-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+html.dark-mode .tc-erp-area-lbl {
+  color: #94a3b8;
+}
+.tc-erp-code-tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+html.dark-mode .tc-erp-code-tag {
+  background: #1e293b;
+  color: #cbd5e1;
+  border-color: #334155;
+}
+.tc-erp-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+html.dark-mode .tc-erp-live-pill {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.32);
+  color: #6ee7b7;
+}
+.tc-erp-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+}
+
+#btn-sync {
+  background: linear-gradient(135deg, #074F69 0%, #0284c7 100%) !important;
+  border: 1px solid rgba(3, 105, 161, 0.9) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: transform 120ms ease, box-shadow 150ms ease, filter 150ms ease !important;
+}
+#btn-sync:hover {
+  filter: brightness(1.06);
+  transform: translateY(-0.5px);
+  box-shadow: 0 4px 12px -2px rgba(2, 132, 199, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+}
+#btn-cmd-palette {
+  background: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: inset 0 1px 1px rgba(15, 23, 42, 0.02);
+}
+#btn-cmd-palette:hover {
+  border-color: #94a3b8 !important;
+  background: #ffffff !important;
+}
+html.dark-mode #btn-cmd-palette {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #cbd5e1 !important;
 }
 
 #topbar select,
@@ -207,58 +341,93 @@ main input:focus {
 }
 
 /* ==========================================================================
-   3. SUPERFICIES Y TARJETAS KPI MINIMALISTAS (Estilo Stripe)
+   3. SUPERFICIES Y TARJETAS KPI ENTERPRISE ERP (SAP Fiori / Stripe Precision)
    ========================================================================== */
 main .bg-white.rounded-xl,
 main .bg-white.rounded-2xl,
 main .bg-white.rounded-lg {
   border-radius: 12px !important;
-  border: 1px solid rgba(203, 213, 225, 0.8) !important;
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.025),
-    0 6px 18px -10px rgba(15, 23, 42, 0.05) !important;
+  border: 1px solid var(--border-subtle) !important;
+  box-shadow: var(--shadow-erp-card) !important;
+}
+html.dark-mode main .bg-white.rounded-xl,
+html.dark-mode main .bg-white.rounded-2xl,
+html.dark-mode main .bg-white.rounded-lg {
+  border-color: rgba(51, 65, 85, 0.85) !important;
+  box-shadow: 0 4px 18px -6px rgba(2, 6, 23, 0.55) !important;
 }
 
-/* Compactar tarjetas KPI y barras superiores para dar protagonismo a las tablas */
+/* Compactar espacios verticales manteniendo jerarquia tipografica clara en KPIs */
 main {
-  padding-top: 0.75rem !important;
-  padding-bottom: 0.75rem !important;
+  padding-top: 0.85rem !important;
+  padding-bottom: 1rem !important;
 }
 main > div.space-y-5,
 main > section.space-y-5,
 main .space-y-5 {
-  row-gap: 0.75rem;
+  row-gap: 0.85rem;
 }
-main .grid.gap-3 > div.rounded-xl,
-main .grid.gap-4 > div.rounded-xl,
-main .grid.gap-3 > div.rounded-lg,
+main .grid.gap-3 > div.rounded-xl:not(.tc-kpi-card),
+main .grid.gap-4 > div.rounded-xl:not(.tc-kpi-card),
+main .grid.gap-3 > div.rounded-lg:not(.tc-kpi-card),
 #tr-kpis-grid > div {
-  padding: 0.58rem 0.8rem !important;
+  padding: 0.65rem 0.9rem !important;
 }
-main .grid > div.rounded-xl .text-2xl,
-main .grid > div.rounded-xl .text-xl,
+main .grid > div.rounded-xl:not(.tc-kpi-card) .text-2xl,
+main .grid > div.rounded-xl:not(.tc-kpi-card) .text-xl,
 #tr-kpis-grid .text-xl {
-  font-size: 1.05rem !important;
+  font-size: 1.15rem !important;
   line-height: 1.3 !important;
-  margin-top: 0.1rem !important;
+  margin-top: 0.12rem !important;
 }
-main .grid > div.rounded-xl .text-lg {
-  font-size: 0.98rem !important;
+main .grid > div.rounded-xl:not(.tc-kpi-card) .text-lg {
+  font-size: 1.02rem !important;
   line-height: 1.25 !important;
 }
 
 .tc-kpi-card {
   position: relative;
   overflow: hidden;
-  padding: 0.62rem 0.85rem !important;
-  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, border-color 180ms ease;
+  padding: 0.82rem 1rem 0.72rem 1rem !important;
+  border-radius: 12px !important;
+  transition: transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 170ms ease, border-color 170ms ease;
 }
+.tc-kpi-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--kpi-accent, linear-gradient(90deg, #074F69, #0284c7));
+  opacity: 0.92;
+}
+.tc-kpi-accent-sky { --kpi-accent: linear-gradient(90deg, #0284c7, #38bdf8); }
+.tc-kpi-accent-indigo { --kpi-accent: linear-gradient(90deg, #074F69, #0ea5e9); }
+.tc-kpi-accent-amber { --kpi-accent: linear-gradient(90deg, #d97706, #f59e0b); }
+.tc-kpi-accent-emerald { --kpi-accent: linear-gradient(90deg, #059669, #10b981); }
+.tc-kpi-accent-rose { --kpi-accent: linear-gradient(90deg, #e11d48, #fb7185); }
+
 .tc-kpi-card:hover {
-  transform: translateY(-1.5px);
-  border-color: #cbd5e1 !important;
-  box-shadow:
-    0 2px 4px rgba(15, 23, 42, 0.03),
-    0 14px 28px -10px rgba(15, 23, 42, 0.08) !important;
+  transform: translateY(-2px);
+  border-color: var(--border-strong) !important;
+  box-shadow: var(--shadow-erp-hover) !important;
+}
+.tc-kpi-label {
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+html.dark-mode .tc-kpi-label {
+  color: #94a3b8;
+}
+.tc-kpi-value {
+  font-size: 1.52rem !important;
+  line-height: 1.2 !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.03em;
 }
 .tc-kpi-icon {
   width: 30px;
@@ -268,6 +437,7 @@ main .grid > div.rounded-xl .text-lg {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
 }
 
 /* ==========================================================================
@@ -322,66 +492,81 @@ html.dark-mode .tc-segmented > button.bg-brand-teal {
 }
 
 /* ==========================================================================
-   5. TABLAS "AIRY ENTERPRISE" (Adios cabeceras negras pesadas y hover neon)
+   5. DATA GRIDS ENTERPRISE ERP (SAP Fiori / Linear Grid Precision)
    ========================================================================== */
 html:not(.dark-mode) table thead.bg-brand-dark,
 html:not(.dark-mode) table thead.bg-slate-900,
 html:not(.dark-mode) table thead.bg-slate-800,
 html:not(.dark-mode) table thead tr.bg-brand-dark,
 html:not(.dark-mode) table thead tr.bg-slate-900 {
-  background-color: #e6f0f5 !important;
-  color: #1e3a5f !important;
-  border-bottom: 1.5px solid #c5d9e6 !important;
+  background: linear-gradient(180deg, #f8fafc 0%, #eef3f8 100%) !important;
+  color: #1e293b !important;
+  border-bottom: 1.5px solid #cbd5e1 !important;
 }
 html:not(.dark-mode) table thead.bg-brand-dark th,
 html:not(.dark-mode) table thead.bg-slate-900 th,
 html:not(.dark-mode) table thead.bg-slate-800 th,
 html:not(.dark-mode) table thead th {
-  background-color: #e6f0f5 !important;
-  color: #1e3a5f !important;
-  font-size: 10.5px !important;
-  font-weight: 700 !important;
+  background: linear-gradient(180deg, #f8fafc 0%, #eef3f8 100%) !important;
+  color: #334155 !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
   text-transform: uppercase;
-  letter-spacing: 0.045em;
-  padding-top: 0.65rem !important;
-  padding-bottom: 0.65rem !important;
-  border-bottom: 1.5px solid #c5d9e6 !important;
+  letter-spacing: 0.055em;
+  padding-top: 0.62rem !important;
+  padding-bottom: 0.62rem !important;
+  border-bottom: 1.5px solid #cbd5e1 !important;
+  border-right: 1px solid rgba(203, 213, 225, 0.35);
+}
+html:not(.dark-mode) table thead th:last-child {
+  border-right: none;
 }
 html.dark-mode table thead th {
-  background-color: #17253b !important;
+  background: linear-gradient(180deg, #162238 0%, #111b2e 100%) !important;
   color: #cbd5e1 !important;
-  font-size: 10.5px !important;
-  font-weight: 700 !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
   text-transform: uppercase;
-  letter-spacing: 0.045em;
+  letter-spacing: 0.055em;
   border-bottom: 1.5px solid #334155 !important;
+  border-right: 1px solid rgba(51, 65, 85, 0.45);
 }
 
 table tbody td {
-  padding-top: 0.58rem;
-  padding-bottom: 0.58rem;
+  padding-top: 0.56rem;
+  padding-bottom: 0.56rem;
 }
 
-/* Hover sutil de alta gama en lugar del turquesa saturado */
-html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not([class*="bg-slate-100"]):hover > td {
-  background-color: #e6eef6 !important;
-  color: #1e293b !important;
-  transition: background-color 100ms ease;
+/* Zebra striping sutil para lectura horizontal de grillas financieras anchas */
+html:not(.dark-mode) table tbody tr:nth-child(even):not(.tc-zone-hdr):not([class*="bg-"]) > td {
+  background-color: rgba(248, 250, 252, 0.72);
 }
-html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not([class*="bg-slate-100"]):hover > td:first-child {
-  box-shadow: inset 3px 0 0 #0284c7;
+
+/* Hover de grilla ERP con indicador lateral de fila activa */
+html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not(.tc-zone-hdr):hover > td {
+  background-color: #eff6ff !important;
+  color: #0f172a !important;
+  transition: background-color 90ms ease;
+}
+html:not(.dark-mode) table tbody tr:not([class*="bg-slate-900"]):not([class*="bg-brand-dark"]):not([class*="bg-slate-200"]):not(.tc-zone-hdr):hover > td:first-child {
+  box-shadow: inset 3.5px 0 0 #0284c7;
 }
 html.dark-mode table tbody tr:hover > td {
-  background-color: rgba(30, 41, 59, 0.65) !important;
+  background-color: rgba(30, 58, 95, 0.42) !important;
 }
 html.dark-mode table tbody tr:hover > td:first-child {
-  box-shadow: inset 3px 0 0 #38bdf8;
+  box-shadow: inset 3.5px 0 0 #38bdf8;
 }
 
-/* Contenedores de tabla con esquinas suaves */
+/* Contenedores de tabla con marco limpio ERP */
 main .overflow-x-auto.border {
   border-radius: 10px !important;
-  border-color: rgba(226, 232, 240, 0.85) !important;
+  border-color: #d5dfe9 !important;
+  background-color: #ffffff;
+}
+html.dark-mode main .overflow-x-auto.border {
+  border-color: #293548 !important;
+  background-color: #0f172a;
 }
 
 /* ==========================================================================

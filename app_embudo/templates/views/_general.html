@@ -1,48 +1,48 @@
 <!-- VISTA 1: TABLERO GENERAL -->
         <div id="vista-general" class="space-y-5">
           <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3.5">
-            <div class="tc-kpi-card bg-white rounded-xl border border-slate-200/85">
+            <div class="tc-kpi-card tc-kpi-accent-sky bg-white rounded-xl border border-slate-200/85">
               <div class="flex items-center justify-between gap-2">
-                <p class="text-[11px] font-semibold text-slate-500 tracking-tight">Cotizaciones Unicas</p>
-                <span class="tc-kpi-icon bg-slate-100 text-slate-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></span>
+                <p class="tc-kpi-label">Cotizaciones Unicas</p>
+                <span class="tc-kpi-icon bg-sky-50 text-sky-700"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></span>
               </div>
-              <p id="kpi-cot-u" class="text-[26px] leading-tight font-bold text-slate-900 mt-2">-</p>
+              <p id="kpi-cot-u" class="tc-kpi-value text-slate-900 mt-1.5">-</p>
               <div class="flex flex-wrap items-center justify-between gap-1 mt-2 pt-2 border-t border-slate-100">
                 <p id="kpi-cot-vig" class="text-[11px] font-medium text-slate-500">-</p>
                 <span id="kpi-mom-cot-u" class="hidden tc-mom-badge"></span>
               </div>
             </div>
 
-            <div class="tc-kpi-card bg-white rounded-xl border border-slate-200/85">
+            <div class="tc-kpi-card tc-kpi-accent-indigo bg-white rounded-xl border border-slate-200/85">
               <div class="flex items-center justify-between gap-2">
-                <p class="text-[11px] font-semibold text-slate-500 tracking-tight">Monto Cotizado</p>
-                <span class="tc-kpi-icon bg-slate-100 text-slate-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8V7m0 10v1m8-6a8 8 0 11-16 0 8 8 0 0116 0z"/></svg></span>
+                <p class="tc-kpi-label">Monto Cotizado (USD)</p>
+                <span class="tc-kpi-icon bg-slate-100 text-brand-teal"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8V7m0 10v1m8-6a8 8 0 11-16 0 8 8 0 0116 0z"/></svg></span>
               </div>
-              <p id="kpi-m-cot" class="text-[26px] leading-tight font-bold text-slate-900 mt-2">-</p>
+              <p id="kpi-m-cot" class="tc-kpi-value text-slate-900 mt-1.5">-</p>
               <div class="flex flex-wrap items-center justify-between gap-1 mt-2 pt-2 border-t border-slate-100">
                 <p id="kpi-conv-cot" class="text-[11px] font-medium text-slate-500">-</p>
                 <span id="kpi-mom-m-cot" class="hidden tc-mom-badge"></span>
               </div>
             </div>
 
-            <div class="tc-kpi-card bg-white rounded-xl border border-slate-200/85">
+            <div class="tc-kpi-card tc-kpi-accent-amber bg-white rounded-xl border border-slate-200/85">
               <div class="flex items-center justify-between gap-2">
-                <p class="text-[11px] font-semibold text-slate-500 tracking-tight">Pedidos Totales</p>
-                <span class="tc-kpi-icon bg-slate-100 text-slate-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg></span>
+                <p class="tc-kpi-label">Pedidos Totales</p>
+                <span class="tc-kpi-icon bg-amber-50 text-amber-700"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg></span>
               </div>
-              <p id="kpi-ped-u" class="text-[26px] leading-tight font-bold text-slate-900 mt-2">-</p>
+              <p id="kpi-ped-u" class="tc-kpi-value text-slate-900 mt-1.5">-</p>
               <div class="flex flex-wrap items-center justify-between gap-1 mt-2 pt-2 border-t border-slate-100">
-                <p id="kpi-ped-pend" class="text-[11px] font-medium text-amber-700">-</p>
+                <p id="kpi-ped-pend" class="text-[11px] font-semibold text-amber-700">-</p>
                 <span id="kpi-mom-ped-u" class="hidden tc-mom-badge"></span>
               </div>
             </div>
 
-            <div class="tc-kpi-card bg-white rounded-xl border border-slate-200/85">
+            <div class="tc-kpi-card tc-kpi-accent-emerald bg-white rounded-xl border border-slate-200/85">
               <div class="flex items-center justify-between gap-2">
-                <p class="text-[11px] font-semibold text-slate-500 tracking-tight">Facturado Neto Post-NC</p>
-                <span class="tc-kpi-icon bg-emerald-50 text-emerald-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></span>
+                <p class="tc-kpi-label">Facturado Neto Post-NC</p>
+                <span class="tc-kpi-icon bg-emerald-50 text-emerald-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></span>
               </div>
-              <p id="kpi-m-neto" class="text-[26px] leading-tight font-bold text-slate-900 mt-2">-</p>
+              <p id="kpi-m-neto" class="tc-kpi-value text-slate-900 mt-1.5">-</p>
               <div class="flex flex-wrap items-center justify-between gap-1 mt-2 pt-2 border-t border-slate-100">
                 <p id="kpi-conv-ped" class="text-[11px] font-medium text-slate-500">-</p>
                 <span id="kpi-mom-m-neto" class="hidden tc-mom-badge"></span>
@@ -50,12 +50,12 @@
               <p id="kpi-fac-real" class="text-[11px] text-brand-teal font-semibold mt-0.5 hidden"></p>
             </div>
 
-            <div class="tc-kpi-card bg-white rounded-xl border border-slate-200/85 col-span-2 sm:col-span-1">
+            <div class="tc-kpi-card tc-kpi-accent-rose bg-white rounded-xl border border-slate-200/85 col-span-2 sm:col-span-1">
               <div class="flex items-center justify-between gap-2">
-                <p class="text-[11px] font-semibold text-slate-500 tracking-tight">Notas de Credito</p>
-                <span class="tc-kpi-icon bg-rose-50 text-rose-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></span>
+                <p class="tc-kpi-label">Notas de Credito</p>
+                <span class="tc-kpi-icon bg-rose-50 text-rose-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></span>
               </div>
-              <p id="kpi-nc-usd" class="text-[26px] leading-tight font-bold text-rose-600 mt-2">-</p>
+              <p id="kpi-nc-usd" class="tc-kpi-value text-rose-600 mt-1.5">-</p>
               <div class="flex flex-wrap items-center justify-between gap-1 mt-2 pt-2 border-t border-slate-100">
                 <p id="kpi-nc-docs" class="text-[11px] font-medium text-slate-500">-</p>
                 <span id="kpi-mom-nc-usd" class="hidden tc-mom-badge"></span>

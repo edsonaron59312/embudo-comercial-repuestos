@@ -6,8 +6,18 @@
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
               </button>
               <div class="min-w-0">
-                <h1 id="page-title" class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 truncate">Tablero General - Embudo Comercial</h1>
-                <p id="sync-info" class="text-[11px] text-slate-500 truncate">Cargando...</p>
+                <div class="tc-erp-crumb-row no-print">
+                  <span class="tc-erp-suite-tag">SPRING ERP</span>
+                  <span id="erp-crumb-area" class="tc-erp-area-lbl">COMERCIAL · REPUESTOS</span>
+                  <span class="text-slate-300 text-[10px]">/</span>
+                  <span id="erp-crumb-code" class="tc-erp-code-tag">MOD-EMB-01</span>
+                  <span id="erp-live-conn-pill" class="tc-erp-live-pill" title="Sincronización automática activa contra Spring SQL Server">
+                    <span class="tc-erp-live-dot"></span>
+                    <span>SQL EN VIVO</span>
+                  </span>
+                </div>
+                <h1 id="page-title" class="text-sm sm:text-[17px] font-extrabold tracking-tight text-slate-900 truncate">Tablero General - Embudo Comercial</h1>
+                <p id="sync-info" class="text-[11px] text-slate-500 font-medium truncate">Cargando telemetría ERP...</p>
               </div>
             </div>
 
@@ -53,7 +63,10 @@
                 <span>Limpiar</span>
                 <span id="badge-cnt-filtros" class="hidden px-1.5 py-0.2 rounded-full bg-brand-teal text-white text-[10px] font-bold">0</span>
               </button>
-              <button id="btn-sync" onclick="ejecutarSync()" class="bg-brand-teal hover:bg-brand-teal text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg shadow-sm transition">Sincronizar Spring</button>
+              <button id="btn-sync" onclick="ejecutarSync()" class="bg-brand-teal hover:bg-brand-teal text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg shadow-sm transition">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                <span>Sincronizar Spring</span>
+              </button>
             </div>
           </div>
 
