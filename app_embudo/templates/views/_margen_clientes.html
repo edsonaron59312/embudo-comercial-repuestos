@@ -65,10 +65,10 @@
       </div>
 
       <div>
-        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Vinculadas</label>
-        <select id="mgc-intercompany" onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-2.5 py-1.5 rounded-lg border border-amber-300 text-xs font-semibold bg-amber-50 text-amber-950">
-          <option value="excluir" selected>Excluir Tracusa / Global Bus</option>
-          <option value="todos">Incluir Todas</option>
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Base / Vinculadas</label>
+        <select id="mgc-intercompany" onchange="window.cargarMargenClientes && window.cargarMargenClientes()" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white text-slate-800">
+          <option value="todos" selected>Oficial Velocímetros (Según Reglas)</option>
+          <option value="excluir">Excluir Vinculadas (Tracusa / Global Bus)</option>
           <option value="solo">Solo Vinculadas</option>
         </select>
       </div>
@@ -114,21 +114,19 @@
       <table class="w-full text-left border-collapse text-xs tc-compact-table">
         <thead class="bg-brand-dark text-white sticky top-0 z-10">
           <tr>
-            <th class="px-2.5 py-2 w-8 text-center"></th>
-            <th class="px-2.5 py-2 whitespace-nowrap">RUC / Cliente</th>
-            <th class="px-2.5 py-2 min-w-[230px]">Razón Social (ncliente)</th>
+            <th class="px-3 py-2 min-w-[260px]">Cliente · RUC (ncliente)</th>
             <th class="px-2.5 py-2 whitespace-nowrap">Asesor · Sede</th>
             <th class="px-2.5 py-2 text-center whitespace-nowrap">Docs</th>
             <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Facturación bruta antes de Notas de Crédito (montobrutoext)">Monto Bruto</th>
             <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Venta neta Sin IGV post-NC (montototalext)">Venta Neta</th>
-            <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Costo total en dólares (CostoDolar)">Costo USD</th>
+            <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Costo oficial Spring (PrecioUnitarioDolares × Cantidad)">Costo USD</th>
             <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Utilidad bruta en dólares (Venta Neta - Costo)">Margen USD</th>
-            <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Porcentaje de margen sobre Venta Neta">% MG</th>
+            <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Porcentaje de margen oficial sobre Venta Neta">% MG</th>
             <th class="px-2.5 py-2 text-right whitespace-nowrap" title="Puntos porcentuales que este cliente suma o resta al % MG total del vendedor">Impacto MG</th>
           </tr>
         </thead>
         <tbody id="mgc-tbody" class="divide-y divide-slate-200">
-          <tr><td colspan="11" class="px-4 py-8 text-center text-slate-400">Selecciona un asesor o periodo para analizar el margen por cliente...</td></tr>
+          <tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Selecciona un asesor o periodo para analizar el margen por cliente...</td></tr>
         </tbody>
         <tfoot id="mgc-tfoot"></tfoot>
       </table>

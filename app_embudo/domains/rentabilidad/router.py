@@ -999,6 +999,13 @@ def _cargar_df_margen_clientes_base(
                 params = [anno_v, mes_v]
                 etiqueta = f"Periodo {ym_def}"
 
+        has_costo_mast = "costo_maestro_usd" in cols_exist
+        costo_expr = (
+            f"COALESCE({cols_exist['costo_maestro_usd']}, 0) AS costo_oficial_usd"
+            if has_costo_mast
+            else (_sel_col("costo_usd", "0").replace(" AS costo_usd", " AS costo_oficial_usd"))
+        )
+
         select_exprs = ", ".join([
             _sel_col("fecha", "''"),
             _sel_col("fecha_hora", "''"),
@@ -1017,7 +1024,7 @@ def _cargar_df_margen_clientes_base(
             _sel_col("venta_bruta_usd", "0"),
             _sel_col("notas_credito_usd", "0"),
             _sel_col("venta_neta_usd", "0"),
-            _sel_col("costo_usd", "0"),
+            costo_expr,
         ])
 
         df = pd.read_sql_query(
@@ -1032,6 +1039,8 @@ def _cargar_df_margen_clientes_base(
 
     if df.empty:
         return df, etiqueta
+
+    df["costo_usd"] = pd.to_numeric(df["costo_oficial_usd"], errors="coerce").fillna(0.0)
 
     for col in ("cantidad", "venta_bruta_usd", "notas_credito_usd", "venta_neta_usd", "costo_usd"):
         df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
@@ -1154,7 +1163,7 @@ def listar_margen_clientes(
     solo_bajos: int = 0,
     incluir_nc: int = 1,
     reglas: int = 1,
-    filtro_intercompany: str = "excluir",
+    filtro_intercompany: str = "todos",
     scope: DataScope = Depends(get_data_scope),
 ):
     if not (scope.ver_costos and scope.ver_margen):
@@ -1227,7 +1236,7 @@ def listar_margen_clientes(
         if abs(vn) < 0.01 and abs(cs) < 0.01:
             continue
         mg = round(vn - cs, 2)
-        mp = round((mg / vn) * 100.0, 1) if vn > 0 else 0.0
+        mp = round((mg / vn) * 100.0, 2) if vn > 0 else 0.0
         ca = str(ra["Cod_Asesor_Norm"])
         asesores_out.append({
             "cod": ca,
@@ -1305,7 +1314,19 @@ def listar_margen_clientes(
             continue
 
         mg = round(neta - costo, 2)
-        mg_pct = round((mg / neta) * 100.0, 2) if neta > 0 else (-100.0 if (neta <= 0 and mg < 0) else 0.0)
+        ckey = str(r["cliente_key"])
+        n_nc = int(docs_nc_map.get(ckey, 0))
+        n_tot = int(r["docs_total"] or 0)
+        n_fa = max(0, n_tot - n_nc)
+
+        es_devolucion_pura = (neta < 0) and (bruta < 0.01 or n_fa == 0)
+        if neta > 0:
+            mg_pct = round((mg / neta) * 100.0, 2)
+        elif neta < 0:
+            # En devolucion neta (NC de factura de otro mes), mostrar el % MG real del documento devuelto
+            mg_pct = round(((abs(neta) - abs(costo)) / abs(neta)) * 100.0, 2)
+        else:
+            mg_pct = 0.0
 
         # Cuantos puntos porcentuales mueve este cliente al % MG total del asesor/seleccion
         rem_neta = tot_neta - neta
@@ -1313,18 +1334,14 @@ def listar_margen_clientes(
         mg_pct_sin_cli = (rem_mg / rem_neta * 100.0) if rem_neta > 1.0 else tot_mg_pct
         impacto_pts = round(tot_mg_pct - mg_pct_sin_cli, 2)
 
-        es_bajo = (neta > 0.5 and mg_pct < umbral_mg) or (mg < -0.5)
+        # Solo marcar como "MG BAJO" ventas reales con margen bajo o perdida comercial real (no devoluciones NC puras de margen normal)
+        es_bajo = (not es_devolucion_pura) and ((neta > 0.5 and mg_pct < umbral_mg) or (neta >= 0 and mg < -0.5))
         if es_bajo:
             cnt_bajos += 1
             neta_sin_bajos -= neta
             costo_sin_bajos -= costo
-        if mg < -0.01 or (neta > 0 and mg_pct < 0):
+        if (not es_devolucion_pura) and (mg < -0.01 or (neta > 0 and mg_pct < 0)):
             cnt_neg += 1
-
-        ckey = str(r["cliente_key"])
-        n_nc = int(docs_nc_map.get(ckey, 0))
-        n_tot = int(r["docs_total"] or 0)
-        n_fa = max(0, n_tot - n_nc)
 
         clientes_all.append({
             "cliente_key": ckey,
@@ -1343,9 +1360,10 @@ def listar_margen_clientes(
             "venta_neta_usd": neta,
             "costo_usd": costo,
             "margen_usd": mg,
-            "mg_pct": round(mg_pct, 1),
+            "mg_pct": mg_pct,
             "impacto_mg_pts": impacto_pts,
             "es_bajo": bool(es_bajo),
+            "es_nc_pura": bool(es_devolucion_pura),
         })
 
     mg_sin_bajos_pct = (
@@ -1373,8 +1391,8 @@ def listar_margen_clientes(
             "venta_neta_usd": round(tot_neta, 2),
             "costo_usd": round(tot_costo, 2),
             "margen_usd": round(tot_mg, 2),
-            "mg_pct": round(tot_mg_pct, 1),
-            "mg_sin_bajos_pct": round(mg_sin_bajos_pct, 1),
+            "mg_pct": round(tot_mg_pct, 2),
+            "mg_sin_bajos_pct": round(mg_sin_bajos_pct, 2),
             "arrastre_bajos_pts": arrastre_pts,
         },
         "clientes": salida,
@@ -1394,7 +1412,7 @@ def obtener_detalle_margen_cliente(
     asesor: str = "",
     incluir_nc: int = 1,
     reglas: int = 1,
-    filtro_intercompany: str = "excluir",
+    filtro_intercompany: str = "todos",
     scope: DataScope = Depends(get_data_scope),
 ):
     if not (scope.ver_costos and scope.ver_margen):
@@ -1478,7 +1496,7 @@ def obtener_detalle_margen_cliente(
         mg = round(neta - costo, 2)
         es_nc_item = (tipo == "NC") or (neta < 0)
         if abs(neta) > 0.01:
-            mg_pct = round(((abs(neta) - abs(costo)) / abs(neta)) * 100.0, 1) if es_nc_item else round((mg / neta) * 100.0, 1)
+            mg_pct = round(((abs(neta) - abs(costo)) / abs(neta)) * 100.0, 2) if es_nc_item else round((mg / neta) * 100.0, 2)
         else:
             mg_pct = 0.0
 
@@ -1539,9 +1557,9 @@ def obtener_detalle_margen_cliente(
         fa["margen_usd"] = round(fa["venta_neta_usd"] - fa["costo_usd"], 2)
         if abs(fa["venta_neta_usd"]) > 0.01:
             if fa["tipo"] == "NC" or fa["venta_neta_usd"] < 0:
-                fa["mg_pct"] = round(((abs(fa["venta_neta_usd"]) - abs(fa["costo_usd"])) / abs(fa["venta_neta_usd"])) * 100.0, 1)
+                fa["mg_pct"] = round(((abs(fa["venta_neta_usd"]) - abs(fa["costo_usd"])) / abs(fa["venta_neta_usd"])) * 100.0, 2)
             else:
-                fa["mg_pct"] = round((fa["margen_usd"] / fa["venta_neta_usd"]) * 100.0, 1)
+                fa["mg_pct"] = round((fa["margen_usd"] / fa["venta_neta_usd"]) * 100.0, 2)
         else:
             fa["mg_pct"] = 0.0
         facturas_out.append(fa)

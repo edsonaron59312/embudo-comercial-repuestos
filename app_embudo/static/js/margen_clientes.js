@@ -35,21 +35,24 @@
     return sign + "$" + Math.round(Math.abs(n)).toLocaleString("en-US");
   }
 
-  function _badgeMgPct(pct, umbral) {
+  function _badgeMgPct(pct, umbral, esNcPura) {
     const p = Number(pct || 0);
+    if (esNcPura) {
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-purple-50 text-purple-800 border border-purple-200" title="Nota de Crédito de devolución (margen original del documento: ${p.toFixed(2)}%)">NC · ${p.toFixed(2)}%</span>`;
+    }
     if (p < 0) {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-rose-600 text-white">${p.toFixed(1)}%</span>`;
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-rose-600 text-white">${p.toFixed(2)}%</span>`;
     }
     if (p < Math.min(15, umbral)) {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-amber-300/90 text-amber-950 border border-amber-500">${p.toFixed(1)}%</span>`;
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-amber-300/90 text-amber-950 border border-amber-500">${p.toFixed(2)}%</span>`;
     }
     if (p < umbral) {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">${p.toFixed(1)}%</span>`;
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">${p.toFixed(2)}%</span>`;
     }
     if (p >= 35) {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">${p.toFixed(1)}%</span>`;
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">${p.toFixed(2)}%</span>`;
     }
-    return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">${p.toFixed(1)}%</span>`;
+    return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">${p.toFixed(2)}%</span>`;
   }
 
   function _leerQueryFiltros() {
@@ -64,7 +67,7 @@
     const aseLocal = (document.getElementById("mgc-asesor")?.value || "").trim();
     const umbral = Number(document.getElementById("mgc-umbral")?.value || 20);
     const soloBajos = (document.getElementById("mgc-solo-bajos")?.value || "0").trim();
-    const inter = (document.getElementById("mgc-intercompany")?.value || "excluir").trim();
+    const inter = (document.getElementById("mgc-intercompany")?.value || "todos").trim();
     const incNc = document.getElementById("mgc-inc-nc")?.checked ? "1" : "0";
     const regOn = typeof aplicarReglas !== "undefined" ? (aplicarReglas ? "1" : "0") : "1";
 
@@ -166,7 +169,7 @@
 
     const { qs } = _leerQueryFiltros();
     tbody.innerHTML =
-      '<tr><td colspan="11" class="px-4 py-8 text-center text-slate-400 font-medium">Consultando facturación, costos y márgenes por cliente...</td></tr>';
+      '<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400 font-medium">Consultando facturación, costos y márgenes por cliente...</td></tr>';
 
     try {
       const res = await fetch("/api/margen_clientes?" + qs.toString(), {
@@ -174,7 +177,7 @@
       });
       if (res.status === 403) {
         tbody.innerHTML =
-          '<tr><td colspan="11" class="px-4 py-8 text-center text-rose-600 font-bold">Tu rol actual no tiene permisos para auditar costos por cliente.</td></tr>';
+          '<tr><td colspan="9" class="px-4 py-8 text-center text-rose-600 font-bold">Tu rol actual no tiene permisos para auditar costos por cliente.</td></tr>';
         return;
       }
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -188,7 +191,7 @@
     } catch (err) {
       if (err && err.name === "AbortError") return;
       tbody.innerHTML =
-        '<tr><td colspan="11" class="px-4 py-8 text-center text-rose-600">Error al consultar margen por cliente.</td></tr>';
+        '<tr><td colspan="9" class="px-4 py-8 text-center text-rose-600">Error al consultar margen por cliente.</td></tr>';
     }
   }
   window.cargarMargenClientes = cargarMargenClientes;
@@ -204,7 +207,7 @@
         prev && (prev === a.cod || prev.toUpperCase() === String(a.nombre || "").toUpperCase())
           ? "selected"
           : "";
-      html += `<option value="${_esc(a.cod)}" ${selAttr}>${_esc(a.nombre)} — MG ${Number(a.mg_pct || 0).toFixed(1)}%${_esc(tagBajos)}</option>`;
+      html += `<option value="${_esc(a.cod)}" ${selAttr}>${_esc(a.nombre)} — MG ${Number(a.mg_pct || 0).toFixed(2)}%${_esc(tagBajos)}</option>`;
     });
     sel.innerHTML = html;
   }
@@ -236,29 +239,29 @@
       </div>
 
       <div class="tc-kpi-card tc-kpi-accent-amber bg-white rounded-xl border border-slate-200">
-        <p class="tc-kpi-label">Costo Total (CostoDolar)</p>
-        <p class="tc-kpi-value text-slate-900">${_fmt0(k.costo_usd)}</p>
+        <p class="tc-kpi-label">Costo Oficial (CostoDolar)</p>
+        <p class="tc-kpi-value text-slate-900">${_fmt2(k.costo_usd)}</p>
         <div class="border-t border-slate-100 text-[11px] text-slate-500 font-medium">
-          Ratio Costo/Venta: ${k.venta_neta_usd > 0 ? (100 - mgPct).toFixed(1) : "0.0"}%
+          Ratio Costo/Venta: ${k.venta_neta_usd > 0 ? (100 - mgPct).toFixed(2) : "0.00"}%
         </div>
       </div>
 
       <div class="tc-kpi-card tc-kpi-accent-emerald bg-white rounded-xl border border-slate-200">
-        <p class="tc-kpi-label">Margen Total · % MG</p>
+        <p class="tc-kpi-label">Margen Oficial · % MG</p>
         <div class="flex items-baseline justify-between gap-2">
-          <p class="tc-kpi-value ${k.margen_usd < 0 ? "text-rose-700" : "text-emerald-800"}">${_fmt0(k.margen_usd)}</p>
-          <span class="px-2 py-0.5 rounded-md text-xs font-extrabold ${mgPct >= 35 ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}">${mgPct.toFixed(1)}%</span>
+          <p class="tc-kpi-value ${k.margen_usd < 0 ? "text-rose-700" : "text-emerald-800"}">${_fmt2(k.margen_usd)}</p>
+          <span class="px-2 py-0.5 rounded-md text-xs font-extrabold ${mgPct >= 35 ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}">${mgPct.toFixed(2)}%</span>
         </div>
         <div class="border-t border-slate-100 text-[11px] text-slate-500 font-medium">
-          Utilidad bruta real post-NC
+          Cuadre 100% con Velocímetros
         </div>
       </div>
 
       <div class="tc-kpi-card tc-kpi-accent-rose bg-white rounded-xl border border-slate-200 col-span-2 sm:col-span-1">
         <p class="tc-kpi-label">Arrastre por Clientes MG Bajo</p>
-        <p class="tc-kpi-value ${drag < -0.05 ? "text-rose-600" : "text-slate-800"}">${drag <= 0 ? drag.toFixed(1) : "+" + drag.toFixed(1)} pts</p>
+        <p class="tc-kpi-value ${drag < -0.05 ? "text-rose-600" : "text-slate-800"}">${drag <= 0 ? drag.toFixed(2) : "+" + drag.toFixed(2)} pts</p>
         <div class="border-t border-slate-100 text-[11px] text-slate-600 font-medium">
-          Sin esos ${bajos} cli. el MG sería <strong>${mgSin.toFixed(1)}%</strong>
+          Sin esos ${bajos} cli. el MG sería <strong>${mgSin.toFixed(2)}%</strong>
         </div>
       </div>
     `;
@@ -275,7 +278,8 @@
       );
     }
     if (_mgcOrden === "mg_asc") {
-      arr.sort((a, b) => a.mg_pct - b.mg_pct || b.venta_neta_usd - a.venta_neta_usd);
+      // Poner ventas reales de menor % MG primero y devoluciones NC puras al final
+      arr.sort((a, b) => (Number(Boolean(a.es_nc_pura)) - Number(Boolean(b.es_nc_pura))) || (a.mg_pct - b.mg_pct) || (b.venta_neta_usd - a.venta_neta_usd));
     } else if (_mgcOrden === "arrastre") {
       arr.sort((a, b) => a.impacto_mg_pts - b.impacto_mg_pts || a.mg_pct - b.mg_pct);
     } else {
@@ -294,7 +298,7 @@
 
     if (!lista.length) {
       tbody.innerHTML =
-        '<tr><td colspan="11" class="px-4 py-8 text-center text-slate-400">No se encontraron clientes para los filtros seleccionados.</td></tr>';
+        '<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">No se encontraron clientes para los filtros seleccionados.</td></tr>';
       tfoot.innerHTML = "";
       return;
     }
@@ -319,7 +323,7 @@
       const abierto = Boolean(expState);
 
       let rowCls = "cursor-pointer transition";
-      if (c.margen_usd < 0 || c.mg_pct < 0) {
+      if (!c.es_nc_pura && (c.margen_usd < 0 || c.mg_pct < 0)) {
         rowCls += " tc-mgcli-row-loss";
       } else if (c.es_bajo) {
         rowCls += " tc-mgcli-row-warn";
@@ -328,7 +332,7 @@
       const imp = Number(c.impacto_mg_pts || 0);
       const impHtml =
         imp <= -0.15
-          ? `<span class="font-extrabold text-rose-700" title="Este cliente le baja ${Math.abs(imp).toFixed(2)} puntos al % MG del vendedor">${imp.toFixed(2)} pts</span>`
+          ? `<span class="font-extrabold text-rose-700" title="Este cliente mueve ${imp.toFixed(2)} puntos el % MG del vendedor">${imp.toFixed(2)} pts</span>`
           : imp >= 0.15
           ? `<span class="font-semibold text-emerald-700">+${imp.toFixed(2)} pts</span>`
           : `<span class="text-slate-400">${imp >= 0 ? "+" : ""}${imp.toFixed(2)}</span>`;
@@ -338,16 +342,19 @@
 
       rowsHtml.push(`
         <tr class="${rowCls}" data-mgc-ckey="${ckeyAttr}" onclick="window.toggleDetalleMargenCliente(this.getAttribute('data-mgc-ckey'))">
-          <td class="px-2 py-2 text-center">
-            <span class="inline-flex items-center justify-center w-5 h-5 rounded border ${abierto ? "bg-brand-dark text-white border-brand-dark" : "bg-white text-slate-700 border-slate-300"} font-mono text-xs font-bold leading-none select-none">
-              ${abierto ? "&minus;" : "+"}
-            </span>
-          </td>
-          <td class="px-2.5 py-2 font-mono text-[11px] font-bold text-slate-700 whitespace-nowrap">${_esc(c.cliente_ruc || "-")}</td>
-          <td class="px-2.5 py-2 font-bold text-slate-900">
-            <div class="flex items-center gap-1.5">
-              <span class="truncate max-w-[310px]" title="${_esc(c.cliente_nombre)}">${_esc(c.cliente_nombre)}</span>
-              ${c.es_bajo ? '<span class="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-amber-500/20 text-amber-950 border border-amber-500/40 shrink-0">MG BAJO</span>' : ""}
+          <td class="px-3 py-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="inline-flex items-center justify-center w-5 h-5 rounded border ${abierto ? "bg-brand-dark text-white border-brand-dark" : "bg-white text-slate-700 border-slate-300"} font-mono text-xs font-bold leading-none select-none shrink-0">
+                ${abierto ? "&minus;" : "+"}
+              </span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-bold text-slate-900 truncate max-w-[330px]" title="${_esc(c.cliente_nombre)}">${_esc(c.cliente_nombre)}</span>
+                  ${c.es_bajo ? '<span class="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-amber-500/20 text-amber-950 border border-amber-500/40 shrink-0">MG BAJO</span>' : ""}
+                  ${c.es_nc_pura ? '<span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-purple-100 text-purple-800 border border-purple-200 shrink-0">DEVOLUCIÓN NC</span>' : ""}
+                </div>
+                ${c.cliente_ruc ? `<div class="text-[10px] font-mono text-slate-400 leading-tight">RUC ${_esc(c.cliente_ruc)}</div>` : ""}
+              </div>
             </div>
           </td>
           <td class="px-2.5 py-2 text-[11px] text-slate-600 whitespace-nowrap">
@@ -356,10 +363,10 @@
           </td>
           <td class="px-2.5 py-2 text-center text-[11px] whitespace-nowrap">${docsTxt}</td>
           <td class="px-2.5 py-2 text-right font-medium text-slate-700 whitespace-nowrap">${_fmt2(c.monto_bruto_usd)}</td>
-          <td class="px-2.5 py-2 text-right font-bold text-slate-900 whitespace-nowrap">${_fmt2(c.venta_neta_usd)}</td>
+          <td class="px-2.5 py-2 text-right font-bold ${c.venta_neta_usd < 0 ? "text-rose-700" : "text-slate-900"} whitespace-nowrap">${_fmt2(c.venta_neta_usd)}</td>
           <td class="px-2.5 py-2 text-right font-medium text-slate-700 whitespace-nowrap">${_fmt2(c.costo_usd)}</td>
           <td class="px-2.5 py-2 text-right font-extrabold ${c.margen_usd < 0 ? "text-rose-700" : "text-slate-900"} whitespace-nowrap">${_fmt2(c.margen_usd)}</td>
-          <td class="px-2.5 py-2 text-right whitespace-nowrap">${_badgeMgPct(c.mg_pct, umbral)}</td>
+          <td class="px-2.5 py-2 text-right whitespace-nowrap">${_badgeMgPct(c.mg_pct, umbral, c.es_nc_pura)}</td>
           <td class="px-2.5 py-2 text-right text-[11px] whitespace-nowrap">${impHtml}</td>
         </tr>
       `);
@@ -371,11 +378,10 @@
 
     tbody.innerHTML = rowsHtml.join("");
 
-    const totPct = sumNeto > 0 ? ((sumMg / sumNeto) * 100).toFixed(1) : "0.0";
+    const totPct = sumNeto > 0 ? ((sumMg / sumNeto) * 100).toFixed(2) : "0.00";
     tfoot.innerHTML = `
       <tr class="tc-compact-tfoot font-extrabold text-xs">
-        <td class="px-2.5 py-2.5"></td>
-        <td colspan="3" class="px-2.5 py-2.5">TOTAL FILTRADO (${fmtInt(lista.length)} clientes)</td>
+        <td colspan="2" class="px-3 py-2.5">TOTAL OFICIAL (${fmtInt(lista.length)} clientes)</td>
         <td class="px-2.5 py-2.5 text-center whitespace-nowrap">${fmtInt(sumFa)} FA${sumNc > 0 ? ` / ${fmtInt(sumNc)} NC` : ""}</td>
         <td class="px-2.5 py-2.5 text-right whitespace-nowrap">${_fmt2(sumBruto)}</td>
         <td class="px-2.5 py-2.5 text-right whitespace-nowrap">${_fmt2(sumNeto)}</td>
@@ -391,7 +397,7 @@
     if (expState.loading) {
       return `
         <tr class="bg-slate-50">
-          <td colspan="11" class="px-6 py-4 text-xs text-slate-500 font-medium">
+          <td colspan="9" class="px-6 py-4 text-xs text-slate-500 font-medium">
             Cargando facturas amarradas y repuestos comprados por <strong>${_esc(cli.cliente_nombre)}</strong>...
           </td>
         </tr>
@@ -429,7 +435,7 @@
               <span class="font-mono font-bold">${_esc(fa.nro_documento)}</span>
               <span class="opacity-75 text-[10px]">${_esc(fa.fecha)}</span>
               <span class="font-extrabold">${_fmt2(fa.venta_neta_usd)}</span>
-              <span class="text-[10px] font-bold">(${Number(fa.mg_pct || 0).toFixed(1)}% MG)</span>
+              <span class="text-[10px] font-bold">(${Number(fa.mg_pct || 0).toFixed(2)}% MG)</span>
             </button>
             <button type="button" onclick="event.stopPropagation(); if(typeof descargarFacturaPDF==='function') descargarFacturaPDF('${compSafe}', 0);" title="Ver PDF del comprobante" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-sky-100 text-sky-800 hover:bg-sky-700 hover:text-white transition">PDF</button>
             <button type="button" onclick="event.stopPropagation(); if(typeof descargarFacturaPDF==='function') descargarFacturaPDF('${compSafe}', 1);" title="Descargar PDF" class="px-1 py-0.5 rounded text-[9.5px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-300 hover:text-slate-900 transition">&darr;</button>
@@ -462,7 +468,7 @@
                 <td class="px-2.5 py-1.5 text-right font-bold text-slate-900 whitespace-nowrap">${_fmt2(it.venta_neta_usd)}</td>
                 <td class="px-2.5 py-1.5 text-right text-slate-700 whitespace-nowrap">${_fmt2(it.costo_usd)}</td>
                 <td class="px-2.5 py-1.5 text-right font-extrabold ${it.margen_usd < 0 ? "text-rose-700" : "text-slate-900"} whitespace-nowrap">${_fmt2(it.margen_usd)}</td>
-                <td class="px-2.5 py-1.5 text-right whitespace-nowrap">${_badgeMgPct(it.mg_pct, umbral)}</td>
+                <td class="px-2.5 py-1.5 text-right whitespace-nowrap">${_badgeMgPct(it.mg_pct, umbral, esNc)}</td>
               </tr>
             `;
           })
@@ -472,7 +478,7 @@
     const ckeySafe = _esc(cli.cliente_key);
     return `
       <tr class="bg-slate-100/85 border-y-2 border-sky-200">
-        <td colspan="11" class="p-3">
+        <td colspan="9" class="p-3">
           <div class="rounded-xl bg-white border border-slate-200 p-3 shadow-sm space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div class="flex flex-wrap items-center gap-2">
@@ -583,11 +589,11 @@
         Number((c.venta_neta_usd || 0).toFixed(2)),
         Number((c.costo_usd || 0).toFixed(2)),
         Number((c.margen_usd || 0).toFixed(2)),
-        `${Number(c.mg_pct || 0).toFixed(1)}%`,
+        `${Number(c.mg_pct || 0).toFixed(2)}%`,
         `${Number(c.impacto_mg_pts || 0).toFixed(2)} pts`,
       ];
     });
-    const totPct = sN > 0 ? ((sM / sN) * 100).toFixed(1) : "0.0";
+    const totPct = sN > 0 ? ((sM / sN) * 100).toFixed(2) : "0.00";
     filas.push([
       `TOTAL (${lista.length} clientes)`,
       "", "", "", "", "",
