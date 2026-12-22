@@ -353,6 +353,23 @@ def index(request: Request):
     )
 
 
+@app.get("/sw.js")
+def service_worker():
+    sw_path = os.path.join(STATIC_DIR, "sw.js")
+    if not os.path.exists(sw_path):
+        return Response(content="", status_code=404, media_type="application/javascript")
+    with open(sw_path, "r", encoding="utf-8") as fh:
+        content = fh.read()
+    return Response(
+        content=content,
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "no-cache",
+            "Service-Worker-Allowed": "/",
+        },
+    )
+
+
 @app.get("/api/health")
 def api_health():
     sync_info = get_sync_status_summary(limit_runs=1)

@@ -5,7 +5,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Tracto Pulso" />
   <link rel="manifest" href="{{ asset_url('manifest.json') if asset_url is defined else '/static/manifest.json' }}" />
-  <link rel="icon" type="image/png" href="{{ asset_url('img/logo_tracto.png') if asset_url is defined else '/static/img/logo_tracto.png' }}" />
+  <link rel="icon" type="image/png" href="{{ asset_url('img/icon-192.png') if asset_url is defined else '/static/img/icon-192.png' }}" />
+  <link rel="apple-touch-icon" href="{{ asset_url('img/icon-192.png') if asset_url is defined else '/static/img/icon-192.png' }}" />
   <title>TRACTO PULSO · Inteligencia Comercial | Tractocamiones USA</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,6 +14,7 @@
   <link rel="stylesheet" href="{{ asset_url('css/tailwind.min.css') if asset_url is defined else '/static/css/tailwind.min.css?v=1' }}" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <link rel="stylesheet" href="{{ asset_url('css/app.css') if asset_url is defined else '/static/css/app.css?v=62' }}" />
+  <link rel="stylesheet" href="{{ asset_url('css/mobile.css') if asset_url is defined else '/static/css/mobile.css?v=1' }}" />
   <script>(function(){try{if(!localStorage.getItem('tc_auth_token')){document.documentElement.classList.add('tc-auth-locked');}}catch(e){}})();</script>
   <script>(function(){try{if(localStorage.getItem('tc_theme_mode')==='dark'){document.documentElement.classList.add('dark-mode');}}catch(_){}})();</script>
 </head>

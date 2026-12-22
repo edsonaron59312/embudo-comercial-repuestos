@@ -55,3 +55,10 @@ tools/*.exe
 /ocultar_*.py
 /patch_*.py
 /reporte_*.py
+
+# Compilacion Android (Gradle)
+mobile_android/.gradle/
+mobile_android/build/
+mobile_android/app/build/
+mobile_android/local.properties
+

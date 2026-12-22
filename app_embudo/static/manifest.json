@@ -1,18 +1,61 @@
 {
+  "id": "/?source=pwa",
   "name": "TRACTO PULSO · Inteligencia Comercial",
   "short_name": "Tracto Pulso",
-  "description": "Plataforma analitica comercial, metas por zona y rentabilidad de repuestos conectada a Spring ERP.",
+  "description": "Plataforma analítica comercial, metas por zona, almacén, pricing IA y Pulso IA conectados a Spring ERP.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#0b1324",
   "theme_color": "#074F69",
   "orientation": "any",
+  "lang": "es-PE",
+  "categories": ["business", "productivity", "finance"],
   "icons": [
     {
-      "src": "/static/img/logo_tracto.png",
+      "src": "/static/img/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/img/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/static/img/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Tablero General",
+      "short_name": "General",
+      "url": "/#general",
+      "icons": [{ "src": "/static/img/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Metas y Rentabilidad",
+      "short_name": "Metas",
+      "url": "/#velocimetros",
+      "icons": [{ "src": "/static/img/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Stock y Precio Live",
+      "short_name": "Stock Live",
+      "url": "/#consulta_stock",
+      "icons": [{ "src": "/static/img/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Evolutivo Almacén",
+      "short_name": "Almacén",
+      "url": "/#almacen",
+      "icons": [{ "src": "/static/img/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }
