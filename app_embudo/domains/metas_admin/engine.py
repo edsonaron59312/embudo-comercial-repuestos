@@ -264,7 +264,8 @@ def enriquecer_df_metas_diarias_con_db(df_base: Optional[pd.DataFrame]) -> pd.Da
             pares_existentes = set(zip(df["Mes"].astype(str), df["Cod_Asesor_Norm"].astype(str)))
 
         for (per, cod), ov in overrides.items():
-            meta_eff = float(ov["meta_venta_usd"]) if ov["estado"] == "ACTIVO" else 0.0
+            # Conservar meta historica > 0 incluso si el asesor figura INACTIVO (meses trabajados).
+            meta_eff = max(0.0, float(ov["meta_venta_usd"] or 0.0))
 
             if (per, cod) in pares_existentes:
                 mask = (df["Mes"] == per) & (df["Cod_Asesor_Norm"] == cod)
@@ -427,8 +428,7 @@ def _sincronizar_cuotas_velocimetro_sqlite(cambios: List[dict]):
         per = str(c["periodo"]).replace("_", "-")
         a_i, m_i = int(per[:4]), int(per[5:7])
         cod = norm_cod_asesor(c["cod_asesor"])
-        est = str(c.get("estado") or "ACTIVO").upper()
-        cuota = float(c.get("meta_venta_usd") or 0.0) if est == "ACTIVO" else 0.0
+        cuota = max(0.0, float(c.get("meta_venta_usd") or 0.0))
         por_mes.setdefault((a_i, m_i), {})[cod] = round(cuota, 2)
 
     import time
@@ -614,7 +614,7 @@ def obtener_matriz_metas_anual(anio: int = 2026) -> dict:
             per_m = f"{anio_req}-{m:02d}"
             if (per_m, ck) in overrides:
                 ov_m = overrides[(per_m, ck)]
-                val_m = ov_m["meta_venta_usd"] if ov_m["estado"] == "ACTIVO" else 0.0
+                val_m = max(0.0, float(ov_m["meta_venta_usd"] or 0.0))
                 fte_m = "DB"
             else:
                 val_m = excel_map.get((anio_req, ck, m), 0.0)
@@ -629,7 +629,7 @@ def obtener_matriz_metas_anual(anio: int = 2026) -> dict:
             p26 = f"2026-{m:02d}"
             if (p26, ck) in overrides:
                 ov26 = overrides[(p26, ck)]
-                v26_m = ov26["meta_venta_usd"] if ov26["estado"] == "ACTIVO" else 0.0
+                v26_m = max(0.0, float(ov26["meta_venta_usd"] or 0.0))
             else:
                 v26_m = excel_map.get((2026, ck, m), 0.0)
             metas_2026_ref.append(round(v26_m, 2))

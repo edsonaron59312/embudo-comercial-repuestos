@@ -1803,7 +1803,9 @@ def api_matriz_anual_2026(
                         m_cfg = int(per_txt[5:7])
                         c_cfg_k = _norm_cod(r["cod_asesor"])
                         est_cfg = str(r["estado"] or "ACTIVO").strip().upper()
-                        mv_cfg = float(r["meta_venta_usd"] or 0.0) if est_cfg == "ACTIVO" else 0.0
+                        # Conservar la meta historica del mes aunque el asesor luego haya pasado a INACTIVO.
+                        # Si en un mes no corresponde meta, el registro debe tener meta_venta_usd = 0.
+                        mv_cfg = float(r["meta_venta_usd"] or 0.0)
                         metas_mes_map[(c_cfg_k, m_cfg)] = mv_cfg
                         meta_cfg_extra_info[c_cfg_k] = {
                             "nombre": str(r["asesor"] or "").strip(),

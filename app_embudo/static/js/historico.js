@@ -737,10 +737,11 @@ function renderMatrizAnual2026() {
     setTxt('m26-kpi-meta', _m26USD0(ytdMeta));
     setTxt('m26-kpi-cumpl', `Cumplimiento anual: ${cumplYtd}%`);
 
-    setTxt('m26-lbl-kpi3', 'Falta Cerrar Anio');
-    setTxt('m26-kpi-falta-anio', _m26USD0(faltaAnio));
+    const brechaAnio = ytdVenta - ytdMeta;
+    setTxt('m26-lbl-kpi3', faltaAnio > 0 ? 'Falta Cerrar Anio' : 'Excedente Meta Anual');
+    setTxt('m26-kpi-falta-anio', faltaAnio > 0 ? _m26USD0(faltaAnio) : ('+' + _m26USD0(Math.max(0, brechaAnio))));
     const elK3 = document.getElementById('m26-kpi-falta-anio');
-    if (elK3) elK3.className = 'text-lg font-bold text-rose-700 mt-0.5';
+    if (elK3) elK3.className = `text-lg font-bold mt-0.5 ${faltaAnio > 0 ? 'text-rose-700' : 'text-emerald-700'}`;
     setTxt('m26-kpi-asesores', `${filas.length} asesores (${cntActivos} activos, ${cntInactivos} inactivos)`);
 
     setTxt('m26-lbl-kpi4', 'Diciembre en Vivo');
