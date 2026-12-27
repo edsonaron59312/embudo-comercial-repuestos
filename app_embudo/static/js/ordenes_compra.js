@@ -91,6 +91,48 @@
     return subParts.length ? `<div class="flex flex-col items-center gap-0.5">${main}<div class="flex flex-wrap items-center justify-center gap-1 leading-tight">${subParts.join('<span class="text-slate-300">·</span>')}</div></div>` : main;
   }
 
+  function _renderRqsOrigenCell(raw) {
+    const tokens = String(raw || '').split('/').map(s => s.trim()).filter(s => /^[A-Za-z0-9]{4,15}$/.test(s));
+    if (!tokens.length) return '<span class="text-slate-300">-</span>';
+    if (tokens.length === 1) {
+      const rq = tokens[0];
+      return `<div class="flex items-center gap-1">
+        <span class="text-indigo-700 font-semibold">${_esc(rq)}</span>
+        <button type="button" data-oc-pdf="RQ-${_esc(rq)}" class="oc-pdf-btn px-1.5 py-0.5 rounded border border-indigo-300 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-800 text-[9px] font-extrabold transition" title="Ver PDF de RQ ${_esc(rq)}">PDF</button>
+      </div>`;
+    }
+    const vis = tokens.slice(0, 2);
+    const extra = tokens.slice(2);
+    const pill = rq => `<button type="button" data-oc-pdf="RQ-${_esc(rq)}" class="oc-pdf-btn inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-indigo-300 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-800 text-[9.5px] font-bold transition" title="Ver PDF de RQ ${_esc(rq)}">${_esc(rq)} <span class="text-[8.5px] font-extrabold opacity-80">PDF</span></button>`;
+    const extraBtn = extra.length
+      ? `<button type="button" class="oc-rq-more-btn px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-[9px] font-bold" title="Ver todas las RQs: ${_esc(tokens.join(', '))}" data-rqs-extra="${_esc(extra.join(','))}">+${extra.length} más</button>`
+      : '';
+    return `<div class="flex flex-wrap items-center gap-1 max-w-[195px]">${vis.map(pill).join('')}${extraBtn}</div>`;
+  }
+
+  function _bindMultiRqButtons(root) {
+    if (!root) return;
+    root.querySelectorAll('.oc-rq-more-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const extra = String(btn.getAttribute('data-rqs-extra') || '').split(',').filter(Boolean);
+        const wrap = btn.parentElement;
+        if (!wrap) return;
+        extra.forEach(rq => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.setAttribute('data-oc-pdf', `RQ-${rq}`);
+          b.className = 'oc-pdf-btn inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-indigo-300 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-800 text-[9.5px] font-bold transition';
+          b.title = `Ver PDF de RQ ${rq}`;
+          b.innerHTML = `${_esc(rq)} <span class="text-[8.5px] font-extrabold opacity-80">PDF</span>`;
+          b.addEventListener('click', () => abrirVisorPdfOC(`RQ-${rq}`, false));
+          wrap.insertBefore(b, btn);
+        });
+        btn.remove();
+      });
+    });
+  }
+
   function _badgeTipoOC(tipo) {
     return tipo === 'IMPORTACION'
       ? '<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-[9.5px] font-extrabold tracking-wide whitespace-nowrap">IMP · FOR</span>'
@@ -513,7 +555,11 @@
                       <button type="button" data-moc-sku="${_esc(l.codigo_repuesto)}" class="moc-sku-btn font-mono font-bold text-brand-dark hover:text-brand-teal hover:underline">${_esc(l.codigo_repuesto)}</button>
                       <span class="ml-1 text-[10px] text-slate-400">${_esc(l.unidad)}</span>
                     </td>
-                    <td class="px-2.5 py-2 whitespace-nowrap font-mono text-[11px] font-semibold text-indigo-700">${_esc(l.requisicion_ref || '-')}</td>
+                    <td class="px-2.5 py-2 whitespace-nowrap font-mono text-[11px]">
+                      ${l.requisicion_ref && /^[A-Za-z0-9]{4,15}$/.test(String(l.requisicion_ref).trim())
+                        ? `<button type="button" data-moc-rq-pdf="RQ-${_esc(String(l.requisicion_ref).trim())}" class="moc-rq-pdf-btn inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-600 hover:text-white border border-indigo-200 text-indigo-800 font-semibold transition">${_esc(l.requisicion_ref)} <span class="text-[8.5px] font-extrabold">PDF</span></button>`
+                        : `<span class="text-indigo-700 font-semibold">${_esc(l.requisicion_ref || '-')}</span>`}
+                    </td>
                     <td class="px-3 py-2 text-slate-800">${_esc(l.descripcion_repuesto)}</td>
                     <td class="px-2.5 py-2 text-right tabular-nums">${_fmtCant(l.cantidad_pedida)}</td>
                     <td class="px-2.5 py-2 text-right tabular-nums text-emerald-700 font-semibold">${_fmtCant(l.cantidad_recibida)}</td>
@@ -529,6 +575,9 @@
         </div>
       `;
 
+      body.querySelectorAll('.moc-rq-pdf-btn').forEach(b => {
+        b.addEventListener('click', () => abrirVisorPdfOC(b.getAttribute('data-moc-rq-pdf'), false));
+      });
       body.querySelectorAll('.moc-sku-btn').forEach(b => {
         b.addEventListener('click', () => {
           const sku = b.getAttribute('data-moc-sku');
@@ -1250,20 +1299,15 @@
             </div>
             <div class="text-[10px] text-slate-400">${esTabRQ && o.prioridad_lbl ? `<span class="font-semibold ${o.prioridad_cod === '3' ? 'text-rose-700' : (o.prioridad_cod === '2' ? 'text-amber-700' : 'text-slate-500')}">${_esc(o.prioridad_lbl)}</span>${o.unidad_negocio ? ` · ${_esc(o.unidad_negocio)}` : ''}` : `Avance: ${o.avance_pct}%`}</div>
           </td>
-          <td class="px-2.5 whitespace-nowrap font-mono text-[11px]">
+          <td class="px-2.5 font-mono text-[11px]">
             ${esTabRQ
               ? (o.nro_oc_doc && o.nro_oc_doc !== 'SIN OC'
-                  ? `<div class="flex items-center gap-1">
+                  ? `<div class="flex items-center gap-1 whitespace-nowrap">
                        <button type="button" data-oc-open="${_esc(o.nro_oc_doc)}" class="oc-open-btn px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold hover:bg-emerald-100">${_esc(o.nro_oc_doc)}</button>
                        <button type="button" data-oc-pdf="${_esc(o.nro_oc_doc)}" class="oc-pdf-btn px-1 py-0.5 rounded border border-emerald-200 bg-white hover:bg-emerald-600 hover:text-white text-emerald-700 text-[9px] font-extrabold" title="PDF OC generada">PDF</button>
                      </div>`
-                  : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">SIN OC AÚN</span>`)
-              : (o.nro_rq_doc && o.nro_rq_doc !== '-'
-                  ? `<div class="flex items-center gap-1">
-                       <span class="text-indigo-700 font-semibold" title="${_esc(o.nro_rq_doc)}">${_esc(o.nro_rq_doc.length > 20 ? o.nro_rq_doc.slice(0, 19) + '…' : o.nro_rq_doc)}</span>
-                       ${o.nro_rq_doc.length <= 12 ? `<button type="button" data-oc-pdf="RQ-${_esc(o.nro_rq_doc)}" class="oc-pdf-btn px-1 py-0.5 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 text-[9px] font-extrabold" title="PDF RQ origen">PDF</button>` : ''}
-                     </div>`
-                  : '<span class="text-slate-300">-</span>')}
+                  : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold whitespace-nowrap">SIN OC AÚN</span>`)
+              : _renderRqsOrigenCell(o.nro_rq_doc)}
           </td>
           <td class="px-2 text-center whitespace-nowrap">
             <div class="flex items-center justify-center gap-1">${_badgeTipoOC(o.tipo_origen)} <span class="text-[10px] text-slate-500">${_esc(o.via_desc)}</span></div>
@@ -1309,6 +1353,7 @@
       tbody.querySelectorAll('.oc-pdf-btn').forEach(b => {
         b.addEventListener('click', () => abrirVisorPdfOC(b.getAttribute('data-oc-pdf'), false));
       });
+      _bindMultiRqButtons(tbody);
       _renderPaginacion(pg.total, pg.totalPags, pg.ini, pg.fin, 'ordenes de compra');
       return;
     }
@@ -1353,7 +1398,7 @@
             ? (it.nro_oc_doc && it.nro_oc_doc !== 'SIN OC'
                 ? `<button type="button" data-oc-open="${_esc(it.nro_oc_doc)}" class="oc-open-btn px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold hover:underline">OC ${_esc(it.nro_oc_doc)}</button>`
                 : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">SIN OC AUN</span>`)
-            : `<span class="text-indigo-700 font-semibold">${_esc(it.nro_rq_doc || it.requisicion_ref || '-')}</span>`}
+            : _renderRqsOrigenCell(it.nro_rq_doc || it.requisicion_ref)}
         </td>
         <td class="px-2.5 max-w-[200px] text-[10px] leading-tight">
           ${it.area_solicitante ? `<span class="inline-block font-bold px-1.5 py-0.2 rounded bg-purple-50 text-purple-800 border border-purple-200">${_esc(it.area_solicitante)}</span>` : ''}
@@ -1395,6 +1440,7 @@
     tbody.querySelectorAll('.oc-pdf-btn').forEach(b => {
       b.addEventListener('click', () => abrirVisorPdfOC(b.getAttribute('data-oc-pdf'), false));
     });
+    _bindMultiRqButtons(tbody);
     tbody.querySelectorAll('.oc-sku-link').forEach(b => {
       b.addEventListener('click', () => {
         const sku = b.getAttribute('data-oc-sku');
