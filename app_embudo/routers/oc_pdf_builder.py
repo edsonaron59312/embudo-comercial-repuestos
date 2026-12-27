@@ -35,11 +35,23 @@ ROSE = colors.HexColor("#BE123C")
 ESTADO_OC_LABELS = {
     "AP": "APROBADA",
     "PR": "EN PREPARACIÓN",
-    "RV": "EN REVISIÓN",
-    "CO": "COMPLETADA / RECIBIDA",
+    "RV": "REVISADA",
+    "RE": "RECHAZADA",
+    "CO": "COMPLETADA",
     "CE": "CERRADA",
     "AN": "ANULADA",
     "CA": "CANCELADA",
+}
+
+ESTADO_RQ_LABELS = {
+    "PR": "En Preparación",
+    "RV": "Revisada",
+    "RE": "Rechazada",
+    "AP": "Aprobada",
+    "CO": "Completada",
+    "CE": "Cerrada",
+    "AN": "Anulada",
+    "CA": "Anulada",
 }
 
 
@@ -94,11 +106,219 @@ class _NumberedCanvas(canvas.Canvas):
         self.restoreState()
 
 
+def _generar_pdf_requisicion_spring(doc_data: dict) -> bytes:
+    """Recrea el formato habitual sencillo de Requisicion de Spring ERP (A4) con marco azul fino."""
+    buf = io.BytesIO()
+    raw_nro = str(doc_data.get("nro_rq_raw") or doc_data.get("numero_orden") or "").replace("RQ-", "").strip()
+    comp_cod = str(doc_data.get("compania_cod") or "000000-00").strip()
+    emp_nom = _esc(doc_data.get("empresa_nombre") or "Tracto Camiones USA S.A.C.")
+    emit_dt = datetime.now().strftime("%d-%m-%Y %H:%M")
+
+    est_cod = str(doc_data.get("estado") or "").upper().strip()
+    est_lbl = ESTADO_RQ_LABELS.get(est_cod, est_cod or "Activa")
+
+    def _dmy(s: str) -> str:
+        t = str(s or "").strip()[:10]
+        if len(t) == 10 and t[4] == "-" and t[7] == "-":
+            return f"{t[8:10]}-{t[5:7]}-{t[0:4]}"
+        return t or ""
+
+    f_prep = _dmy(doc_data.get("fecha_emision") or "")
+    f_rev = _dmy(doc_data.get("fecha_revision") or "")
+    f_apr = _dmy(doc_data.get("fecha_aprobacion") or "")
+    f_req = _dmy(doc_data.get("fecha_prometida") or "")
+    prep_txt = f"{f_prep}  {_esc(doc_data.get('creador_rq') or '')}".strip()
+    rev_txt = f"{f_rev}  {_esc(doc_data.get('revisor_rq') or '')}".strip()
+    apr_txt = f"{f_apr}  {_esc(doc_data.get('aprobador_rq') or '')}".strip()
+    clasif_txt = _esc(doc_data.get("clasificacion_desc") or "Reposición Stock Repuestos")
+    cc_txt = _esc(doc_data.get("centro_costo_desc") or doc_data.get("area_solicitante") or "-")
+    obs_txt = _esc(doc_data.get("observaciones") or "")
+    dirigido_txt = _esc(doc_data.get("dirigido_a") or "Compras")
+    alm_txt = _esc(doc_data.get("almacen") or doc_data.get("almacen_cod") or "-")
+    prio_txt = _esc(doc_data.get("prioridad_lbl") or "Normal")
+    unid_neg = _esc(doc_data.get("unidad_negocio") or "LIMA")
+    flujo_cod = str(doc_data.get("clasificacion_compras") or "").upper().strip()
+    oc_vinc = _esc(doc_data.get("oc_vinculada") or "")
+    flujo_txt = "FOR (Importación)" if (flujo_cod == "FOR" or str(doc_data.get("tipo_origen") or "").upper() == "IMPORTACION") else "LOC (Compra Local)"
+
+    frame_blue = colors.HexColor("#1E3A8A")
+    black = colors.HexColor("#111827")
+
+    class _RqFrameCanvas(canvas.Canvas):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._pages = []
+
+        def showPage(self):
+            self._pages.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            total = len(self._pages)
+            for st in self._pages:
+                self.__dict__.update(st)
+                w, h = A4
+                # Marco azul fino tipo Spring ERP alrededor de toda la hoja
+                self.setStrokeColor(frame_blue)
+                self.setLineWidth(0.9)
+                self.rect(10 * mm, 12 * mm, w - 20 * mm, h - 22 * mm)
+                # Linea superior derecha: Fecha + Pagina X de Y
+                self.setFont("Helvetica", 7.8)
+                self.setFillColor(black)
+                self.drawRightString(w - 14 * mm, h - 16 * mm, f"Fecha :  {emit_dt}")
+                self.drawRightString(w - 14 * mm, h - 20 * mm, f"Página :  {self._pageNumber} de {total}")
+                super().showPage()
+            super().save()
+
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=14 * mm,
+        rightMargin=14 * mm,
+        topMargin=14 * mm,
+        bottomMargin=16 * mm,
+        title=f"Requisición Nro. {raw_nro}",
+        author="Tracto Camiones USA S.A.C. - Spring ERP",
+    )
+
+    styles = getSampleStyleSheet()
+    st_top = ParagraphStyle("RqTop", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9.2, leading=11, textColor=black)
+    st_bar = ParagraphStyle("RqBar", parent=styles["Normal"], fontName="Helvetica", fontSize=22, leading=26, textColor=black)
+    st_tit = ParagraphStyle("RqTit", parent=styles["Normal"], fontName="Helvetica", fontSize=15, leading=18, textColor=black, alignment=TA_LEFT)
+    st_lbl = ParagraphStyle("RqLbl", parent=styles["Normal"], fontName="Helvetica", fontSize=8.0, leading=10.6, textColor=black)
+    st_val = ParagraphStyle("RqVal", parent=styles["Normal"], fontName="Helvetica", fontSize=8.0, leading=10.6, textColor=black)
+    st_val_b = ParagraphStyle("RqValB", parent=st_val, fontName="Helvetica-Bold")
+    st_th = ParagraphStyle("RqTH", parent=styles["Normal"], fontName="Helvetica", fontSize=8.0, leading=10, textColor=black, alignment=TA_CENTER)
+    st_td = ParagraphStyle("RqTD", parent=styles["Normal"], fontName="Helvetica", fontSize=7.8, leading=10, textColor=black)
+    st_td_r = ParagraphStyle("RqTDR", parent=st_td, alignment=TA_RIGHT)
+    st_td_c = ParagraphStyle("RqTDC", parent=st_td, alignment=TA_CENTER)
+
+    usable_w = A4[0] - 28 * mm  # 182 mm
+    story = []
+
+    # 1. Linea superior: 000000-00  Tracto Camiones USA S.A.C.
+    story.append(Paragraph(f"{_esc(comp_cod)} &nbsp;&nbsp;&nbsp;&nbsp; {emp_nom}", st_top))
+    story.append(Spacer(1, 5.5 * mm))
+
+    # 2. Numero tipo *0000192753* + Requisicion Nro. 0000192753
+    hero_tbl = Table(
+        [[Paragraph(f"*{_esc(raw_nro)}*", st_bar), Paragraph(f"Requisición Nro. &nbsp;{_esc(raw_nro)}", st_tit)]],
+        colWidths=[76 * mm, usable_w - 76 * mm],
+    )
+    hero_tbl.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+    ]))
+    story.append(hero_tbl)
+    story.append(Spacer(1, 2.5 * mm))
+
+    # 3. Bloque cabecera 3 columnas identico a Spring ERP
+    meta_rows = [
+        [
+            Paragraph("Clasificación", st_lbl), Paragraph(f": &nbsp;<b>{clasif_txt}</b>", st_val),
+            Paragraph("Dirigido a", st_lbl), Paragraph(dirigido_txt, st_val),
+            Paragraph(f"Unidad Negocio &nbsp;<b>{unid_neg}</b>", st_val),
+        ],
+        [
+            Paragraph("Centro de Costo", st_lbl), Paragraph(f": &nbsp;<b>{cc_txt}</b>", st_val),
+            Paragraph("", st_lbl), Paragraph(alm_txt, st_val),
+            Paragraph(f"Flujo: {flujo_txt}", st_val),
+        ],
+        [
+            Paragraph("Preparada por", st_lbl), Paragraph(f": &nbsp;{prep_txt or '-'}", st_val),
+            Paragraph("Prioridad", st_lbl), Paragraph(prio_txt, st_val_b if "Urgente" in prio_txt else st_val),
+            Paragraph(f"OC: <b>{oc_vinc}</b>" if oc_vinc else "OC: <i>Sin generar</i>", st_val),
+        ],
+        [
+            Paragraph("Revisada por", st_lbl), Paragraph(f": &nbsp;{rev_txt}", st_val),
+            Paragraph("Fecha Requerida", st_lbl), Paragraph(f_req or "-", st_val),
+            Paragraph("", st_val),
+        ],
+        [
+            Paragraph("Aprobada por", st_lbl), Paragraph(f": &nbsp;{apr_txt}", st_val),
+            Paragraph("Estado", st_lbl), Paragraph(f"<b>{_esc(est_lbl)}</b>", st_val_b),
+            Paragraph("", st_val),
+        ],
+        [
+            Paragraph("Comentarios", st_lbl), Paragraph(f": &nbsp;{obs_txt or '-'}", st_val),
+            Paragraph("", st_lbl), Paragraph("", st_val),
+            Paragraph("", st_val),
+        ],
+    ]
+    meta_tbl = Table(meta_rows, colWidths=[24 * mm, 64 * mm, 24 * mm, 34 * mm, 36 * mm])
+    meta_tbl.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.3),
+        ("SPAN", (1, 5), (4, 5)),
+    ]))
+    story.append(meta_tbl)
+    story.append(Spacer(1, 3.5 * mm))
+
+    # 4. Tabla de items identica a Spring ERP: Cantidad Pedida | Unidad | Item/Commodity | Cnd. | Descripcion | Cod. Interno
+    lineas = doc_data.get("lineas") or []
+    t_rows = [[
+        Paragraph("Cantidad<br/>Pedida", st_th),
+        Paragraph("Unidad", st_th),
+        Paragraph("Item/Commodity", st_th),
+        Paragraph("Cnd.", st_th),
+        Paragraph("Descripción", st_th),
+        Paragraph("Cód. Interno", st_th),
+    ]]
+    for ln in lineas:
+        sku = _esc(ln.get("codigo_repuesto") or "-")
+        und = _esc(ln.get("unidad") or "UND")
+        ped = float(ln.get("cantidad_pedida") or 0.0)
+        desc = _esc(ln.get("descripcion_repuesto") or "-")
+        nparte = _esc(ln.get("numero_parte") or "")
+        desc_full = f"{desc}<br/><font size='7' color='#374151'>ver {nparte}</font>" if (nparte and nparte != sku) else desc
+        t_rows.append([
+            Paragraph(_fmt_num(ped, 3), st_td_r),
+            Paragraph(und, st_td_c),
+            Paragraph(sku, st_td),
+            Paragraph(_esc(ln.get("condicion") or "0"), st_td_c),
+            Paragraph(desc_full, st_td),
+            Paragraph(sku, st_td),
+        ])
+    if len(t_rows) == 1:
+        t_rows.append([Paragraph("-", st_td_c)] * 6)
+
+    col_w = [19 * mm, 14 * mm, 29 * mm, 10 * mm, usable_w - 101 * mm, 29 * mm]
+    it_tbl = Table(t_rows, colWidths=col_w, repeatRows=1)
+    it_tbl.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("VALIGN", (0, 0), (-1, 0), "MIDDLE"),
+        ("BOX", (0, 0), (-1, 0), 0.7, black),
+        ("INNERGRID", (0, 0), (-1, 0), 0.5, black),
+        ("TOPPADDING", (0, 0), (-1, 0), 3.5),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 3.5),
+        ("TOPPADDING", (0, 1), (-1, -1), 3.0),
+        ("BOTTOMPADDING", (0, 1), (-1, -1), 2.5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    story.append(it_tbl)
+    story.append(Spacer(1, 3.5 * mm))
+
+    # 5. Total Items pedidos
+    story.append(Paragraph(f"<b>Total Items pedidos</b> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>{len(lineas)}</b>", st_val_b))
+
+    doc.build(story, canvasmaker=_RqFrameCanvas)
+    return buf.getvalue()
+
+
 def generar_pdf_orden_compra(doc_data: dict, *, ver_costos: bool = True) -> bytes:
     """
     Construye un PDF corporativo A4 para una Orden de Compra (OC) o Requisicion (RQ)
     recreado directamente desde las tablas WH_OrdenCompra / WH_Requisiciones de Spring ERP.
     """
+    if bool(doc_data.get("es_rq")):
+        return _generar_pdf_requisicion_spring(doc_data)
     buf = io.BytesIO()
     es_rq = bool(doc_data.get("es_rq"))
     nro_doc = str(doc_data.get("numero_orden") or "").strip()

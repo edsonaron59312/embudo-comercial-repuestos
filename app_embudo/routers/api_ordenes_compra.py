@@ -577,13 +577,15 @@ def _consultar_ordenes_compra_spring(
                 params_rq = []
                 if tipo_norm == "importacion":
                     where_rq.append(
-                        "(LEFT(LTRIM(ISNULL(oc.NumeroOrden, rc.NumeroOrden)), 3) = 'FOR' "
+                        "(UPPER(LTRIM(RTRIM(ISNULL(rc.ClasificacionCompras, '')))) = 'FOR' "
+                        "OR LEFT(LTRIM(ISNULL(oc.NumeroOrden, rc.NumeroOrden)), 3) = 'FOR' "
                         "OR ISNULL(oc.LocalForeignFlag, '') = 'F' "
                         "OR UPPER(LTRIM(RTRIM(ISNULL(rc.AlmacenCodigo, '')))) IN ('TRANSITO','ADUANERO','ALMTEMIMPO'))"
                     )
                 elif tipo_norm == "local":
                     where_rq.append(
-                        "(LEFT(LTRIM(ISNULL(oc.NumeroOrden, rc.NumeroOrden)), 3) <> 'FOR' "
+                        "(UPPER(LTRIM(RTRIM(ISNULL(rc.ClasificacionCompras, '')))) <> 'FOR' "
+                        "AND LEFT(LTRIM(ISNULL(oc.NumeroOrden, rc.NumeroOrden)), 3) <> 'FOR' "
                         "AND ISNULL(oc.LocalForeignFlag, 'L') <> 'F' "
                         "AND UPPER(LTRIM(RTRIM(ISNULL(rc.AlmacenCodigo, '')))) NOT IN ('TRANSITO','ADUANERO','ALMTEMIMPO'))"
                     )
@@ -633,12 +635,20 @@ def _consultar_ordenes_compra_spring(
                         LTRIM(RTRIM(ISNULL(oc.LocalForeignFlag, ''))) AS LF_OC,
                         LTRIM(RTRIM(ISNULL(oc.ViaTransporte, ''))) AS Via_OC,
                         LTRIM(RTRIM(ISNULL(oc.Estado, ''))) AS EstOC,
-                        oc.FechaPrometida AS PromOC
+                        oc.FechaPrometida AS PromOC,
+                        LTRIM(RTRIM(ISNULL(rc.ClasificacionCompras, ''))) AS ClasifComp,
+                        LTRIM(RTRIM(ISNULL(cro.DescripcionLocal, ISNULL(rc.Clasificacion, '')))) AS ClasifDesc,
+                        LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, '1'))) AS PrioCod,
+                        LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNeg,
+                        LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(rc.DefaultPrime, '')))) AS CCDesc,
+                        LTRIM(RTRIM(ISNULL(rc.ComprasAlmacenFlag, 'C'))) AS CAFlag
                     FROM WH_RequisicionDetalle rd WITH (NOLOCK)
                     INNER JOIN WH_Requisiciones rc WITH (NOLOCK)
                         ON rc.CompaniaSocio = rd.CompaniaSocio
                        AND rc.RequisicionNumero = rd.RequisicionNumero
                     LEFT JOIN WH_AlmacenMast a WITH (NOLOCK) ON a.AlmacenCodigo = rc.AlmacenCodigo
+                    LEFT JOIN WH_ClasificacionRequOrden cro WITH (NOLOCK) ON cro.Clasificacion = rc.Clasificacion AND cro.RequisicionOrdenCompraFlag = 'R'
+                    LEFT JOIN AC_CostCenterMst cc_m WITH (NOLOCK) ON cc_m.CostCenter = COALESCE(NULLIF(rc.DefaultPrime, ''), rc.CentroCosto)
                     LEFT JOIN PersonaMast p_prep WITH (NOLOCK) ON p_prep.Persona = rc.PreparadaPor
                     LEFT JOIN PersonaMast p_apr WITH (NOLOCK) ON p_apr.Persona = rc.AprobadaPor
                     LEFT JOIN PersonaMast p_comp WITH (NOLOCK) ON p_comp.Persona = rc.Comprador
@@ -907,9 +917,29 @@ def _consultar_ordenes_compra_spring(
             via_oc = _clean_str(r[31]).upper() if len(r) > 31 else ""
             est_oc_link = _clean_str(r[32]).upper() if len(r) > 32 else ""
             f_prom_oc = _fmt_date(r[33]) if len(r) > 33 else ""
+            clasif_comp = _clean_str(r[34]).upper() if len(r) > 34 else ""
+            clasif_desc = _clean_str(r[35]) if len(r) > 35 else ""
+            prio_cod = _clean_str(r[36]) if len(r) > 36 else "1"
+            unid_neg = _clean_str(r[37]).upper() if len(r) > 37 else ""
+            cc_desc = _clean_str(r[38]) if len(r) > 38 else ""
+            ca_flag = _clean_str(r[39]).upper() if len(r) > 39 else "C"
+            prio_lbl = {"3": "Muy Urgente", "2": "Urgente", "1": "Normal"}.get(prio_cod, "Normal")
+            dirigido_a = "Compras" if ca_flag == "C" else "Almacén"
+            estado_rq_map = {
+                "PR": "En Preparación",
+                "RV": "Revisada",
+                "RE": "Rechazada",
+                "AP": "Aprobada",
+                "CO": "Completada",
+                "CE": "Cerrada",
+                "AN": "Anulada",
+                "CA": "Anulada",
+            }
+            estado_rq_lbl = estado_rq_map.get(est_cab, est_cab or "Activa")
 
             es_imp_real = (
-                nro_oc_link.upper().startswith("FOR")
+                clasif_comp == "FOR"
+                or nro_oc_link.upper().startswith("FOR")
                 or lf_oc == "F"
                 or lf == "F"
                 or alm_cod.upper() in ("TRANSITO", "ADUANERO", "ALMTEMIMPO")
@@ -975,19 +1005,25 @@ def _consultar_ordenes_compra_spring(
             if area_cons_f and area_cons_f not in area_cons.upper():
                 continue
 
-            es_comp = (est_cab in ("CO", "CE") and not tiene_oc) or (est_oc_link in ("CO", "CE")) or (ped > 0 and pend_q <= 0 and tiene_oc)
-            if tiene_oc and est_oc_link in ("CO", "CE"):
-                est_lbl, sem = "OC RECIBIDA", "recibido"
-            elif tiene_oc:
-                est_lbl, sem = f"CON OC ({est_oc_link or 'AP'})", "en_plazo"
+            es_comp = est_cab in ("CO", "CE") or (est_oc_link in ("CO", "CE")) or (ped > 0 and pend_q <= 0 and tiene_oc)
+            if est_cab == "CO":
+                est_lbl, sem = "Completada", "recibido"
+            elif est_cab == "CE":
+                est_lbl, sem = "Cerrada", "recibido"
+            elif est_cab == "RE":
+                est_lbl, sem = "Rechazada", "vencida"
+            elif est_cab in ("AN", "CA"):
+                est_lbl, sem = "Anulada", "vencida"
+            elif est_cab == "AP" and not tiene_oc:
+                est_lbl, sem = ("Aprobada · Sin OC" if dias_e <= 3 else "Aprobada · Sin OC (>3d)"), ("alerta" if dias_e <= 3 else "vencida")
             elif est_cab == "AP":
-                est_lbl, sem = ("APROB. SIN OC (>3D)" if dias_e > 3 else "APROB. SIN OC"), ("vencida" if dias_e > 3 else "alerta")
-            elif est_cab in ("RV", "PR"):
-                est_lbl, sem = "PEND. APROBACION", "parcial"
-            elif est_cab in ("CO", "CE"):
-                est_lbl, sem = "RQ COMPLETADA", "recibido"
+                est_lbl, sem = "Aprobada · Con OC", "en_plazo"
+            elif est_cab == "RV":
+                est_lbl, sem = "Revisada", "parcial"
+            elif est_cab == "PR":
+                est_lbl, sem = "En Preparación", "parcial"
             else:
-                est_lbl, sem = f"RQ {est_cab}", "parcial"
+                est_lbl, sem = estado_rq_lbl, "parcial"
 
             flujo_lbl = "IMPORTACIÓN (FOR)" if es_imp_real else "COMPRA LOCAL"
 
@@ -995,6 +1031,14 @@ def _consultar_ordenes_compra_spring(
                 "numero_orden": f"RQ-{nro_rq}",
                 "tipo_origen": tipo_orig_rq,
                 "flujo_lbl": flujo_lbl,
+                "estado_rq_lbl": estado_rq_lbl,
+                "clasificacion_compras": clasif_comp or ("FOR" if es_imp_real else "LOC"),
+                "clasificacion_desc": clasif_desc,
+                "prioridad_cod": prio_cod,
+                "prioridad_lbl": prio_lbl,
+                "unidad_negocio": unid_neg,
+                "centro_costo_desc": cc_desc,
+                "dirigido_a": dirigido_a,
                 "local_foreign": lf_eff,
                 "via_cod": via_eff,
                 "via_desc": VIA_LABELS.get(via_eff, via_eff or "Otros"),
@@ -1256,6 +1300,14 @@ def _consultar_ordenes_compra_spring(
                 "fecha_prometida": it["fecha_prometida"],
                 "dias_atraso": it["dias_atraso"],
                 "estado_cab": it["estado_cab"],
+                "estado_rq_lbl": it.get("estado_rq_lbl", ""),
+                "clasificacion_compras": it.get("clasificacion_compras", ""),
+                "clasificacion_desc": it.get("clasificacion_desc", ""),
+                "prioridad_cod": it.get("prioridad_cod", "1"),
+                "prioridad_lbl": it.get("prioridad_lbl", ""),
+                "unidad_negocio": it.get("unidad_negocio", ""),
+                "centro_costo_desc": it.get("centro_costo_desc", ""),
+                "dirigido_a": it.get("dirigido_a", ""),
                 "estado_oc_link": it.get("estado_oc_link", ""),
                 "tiene_oc": bool(it.get("tiene_oc", bool(it.get("nro_oc_doc") and it.get("nro_oc_doc") != "SIN OC"))),
                 "estado_lbl": it["estado_lbl"],
@@ -1866,11 +1918,23 @@ def api_pdf_orden_compra(
                     LTRIM(RTRIM(ISNULL(cm.DocumentoFiscal, '20293774308'))) AS EmpRuc,
                     LTRIM(RTRIM(ISNULL(cm.DireccionComun, 'Av. Nicolas Ayllon N° 3904 - 3968 Ate - Lima'))) AS EmpDir,
                     LTRIM(RTRIM(ISNULL(cm.Telefono1, '319-9555'))) AS EmpTel,
-                    LTRIM(RTRIM(ISNULL(cm.PaginaWeb, 'www.tracusape.com'))) AS EmpWeb
+                    LTRIM(RTRIM(ISNULL(cm.PaginaWeb, 'www.tracusape.com'))) AS EmpWeb,
+                    rc.FechaAprobacion,
+                    rc.FechaRevision,
+                    LTRIM(RTRIM(ISNULL(p_rev.NombreCompleto, ''))) AS RevisorRQ,
+                    LTRIM(RTRIM(ISNULL(cro.DescripcionLocal, ISNULL(rc.Clasificacion, '')))) AS ClasifDesc,
+                    LTRIM(RTRIM(ISNULL(rc.ClasificacionCompras, ''))) AS ClasifComp,
+                    LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, '1'))) AS PrioCod,
+                    LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNeg,
+                    LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(rc.DefaultPrime, '')))) AS CCDesc,
+                    LTRIM(RTRIM(ISNULL(rc.ComprasAlmacenFlag, 'C'))) AS CAFlag
                 FROM WH_Requisiciones rc WITH (NOLOCK)
                 LEFT JOIN CompaniaMast cm WITH (NOLOCK) ON cm.CompaniaCodigo = LEFT(rc.CompaniaSocio, 6)
                 LEFT JOIN WH_AlmacenMast a WITH (NOLOCK) ON a.AlmacenCodigo = rc.AlmacenCodigo
+                LEFT JOIN WH_ClasificacionRequOrden cro WITH (NOLOCK) ON cro.Clasificacion = rc.Clasificacion AND cro.RequisicionOrdenCompraFlag = 'R'
+                LEFT JOIN AC_CostCenterMst cc_m WITH (NOLOCK) ON cc_m.CostCenter = COALESCE(NULLIF(rc.DefaultPrime, ''), rc.CentroCosto)
                 LEFT JOIN PersonaMast p_prep WITH (NOLOCK) ON p_prep.Persona = rc.PreparadaPor
+                LEFT JOIN PersonaMast p_rev WITH (NOLOCK) ON p_rev.Persona = rc.RevisadaPor
                 LEFT JOIN PersonaMast p_apr WITH (NOLOCK) ON p_apr.Persona = rc.AprobadaPor
                 LEFT JOIN PersonaMast p_comp WITH (NOLOCK) ON p_comp.Persona = rc.Comprador
                 LEFT JOIN WH_OrdenCompra oc WITH (NOLOCK)
@@ -1942,20 +2006,39 @@ def api_pdf_orden_compra(
                     }
                 )
 
+            clasif_comp_pdf = _clean_str(cr[26]).upper() if len(cr) > 26 else ""
+            prio_cod_pdf = _clean_str(cr[27]) if len(cr) > 27 else "1"
+            prio_lbl_pdf = {"3": "Muy Urgente", "2": "Urgente", "1": "Normal"}.get(prio_cod_pdf, "Normal")
+            ca_pdf = _clean_str(cr[30]).upper() if len(cr) > 30 else "C"
+            oc_vinc_pdf = _clean_str(cr[5])
+            es_imp_pdf = clasif_comp_pdf == "FOR" or oc_vinc_pdf.upper().startswith("FOR") or lf == "F"
+            comp_fmt = f"{comp_socio[:6]}-{comp_socio[6:8]}" if len(comp_socio) >= 8 else "000000-00"
+
             doc_data = {
                 "es_rq": True,
+                "nro_rq_raw": _clean_str(cr[1]),
+                "compania_cod": comp_fmt,
                 "numero_orden": f"RQ-{_clean_str(cr[1])}",
-                "tipo_origen": "IMPORTACION" if lf == "F" else "LOCAL",
+                "tipo_origen": "IMPORTACION" if es_imp_pdf else "LOCAL",
+                "clasificacion_compras": clasif_comp_pdf or ("FOR" if es_imp_pdf else "LOC"),
+                "clasificacion_desc": _clean_str(cr[25]) if len(cr) > 25 else "",
+                "prioridad_lbl": prio_lbl_pdf,
+                "unidad_negocio": _clean_str(cr[28]).upper() if len(cr) > 28 else "LIMA",
+                "centro_costo_desc": _clean_str(cr[29]) if len(cr) > 29 else area_sol,
+                "dirigido_a": "Compras" if ca_pdf == "C" else "Almacén",
                 "via_desc": VIA_LABELS.get(via_c, via_c or "Otros"),
                 "estado": _clean_str(cr[4]),
-                "oc_vinculada": _clean_str(cr[5]),
+                "oc_vinculada": oc_vinc_pdf,
                 "almacen_cod": alm_cod,
                 "almacen": _clean_str(cr[7]),
                 "fecha_emision": _fmt_date(cr[8]),
                 "fecha_prometida": _fmt_date(cr[9]),
+                "fecha_aprobacion": _fmt_date(cr[22]) if len(cr) > 22 else "",
+                "fecha_revision": _fmt_date(cr[23]) if len(cr) > 23 else "",
+                "revisor_rq": _clean_str(cr[24]) if len(cr) > 24 else "",
                 "moneda_cod": "EX",
                 "tc": 0.0,
-                "forma_pago_desc": f"OC Vinc.: {_clean_str(cr[5])}" if _clean_str(cr[5]) else "Requisicion Interna",
+                "forma_pago_desc": f"OC Vinc.: {oc_vinc_pdf}" if oc_vinc_pdf else "Requisicion Interna",
                 "creador_rq": creador_rq,
                 "aprobador_rq": aprobador_rq,
                 "comprador_dirigido": comprador_rq,

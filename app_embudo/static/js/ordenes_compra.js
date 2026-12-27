@@ -110,6 +110,12 @@
       const est = String(x.estado_cab || '').toUpperCase();
       if (_rqEstadoFiltro === 'con_oc') return tieneOc;
       if (_rqEstadoFiltro === 'sin_oc') return !tieneOc && est === 'AP';
+      if (_rqEstadoFiltro === 'PR') return est === 'PR';
+      if (_rqEstadoFiltro === 'RV') return est === 'RV';
+      if (_rqEstadoFiltro === 'RE') return est === 'RE';
+      if (_rqEstadoFiltro === 'AP') return est === 'AP';
+      if (_rqEstadoFiltro === 'CO') return est === 'CO';
+      if (_rqEstadoFiltro === 'CE') return est === 'CE';
       if (_rqEstadoFiltro === 'pend_apr') return !tieneOc && (est === 'RV' || est === 'PR');
       return true;
     });
@@ -618,9 +624,14 @@
             <span id="oc-rq-subfiltros" class="hidden inline-flex flex-wrap items-center gap-1.5 ml-2 pl-2 border-l border-slate-200">
               <span class="text-[10px] font-bold uppercase text-slate-400">Estado RQ:</span>
               <button type="button" data-rq-est="todas" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-800 text-white">Todas</button>
+              <button type="button" data-rq-est="PR" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">En Preparación</button>
+              <button type="button" data-rq-est="RV" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">Revisada</button>
+              <button type="button" data-rq-est="AP" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">Aprobada</button>
               <button type="button" data-rq-est="sin_oc" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Aprob. sin OC</button>
-              <button type="button" data-rq-est="con_oc" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">Con OC Generada</button>
-              <button type="button" data-rq-est="pend_apr" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">Pend. Aprobación</button>
+              <button type="button" data-rq-est="con_oc" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">Con OC</button>
+              <button type="button" data-rq-est="CO" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">Completada</button>
+              <button type="button" data-rq-est="CE" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">Cerrada</button>
+              <button type="button" data-rq-est="RE" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-rose-50 text-rose-800 border border-rose-200">Rechazada</button>
             </span>
           </div>
           <span id="oc-flow-resumen" class="text-[11px] text-slate-500 font-medium"></span>
@@ -1184,7 +1195,7 @@
               <button type="button" data-oc-open="${_esc(o.numero_orden)}" class="oc-open-btn font-mono font-bold text-brand-dark hover:text-brand-teal hover:underline">${_esc(esTabRQ ? (o.nro_rq_doc || o.numero_orden) : (o.nro_oc_doc || o.numero_orden))}</button>
               ${!String(o.numero_orden || '').startsWith('ALM-') ? `<button type="button" data-oc-pdf="${_esc(o.numero_orden)}" class="oc-pdf-btn px-1.5 py-0.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 text-[9.5px] font-extrabold transition" title="Ver documento PDF">PDF</button>` : ''}
             </div>
-            <div class="text-[10px] text-slate-400">Avance: ${o.avance_pct}%</div>
+            <div class="text-[10px] text-slate-400">${esTabRQ && o.prioridad_lbl ? `<span class="font-semibold ${o.prioridad_cod === '3' ? 'text-rose-700' : (o.prioridad_cod === '2' ? 'text-amber-700' : 'text-slate-500')}">${_esc(o.prioridad_lbl)}</span>${o.unidad_negocio ? ` · ${_esc(o.unidad_negocio)}` : ''}` : `Avance: ${o.avance_pct}%`}</div>
           </td>
           <td class="px-2.5 whitespace-nowrap font-mono text-[11px]">
             ${esTabRQ
@@ -1208,6 +1219,7 @@
           </td>
           <td class="px-3 max-w-[200px]">
             <div class="font-semibold text-slate-900 truncate" title="${_esc(o.proveedor)}">${_esc(o.proveedor)}</div>
+            ${esTabRQ && o.clasificacion_desc ? `<div class="text-[9.5px] font-semibold text-sky-800 truncate" title="Clasificación: ${_esc(o.clasificacion_desc)}">${_esc(o.clasificacion_desc)}</div>` : ''}
             ${o.observaciones ? `<div class="text-[10px] text-slate-400 truncate" title="${_esc(o.observaciones)}">${_esc(o.observaciones)}</div>` : ''}
           </td>
           <td class="px-2.5 max-w-[225px] text-[10px] leading-tight">
