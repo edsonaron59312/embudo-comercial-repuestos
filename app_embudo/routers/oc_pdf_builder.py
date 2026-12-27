@@ -106,7 +106,7 @@ class _NumberedCanvas(canvas.Canvas):
         self.restoreState()
 
 
-def _generar_pdf_requisicion_spring(doc_data: dict) -> bytes:
+def _generar_pdf_requisicion_spring(doc_data: dict, *, ver_costos: bool = True) -> bytes:
     """Recrea el formato habitual sencillo de Requisicion de Spring ERP (A4) con marco azul fino."""
     buf = io.BytesIO()
     raw_nro = str(doc_data.get("nro_rq_raw") or doc_data.get("numero_orden") or "").replace("RQ-", "").strip()
@@ -260,16 +260,31 @@ def _generar_pdf_requisicion_spring(doc_data: dict) -> bytes:
     story.append(meta_tbl)
     story.append(Spacer(1, 3.5 * mm))
 
-    # 4. Tabla de items identica a Spring ERP: Cantidad Pedida | Unidad | Item/Commodity | Cnd. | Descripcion | Cod. Interno
+    # 4. Tabla de items identica a Spring ERP (+ P. Unit / Subtotal ref. USD si ver_costos=True)
     lineas = doc_data.get("lineas") or []
-    t_rows = [[
-        Paragraph("Cantidad<br/>Pedida", st_th),
-        Paragraph("Unidad", st_th),
-        Paragraph("Item/Commodity", st_th),
-        Paragraph("Cnd.", st_th),
-        Paragraph("Descripción", st_th),
-        Paragraph("Cód. Interno", st_th),
-    ]]
+    st_th_r = ParagraphStyle("RqTHR", parent=st_th, alignment=TA_RIGHT)
+    st_td_rb = ParagraphStyle("RqTDRB", parent=st_td_r, fontName="Helvetica-Bold")
+    if ver_costos:
+        t_rows = [[
+            Paragraph("Cantidad<br/>Pedida", st_th),
+            Paragraph("Unidad", st_th),
+            Paragraph("Item/Commodity", st_th),
+            Paragraph("Cnd.", st_th),
+            Paragraph("Descripción", st_th),
+            Paragraph("Cód. Interno", st_th),
+            Paragraph("P. Unit.<br/>US$", st_th_r),
+            Paragraph("Subtotal<br/>US$", st_th_r),
+        ]]
+    else:
+        t_rows = [[
+            Paragraph("Cantidad<br/>Pedida", st_th),
+            Paragraph("Unidad", st_th),
+            Paragraph("Item/Commodity", st_th),
+            Paragraph("Cnd.", st_th),
+            Paragraph("Descripción", st_th),
+            Paragraph("Cód. Interno", st_th),
+        ]]
+    tot_ref_usd = 0.0
     for ln in lineas:
         sku = _esc(ln.get("codigo_repuesto") or "-")
         und = _esc(ln.get("unidad") or "UND")
@@ -277,18 +292,29 @@ def _generar_pdf_requisicion_spring(doc_data: dict) -> bytes:
         desc = _esc(ln.get("descripcion_repuesto") or "-")
         nparte = _esc(ln.get("numero_parte") or "")
         desc_full = f"{desc}<br/><font size='7' color='#374151'>ver {nparte}</font>" if (nparte and nparte != sku) else desc
-        t_rows.append([
+        row_cells = [
             Paragraph(_fmt_num(ped, 3), st_td_r),
             Paragraph(und, st_td_c),
             Paragraph(sku, st_td),
             Paragraph(_esc(ln.get("condicion") or "0"), st_td_c),
             Paragraph(desc_full, st_td),
             Paragraph(sku, st_td),
-        ])
+        ]
+        if ver_costos:
+            p_u = float(ln.get("precio_unit_orig") or 0.0)
+            sub_u = float(ln.get("subtotal_orig") or round(p_u * ped, 2))
+            tot_ref_usd += sub_u
+            row_cells.append(Paragraph(_fmt_num(p_u, 2), st_td_r))
+            row_cells.append(Paragraph(_fmt_num(sub_u, 2), st_td_rb))
+        t_rows.append(row_cells)
+    n_cols = 8 if ver_costos else 6
     if len(t_rows) == 1:
-        t_rows.append([Paragraph("-", st_td_c)] * 6)
+        t_rows.append([Paragraph("-", st_td_c)] * n_cols)
 
-    col_w = [19 * mm, 14 * mm, 29 * mm, 10 * mm, usable_w - 101 * mm, 29 * mm]
+    if ver_costos:
+        col_w = [16 * mm, 12 * mm, 24 * mm, 9 * mm, usable_w - 117 * mm, 24 * mm, 15 * mm, 17 * mm]
+    else:
+        col_w = [19 * mm, 14 * mm, 29 * mm, 10 * mm, usable_w - 101 * mm, 29 * mm]
     it_tbl = Table(t_rows, colWidths=col_w, repeatRows=1)
     it_tbl.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -305,8 +331,24 @@ def _generar_pdf_requisicion_spring(doc_data: dict) -> bytes:
     story.append(it_tbl)
     story.append(Spacer(1, 3.5 * mm))
 
-    # 5. Total Items pedidos
-    story.append(Paragraph(f"<b>Total Items pedidos</b> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>{len(lineas)}</b>", st_val_b))
+    # 5. Total Items pedidos (+ Total Referencial USD si ver_costos=True)
+    if ver_costos:
+        foot_tbl = Table(
+            [[
+                Paragraph(f"<b>Total Items pedidos</b> &nbsp;&nbsp;&nbsp;&nbsp; <b>{len(lineas)}</b>", st_val_b),
+                Paragraph(f"<b>Total Ref. Valor Venta (sin IGV): &nbsp; US$ {_fmt_num(tot_ref_usd, 2)}</b>", ParagraphStyle("RqTotR", parent=st_val_b, alignment=TA_RIGHT)),
+            ]],
+            colWidths=[usable_w * 0.45, usable_w * 0.55],
+        )
+        foot_tbl.setStyle(TableStyle([
+            ("LINEABOVE", (0, 0), (-1, 0), 0.6, black),
+            ("TOPPADDING", (0, 0), (-1, 0), 3.5),
+            ("LEFTPADDING", (0, 0), (-1, 0), 0),
+            ("RIGHTPADDING", (0, 0), (-1, 0), 0),
+        ]))
+        story.append(foot_tbl)
+    else:
+        story.append(Paragraph(f"<b>Total Items pedidos</b> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>{len(lineas)}</b>", st_val_b))
 
     doc.build(story, canvasmaker=_RqFrameCanvas)
     return buf.getvalue()
@@ -318,7 +360,7 @@ def generar_pdf_orden_compra(doc_data: dict, *, ver_costos: bool = True) -> byte
     recreado directamente desde las tablas WH_OrdenCompra / WH_Requisiciones de Spring ERP.
     """
     if bool(doc_data.get("es_rq")):
-        return _generar_pdf_requisicion_spring(doc_data)
+        return _generar_pdf_requisicion_spring(doc_data, ver_costos=ver_costos)
     buf = io.BytesIO()
     es_rq = bool(doc_data.get("es_rq"))
     nro_doc = str(doc_data.get("numero_orden") or "").strip()

@@ -67,16 +67,27 @@
   function _badgeEstadoOC(obj) {
     const sem = String(obj.semaforo || 'en_plazo');
     const lbl = _esc(obj.estado_lbl || 'EN PLAZO');
+    let main = '';
     if (sem === 'recibido') {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+      main = `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    } else if (sem === 'vencida') {
+      main = `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-rose-50 text-rose-700 border-rose-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    } else if (sem === 'parcial' || sem === 'alerta') {
+      main = `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-amber-50 text-amber-800 border-amber-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    } else {
+      main = `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-sky-50 text-sky-800 border-sky-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
     }
-    if (sem === 'vencida') {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-rose-50 text-rose-700 border-rose-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    const subParts = [];
+    if (obj.estado_oc_lbl && obj.estado_oc_lbl !== obj.estado_lbl) {
+      subParts.push(`<span class="text-[9.5px] font-semibold text-slate-600">OC: ${_esc(obj.estado_oc_lbl)}</span>`);
     }
-    if (sem === 'parcial' || sem === 'alerta') {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-amber-50 text-amber-800 border-amber-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    if (obj.estado_rq_lbl && obj.estado_rq_lbl !== obj.estado_lbl) {
+      const rqCls = obj.estado_rq_lbl === 'Completada' || obj.estado_rq_lbl === 'Cerrada'
+        ? 'text-emerald-700'
+        : (obj.estado_rq_lbl === 'Aprobada' ? 'text-indigo-700' : (obj.estado_rq_lbl === 'Rechazada' ? 'text-rose-700' : 'text-amber-700'));
+      subParts.push(`<span class="text-[9.5px] font-semibold ${rqCls}">RQ: ${_esc(obj.estado_rq_lbl)}</span>`);
     }
-    return `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-sky-50 text-sky-800 border-sky-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    return subParts.length ? `<div class="flex flex-col items-center gap-0.5">${main}<div class="flex flex-wrap items-center justify-center gap-1 leading-tight">${subParts.join('<span class="text-slate-300">·</span>')}</div></div>` : main;
   }
 
   function _badgeTipoOC(tipo) {
@@ -104,18 +115,20 @@
   }
 
   function _filtrarListaRqClient(arr) {
-    if (_estadoActivo !== 'requisiciones' || _rqEstadoFiltro === 'todas') return arr;
+    if (_estadoActivo === 'aduana' || _rqEstadoFiltro === 'todas') return arr;
     return arr.filter(x => {
       const tieneOc = Boolean(x.tiene_oc || (x.nro_oc_doc && x.nro_oc_doc !== 'SIN OC'));
       const est = String(x.estado_cab || '').toUpperCase();
+      const estRq = String(x.estado_rq_cod || x.estado_cab || '').toUpperCase();
+      const matchEst = _estadoActivo === 'requisiciones' ? est : `${est}|${estRq}`;
       if (_rqEstadoFiltro === 'con_oc') return tieneOc;
       if (_rqEstadoFiltro === 'sin_oc') return !tieneOc && est === 'AP';
-      if (_rqEstadoFiltro === 'PR') return est === 'PR';
-      if (_rqEstadoFiltro === 'RV') return est === 'RV';
-      if (_rqEstadoFiltro === 'RE') return est === 'RE';
-      if (_rqEstadoFiltro === 'AP') return est === 'AP';
-      if (_rqEstadoFiltro === 'CO') return est === 'CO';
-      if (_rqEstadoFiltro === 'CE') return est === 'CE';
+      if (_rqEstadoFiltro === 'PR') return matchEst.includes('PR');
+      if (_rqEstadoFiltro === 'RV') return matchEst.includes('RV');
+      if (_rqEstadoFiltro === 'RE') return matchEst.includes('RE');
+      if (_rqEstadoFiltro === 'AP') return matchEst.includes('AP');
+      if (_rqEstadoFiltro === 'CO') return matchEst.includes('CO');
+      if (_rqEstadoFiltro === 'CE') return matchEst.includes('CE');
       if (_rqEstadoFiltro === 'pend_apr') return !tieneOc && (est === 'RV' || est === 'PR');
       return true;
     });
@@ -621,8 +634,8 @@
             <button type="button" data-oc-flow="importacion" class="oc-dt-flow-btn">Importación (FOR)</button>
             <button type="button" data-oc-flow="local" class="oc-dt-flow-btn">Compra Local · Reposición</button>
 
-            <span id="oc-rq-subfiltros" class="hidden inline-flex flex-wrap items-center gap-1.5 ml-2 pl-2 border-l border-slate-200">
-              <span class="text-[10px] font-bold uppercase text-slate-400">Estado RQ:</span>
+            <span id="oc-rq-subfiltros" class="inline-flex flex-wrap items-center gap-1.5 ml-2 pl-2 border-l border-slate-200">
+              <span class="text-[10px] font-bold uppercase text-slate-400">Status:</span>
               <button type="button" data-rq-est="todas" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-800 text-white">Todas</button>
               <button type="button" data-rq-est="PR" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">En Preparación</button>
               <button type="button" data-rq-est="RV" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">Revisada</button>
@@ -861,7 +874,7 @@
       btn.className = 'oc-dt-flow-btn' + (f === _tipoActivo ? (f === 'importacion' ? ' active-imp' : (f === 'local' ? ' active-loc' : ' active-all')) : '');
     });
     const rqSub = document.getElementById('oc-rq-subfiltros');
-    if (rqSub) rqSub.classList.toggle('hidden', _estadoActivo !== 'requisiciones');
+    if (rqSub) rqSub.classList.toggle('hidden', _estadoActivo === 'aduana');
     document.querySelectorAll('#panel-ordenes-compra .oc-rq-est-btn').forEach(btn => {
       const rk = btn.getAttribute('data-rq-est');
       const base = rk === 'sin_oc' ? 'bg-amber-50 text-amber-800 border border-amber-200'

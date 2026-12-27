@@ -731,7 +731,8 @@ def _consultar_ordenes_compra_spring(
                         LTRIM(RTRIM(ISNULL(p_rq_comp.NombreCompleto, ''))) AS CompradorRQ,
                         LTRIM(RTRIM(ISNULL(rc.Departamento, ''))) AS DeptoCod,
                         LTRIM(RTRIM(ISNULL(COALESCE(NULLIF(oc.CentroCosto, ''), rc.CentroCosto), ''))) AS CC,
-                        LTRIM(RTRIM(ISNULL(rc.RequisicionNumero, ''))) AS RcReq
+                        LTRIM(RTRIM(ISNULL(rc.RequisicionNumero, ''))) AS RcReq,
+                        LTRIM(RTRIM(ISNULL(rc.Estado, ''))) AS EstRQ
                     FROM WH_OrdenCompraDetalle d WITH (NOLOCK)
                     INNER JOIN WH_OrdenCompra oc WITH (NOLOCK)
                         ON oc.CompaniaSocio = d.CompaniaSocio
@@ -1122,6 +1123,19 @@ def _consultar_ordenes_compra_spring(
             depto_c = _clean_str(r[30])
             cc_c = _clean_str(r[31])
             rc_req = _clean_str(r[32])
+            est_rq_cod = _clean_str(r[33]).upper() if len(r) > 33 else ""
+            _est_sp_map = {
+                "PR": "En Preparación",
+                "RV": "Revisada",
+                "RE": "Rechazada",
+                "AP": "Aprobada",
+                "CO": "Completada",
+                "CE": "Cerrada",
+                "AN": "Anulada",
+                "CA": "Anulada",
+            }
+            est_rq_lbl = _est_sp_map.get(est_rq_cod, est_rq_cod) if est_rq_cod else ""
+            est_oc_lbl = _est_sp_map.get(est_cab, est_cab) if est_cab else ""
 
             if est_norm == "vencidas" and not (f_prom and dias_at > 0):
                 continue
@@ -1225,6 +1239,9 @@ def _consultar_ordenes_compra_spring(
                 "fecha_prometida": f_prom,
                 "dias_atraso": dias_eff,
                 "estado_cab": est_cab,
+                "estado_oc_lbl": est_oc_lbl,
+                "estado_rq_cod": est_rq_cod,
+                "estado_rq_lbl": est_rq_lbl,
                 "estado_lbl": est_lbl,
                 "semaforo": sem,
                 "secuencia": sec,
@@ -1300,6 +1317,8 @@ def _consultar_ordenes_compra_spring(
                 "fecha_prometida": it["fecha_prometida"],
                 "dias_atraso": it["dias_atraso"],
                 "estado_cab": it["estado_cab"],
+                "estado_oc_lbl": it.get("estado_oc_lbl", ""),
+                "estado_rq_cod": it.get("estado_rq_cod", ""),
                 "estado_rq_lbl": it.get("estado_rq_lbl", ""),
                 "clasificacion_compras": it.get("clasificacion_compras", ""),
                 "clasificacion_desc": it.get("clasificacion_desc", ""),
