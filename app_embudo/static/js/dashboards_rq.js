@@ -10,6 +10,10 @@
   let _ocDashOpen = false;
   let _trDashOpen = false;
   let _ocDashState = { dias: 365, solo_rep: 1, flujo: 'todos', area: '', uneg: '', creador: '', prio: '' };
+  let _ocTblRows = [];
+  let _ocTblVerCostos = false;
+  let _ocTblSort = { col: 'total', dir: 'desc' };
+  let _ocTblSearch = '';
   let _trDashState = { dias: 180, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
 
   function _esc(s) {
@@ -171,6 +175,19 @@
 
         <div class="bi-dash-card bi-span-6">
           <div class="bi-card-head">
+            <div><h3>¿Qué Sede pide más? (Unidad de Negocio)</h3><p>FOR vs Compra Local · Clic en una barra para filtrar por sede</p></div>
+          </div>
+          <div id="ocd-ch-sede" class="bi-chart-box"></div>
+        </div>
+        <div class="bi-dash-card bi-span-6">
+          <div class="bi-card-head">
+            <div><h3>Importaciones FOR por Modalidad: Marítimo vs Aéreo Consol. vs DHL</h3><p>Según prioridad (Normal=Marítimo ~3m · Urgente=Aéreo Consol. · Muy Urgente=DHL) · Aduanas aparte</p></div>
+          </div>
+          <div id="ocd-ch-modfor" class="bi-chart-box"></div>
+        </div>
+
+        <div class="bi-dash-card bi-span-6">
+          <div class="bi-card-head">
             <div><h3>Prioridad por Área (¿Quién pide más de emergencia?)</h3><p>Normal vs Urgente vs Muy Urgente</p></div>
           </div>
           <div id="ocd-ch-prio" class="bi-chart-box"></div>
@@ -181,9 +198,48 @@
           </div>
           <div id="ocd-ch-comp" class="bi-chart-box"></div>
         </div>
+
+        <div class="bi-dash-card bi-span-12">
+          <div class="bi-tbl-toolbar">
+            <div>
+              <h3 style="font-size:13px;font-weight:800;margin:0">Tabla Ejecutiva por Asesor / Solicitante (FOR: Marítimo · Aéreo Consolidado · DHL)</h3>
+              <p style="font-size:10.5px;color:#64748b;margin:2px 0 0">Filtra arriba por <b>Área (Mostrador / Taller / …)</b> o <b>Sede</b> para ver quién pide qué cantidad y cuánto valoriza. Clic en una fila para filtrar todo el dashboard.</p>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+              <input type="search" id="ocd-tbl-search" class="bi-search" placeholder="Buscar asesor, área o sede..." />
+              <button type="button" id="ocd-tbl-csv" class="bi-btn-soft">Exportar CSV</button>
+            </div>
+          </div>
+          <div class="bi-note-aduanas" style="margin-bottom:8px">
+            <strong>Regla de Importación (FOR):</strong>
+            <span class="bi-badge-mar">Marítimo</span> Normal (~3 meses llegada) &nbsp;·&nbsp;
+            <span class="bi-badge-aer">Aéreo Consol.</span> Urgente &nbsp;·&nbsp;
+            <span class="bi-badge-dhl">DHL Express</span> Muy Urgente (flete más caro).
+            <em>Nota: los montos USD reflejan el valor del repuesto (OC / ref. maestro); aduanas, flete y nacionalización se calculan aparte.</em>
+          </div>
+          <div class="bi-table-wrap">
+            <table class="bi-tbl">
+              <thead id="ocd-tbl-head"></thead>
+              <tbody id="ocd-tbl-body"></tbody>
+              <tfoot id="ocd-tbl-foot"></tfoot>
+            </table>
+          </div>
+        </div>
       </div>
     `;
     host.appendChild(dash);
+
+    const inpTbl = document.getElementById('ocd-tbl-search');
+    if (inpTbl) {
+      inpTbl.addEventListener('input', (e) => {
+        _ocTblSearch = String(e.target.value || '').trim().toLowerCase();
+        _renderTablaAsesoresOC();
+      });
+    }
+    const btnCsv = document.getElementById('ocd-tbl-csv');
+    if (btnCsv) {
+      btnCsv.addEventListener('click', _exportarCsvTablaAsesoresOC);
+    }
 
     const bind = (id, key, isNum = false) => {
       const el = document.getElementById(id);
@@ -465,8 +521,8 @@
           }
         }),
         legend: { top: 0, textStyle: { color: tc.text, fontSize: 11 } },
-        grid: { left: 42, right: 42, top: 32, bottom: 52 },
-        xAxis: { type: 'category', data: cp.map(x => _shortName(x.area, 18)), axisLabel: { color: tc.muted, fontSize: 9.8, rotate: 20 }, axisLine: { lineStyle: { color: tc.grid } } },
+        grid: { left: 68, right: 48, top: 34, bottom: 68, containLabel: false },
+        xAxis: { type: 'category', data: cp.map(x => _shortName(x.area, 16)), axisLabel: { color: tc.muted, fontSize: 9.8, rotate: 24, interval: 0 }, axisLine: { lineStyle: { color: tc.grid } } },
         yAxis: [
           { type: 'value', name: 'RQs', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
           { type: 'value', name: 'Días', splitLine: { show: false }, axisLabel: { color: tc.muted, fontSize: 10, formatter: '{value}d' } },
@@ -477,6 +533,216 @@
         ],
       }, true);
     }
+
+    // 7. Que Sede pide mas (Unidad de Negocio)
+    const cSede = _ensureChart(_chartsOC, 'sede', 'ocd-ch-sede');
+    if (cSede) {
+      const sd = (data.sedes || []).slice(0, 10);
+      cSede.setOption({
+        tooltip: _baseTooltip({
+          axisPointer: { type: 'shadow' },
+          formatter: params => {
+            const r = sd[params[0].dataIndex] || {};
+            return `<div style="font-weight:800;margin-bottom:4px">Sede: ${_esc(r.sede)}</div>
+              <div>Total RQs: <b>${_fmtN(r.total)}</b> (FOR: <b>${r.for_cnt}</b> · Local: <b>${r.loc_cnt}</b>)</div>
+              <div>FOR: <span style="color:#0369a1">Mar ${r.mar_cnt}</span> · <span style="color:#b45309">Aér ${r.aer_cnt}</span> · <span style="color:#be123c">DHL ${r.dhl_cnt}</span></div>
+              <div>Unidades: <b>${_fmtN(Math.round(r.und || 0))}</b> · Urgentes: <b>${r.urg_pct}%</b></div>
+              ${vc && r.usd != null ? `<div>Valor repuesto: <b>${_fmtUsd(r.usd)}</b></div>` : ''}
+              <div style="font-size:10px;color:#0284c7;margin-top:4px">Clic para filtrar por esta sede</div>`;
+          }
+        }),
+        legend: { top: 0, textStyle: { color: tc.text, fontSize: 11 } },
+        grid: { left: 48, right: 20, top: 32, bottom: 42 },
+        xAxis: { type: 'category', data: sd.map(x => x.sede), axisLabel: { color: tc.text, fontSize: 10, fontWeight: 700, rotate: sd.length > 7 ? 16 : 0 }, axisLine: { lineStyle: { color: tc.grid } } },
+        yAxis: { type: 'value', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+        series: [
+          { name: 'Compra Local', type: 'bar', stack: 'sd', data: sd.map(x => x.loc_cnt), itemStyle: { color: '#0d9488' }, barMaxWidth: 36 },
+          { name: 'Importación (FOR)', type: 'bar', stack: 'sd', data: sd.map(x => x.for_cnt), itemStyle: { color: '#6366f1', borderRadius: [5, 5, 0, 0] }, barMaxWidth: 36, label: { show: true, position: 'top', color: tc.text, fontSize: 10, fontWeight: 700, formatter: p => _fmtN((sd[p.dataIndex] || {}).total) } },
+        ],
+      }, true);
+      cSede.off('click');
+      cSede.on('click', p => {
+        const s = (sd[p.dataIndex] || {}).sede || '';
+        _ocDashState.uneg = (_ocDashState.uneg === s) ? '' : s;
+        cargarDashOC(false);
+      });
+    }
+
+    // 8. Importaciones FOR por Modalidad (Marítimo / Aéreo Consolidado / DHL)
+    const cMod = _ensureChart(_chartsOC, 'modfor', 'ocd-ch-modfor');
+    if (cMod) {
+      const mf = data.modalidades_for || [];
+      const mfCols = { MARITIMO: '#0284c7', AEREO: '#f59e0b', DHL: '#e11d48' };
+      cMod.setOption({
+        tooltip: _baseTooltip({
+          axisPointer: { type: 'shadow' },
+          formatter: params => {
+            const r = mf[params[0].dataIndex] || {};
+            return `<div style="font-weight:800;margin-bottom:4px">${_esc(r.nombre)}</div>
+              <div>RQs FOR: <b>${_fmtN(r.cnt)}</b> (${r.pct_cnt}% del FOR)</div>
+              <div>Unidades: <b>${_fmtN(Math.round(r.und || 0))}</b></div>
+              ${vc && r.usd != null ? `<div>Valor repuesto: <b>${_fmtUsd(r.usd)}</b> (${r.pct_usd}% del FOR)</div><div style="font-size:10px;color:#64748b">Aduanas y nacionalización aparte</div>` : ''}
+              <div style="margin-top:4px;font-size:10.5px;border-top:1px solid ${tc.ttBorder};padding-top:3px">Vía real en Spring OC → Mar: <b>${r.via_m}</b> · Aér: <b>${r.via_a}</b> · Courier: <b>${r.via_c}</b></div>`;
+          }
+        }),
+        legend: { top: 0, textStyle: { color: tc.text, fontSize: 11 } },
+        grid: { left: 48, right: vc ? 62 : 20, top: 34, bottom: 32 },
+        xAxis: { type: 'category', data: mf.map(x => x.codigo === 'MARITIMO' ? 'Marítimo\n(Normal · ~3m)' : (x.codigo === 'AEREO' ? 'Aéreo Consol.\n(Urgente)' : 'DHL Express\n(Muy Urgente)')), axisLabel: { color: tc.text, fontSize: 10.5, fontWeight: 700 }, axisLine: { lineStyle: { color: tc.grid } } },
+        yAxis: [
+          { type: 'value', name: 'RQs', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+          ...(vc ? [{ type: 'value', name: 'USD', splitLine: { show: false }, axisLabel: { color: tc.muted, fontSize: 9.8, formatter: v => '$' + (v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : (v / 1e3).toFixed(0) + 'k') } }] : []),
+        ],
+        series: [
+          {
+            name: 'Cantidad RQs',
+            type: 'bar',
+            barMaxWidth: 46,
+            data: mf.map(x => ({ value: x.cnt, itemStyle: { color: mfCols[x.codigo] || '#0284c7', borderRadius: [6, 6, 0, 0] } })),
+            label: { show: true, position: 'top', color: tc.text, fontSize: 10.5, fontWeight: 700, formatter: p => `${_fmtN(p.value)} (${(mf[p.dataIndex] || {}).pct_cnt}%)` },
+          },
+          ...(vc ? [{
+            name: 'Valor Repuesto USD',
+            type: 'line',
+            yAxisIndex: 1,
+            symbolSize: 10,
+            lineStyle: { width: 2.5, color: '#0f172a' },
+            itemStyle: { color: '#0f172a' },
+            data: mf.map(x => x.usd || 0),
+          }] : []),
+        ],
+      }, true);
+    }
+
+    // 9. Tabla Ejecutiva de Asesores / Solicitantes
+    _ocTblRows = data.tabla_asesores || [];
+    _ocTblVerCostos = vc;
+    _renderTablaAsesoresOC();
+  }
+
+  function _renderTablaAsesoresOC() {
+    const thead = document.getElementById('ocd-tbl-head');
+    const tbody = document.getElementById('ocd-tbl-body');
+    const tfoot = document.getElementById('ocd-tbl-foot');
+    if (!thead || !tbody || !tfoot) return;
+    const vc = _ocTblVerCostos;
+
+    const cols = [
+      ['#', '', 'center'],
+      ['Asesor / Solicitante', 'nombre', 'left'],
+      ['Área Principal', 'area_principal', 'left'],
+      ['Sede', 'sede_principal', 'center'],
+      ['Total RQs', 'total', 'right'],
+      ['% Total', 'pct_total', 'right'],
+      ['Local', 'loc_cnt', 'right'],
+      ['FOR', 'for_cnt', 'right'],
+      ['Marítimo (3m)', 'mar_cnt', 'right'],
+      ['Aéreo Consol.', 'aer_cnt', 'right'],
+      ['DHL (Urg.)', 'dhl_cnt', 'right'],
+      ['Unidades', 'und', 'right'],
+      ...(vc ? [['Valorizado USD', 'usd', 'right'], ['USD DHL', 'usd_dhl', 'right']] : []),
+      ['% Urg.', 'urg_pct', 'right'],
+      ['% Conv. OC', 'conv_pct', 'right'],
+      ['Lead Apr→OC', 'lead_prom', 'right'],
+    ];
+
+    thead.innerHTML = '<tr>' + cols.map(([lbl, key, al]) => {
+      const ico = key && _ocTblSort.col === key ? (_ocTblSort.dir === 'asc' ? ' ▲' : ' ▼') : '';
+      return `<th ${key ? `data-oct-sort="${key}"` : ''} style="text-align:${al}">${lbl}${ico}</th>`;
+    }).join('') + '</tr>';
+
+    thead.querySelectorAll('[data-oct-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const k = th.getAttribute('data-oct-sort');
+        if (_ocTblSort.col === k) _ocTblSort.dir = _ocTblSort.dir === 'asc' ? 'desc' : 'asc';
+        else { _ocTblSort.col = k; _ocTblSort.dir = 'desc'; }
+        _renderTablaAsesoresOC();
+      });
+    });
+
+    const filtered = _ocTblRows.filter(r => {
+      if (!_ocTblSearch) return true;
+      return `${r.nombre} ${r.area_principal} ${r.sede_principal}`.toLowerCase().includes(_ocTblSearch);
+    });
+    const sorted = filtered.slice().sort((a, b) => {
+      const k = _ocTblSort.col;
+      const dir = _ocTblSort.dir === 'asc' ? 1 : -1;
+      const va = a[k], vb = b[k];
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va || '').localeCompare(String(vb || ''), 'es') * dir;
+    });
+
+    if (!sorted.length) {
+      tbody.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;padding:24px;color:#94a3b8">Sin asesores para los filtros actuales.</td></tr>`;
+      tfoot.innerHTML = '';
+      return;
+    }
+
+    tbody.innerHTML = sorted.map((r, i) => `
+      <tr data-oct-cr="${_esc(r.nombre)}" title="Clic para filtrar el dashboard por ${_esc(r.nombre)}">
+        <td style="text-align:center;color:#94a3b8;font-weight:700">${i + 1}</td>
+        <td style="font-weight:700">${_esc(r.nombre)}</td>
+        <td><span style="font-size:10.5px;color:#475569;font-weight:600">${_esc(r.area_principal)}</span></td>
+        <td style="text-align:center"><span style="font-family:monospace;font-weight:700;font-size:10.5px">${_esc(r.sede_principal)}</span></td>
+        <td style="text-align:right;font-weight:800">${_fmtN(r.total)}</td>
+        <td style="text-align:right;color:#64748b">${r.pct_total}%</td>
+        <td style="text-align:right;color:#0f766e;font-weight:600">${_fmtN(r.loc_cnt)}</td>
+        <td style="text-align:right;color:#4338ca;font-weight:700">${_fmtN(r.for_cnt)}</td>
+        <td style="text-align:right">${r.mar_cnt > 0 ? `<span class="bi-badge-mar">${_fmtN(r.mar_cnt)}</span>` : '<span style="color:#cbd5e1">-</span>'}</td>
+        <td style="text-align:right">${r.aer_cnt > 0 ? `<span class="bi-badge-aer">${_fmtN(r.aer_cnt)}</span>` : '<span style="color:#cbd5e1">-</span>'}</td>
+        <td style="text-align:right">${r.dhl_cnt > 0 ? `<span class="bi-badge-dhl">${_fmtN(r.dhl_cnt)}</span>` : '<span style="color:#cbd5e1">-</span>'}</td>
+        <td style="text-align:right">${_fmtN(Math.round(r.und || 0))}</td>
+        ${vc ? `<td style="text-align:right;font-weight:700;color:#047857">${_fmtUsd(r.usd)}</td><td style="text-align:right;color:#be123c;font-weight:600">${r.usd_dhl > 0 ? _fmtUsd(r.usd_dhl) : '-'}</td>` : ''}
+        <td style="text-align:right;color:${r.urg_pct >= 70 ? '#be123c' : (r.urg_pct >= 40 ? '#b45309' : '#475569')};font-weight:700">${r.urg_pct}%</td>
+        <td style="text-align:right">${r.conv_pct}%</td>
+        <td style="text-align:right">${r.lead_prom}d</td>
+      </tr>
+    `).join('');
+
+    tbody.querySelectorAll('[data-oct-cr]').forEach(tr => {
+      tr.addEventListener('click', () => {
+        const nom = tr.getAttribute('data-oct-cr') || '';
+        _ocDashState.creador = (_ocDashState.creador === nom) ? '' : nom;
+        cargarDashOC(false);
+      });
+    });
+
+    const sum = (k) => sorted.reduce((a, x) => a + Number(x[k] || 0), 0);
+    const tTot = sum('total');
+    tfoot.innerHTML = `<tr>
+      <td></td>
+      <td>TOTAL (${sorted.length} asesores)</td>
+      <td></td><td></td>
+      <td style="text-align:right">${_fmtN(tTot)}</td>
+      <td style="text-align:right">100%</td>
+      <td style="text-align:right">${_fmtN(sum('loc_cnt'))}</td>
+      <td style="text-align:right">${_fmtN(sum('for_cnt'))}</td>
+      <td style="text-align:right">${_fmtN(sum('mar_cnt'))}</td>
+      <td style="text-align:right">${_fmtN(sum('aer_cnt'))}</td>
+      <td style="text-align:right">${_fmtN(sum('dhl_cnt'))}</td>
+      <td style="text-align:right">${_fmtN(Math.round(sum('und')))}</td>
+      ${vc ? `<td style="text-align:right">${_fmtUsd(sum('usd'))}</td><td style="text-align:right">${_fmtUsd(sum('usd_dhl'))}</td>` : ''}
+      <td colspan="3" style="text-align:right;font-size:10px;opacity:.8">Aduanas y nacionalización aparte</td>
+    </tr>`;
+  }
+
+  function _exportarCsvTablaAsesoresOC() {
+    if (!_ocTblRows.length) return;
+    const vc = _ocTblVerCostos;
+    const hdr = ['Asesor', 'Area_Principal', 'Sede', 'Total_RQs', 'Pct_Total', 'Local', 'FOR', 'Maritimo_Normal_3m', 'Aereo_Consolidado_Urg', 'DHL_Muy_Urg', 'Unidades', ...(vc ? ['Valor_Repuesto_USD', 'USD_Maritimo', 'USD_Aereo', 'USD_DHL'] : []), 'Pct_Urgente', 'Pct_Conv_OC', 'Lead_Time_Dias'];
+    const escCsv = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const lines = [hdr.join(',')].concat(_ocTblRows.map(r => [
+      escCsv(r.nombre), escCsv(r.area_principal), escCsv(r.sede_principal),
+      r.total, r.pct_total, r.loc_cnt, r.for_cnt, r.mar_cnt, r.aer_cnt, r.dhl_cnt, r.und,
+      ...(vc ? [r.usd, r.usd_mar, r.usd_aer, r.usd_dhl] : []),
+      r.urg_pct, r.conv_pct, r.lead_prom
+    ].join(',')));
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Asesores_RQ_FOR_Maritimo_Aereo_DHL_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
   }
 
   // =========================================================================

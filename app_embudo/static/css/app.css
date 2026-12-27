@@ -1641,3 +1641,58 @@ html.dark-mode .bi-insight-pill {
   background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
   border-color: #334155; border-left-color: #38bdf8; color: #e2e8f0;
 }
+
+/* === Tabla Ejecutiva Asesores & Badges Modalidad FOR (Marítimo / Aéreo / DHL) === */
+.bi-tbl-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 8px;
+}
+.bi-search {
+  border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 10px;
+  font-size: 11.5px; width: 260px; max-width: 100%; background: #fff; color: #0f172a;
+}
+.bi-table-wrap {
+  width: 100%; max-height: 410px; overflow: auto;
+  border: 1px solid #e2e8f0; border-radius: 10px;
+}
+.bi-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; text-align: left; }
+.bi-tbl thead th {
+  position: sticky; top: 0; z-index: 2;
+  background: #0f172a; color: #fff; font-size: 10px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .03em; padding: 8px 9px; white-space: nowrap;
+  cursor: pointer; user-select: none;
+}
+.bi-tbl thead th:hover { background: #1e293b; }
+.bi-tbl tbody td {
+  padding: 7px 9px; border-bottom: 1px solid #f1f5f9; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.bi-tbl tbody tr { cursor: pointer; transition: background .12s ease; }
+.bi-tbl tbody tr:hover { background: #eff6ff; }
+.bi-tbl tfoot td {
+  position: sticky; bottom: 0; z-index: 2;
+  background: #e0f2fe; color: #0b192c; font-weight: 800; padding: 8px 9px;
+  border-top: 2px solid #0284c7; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.bi-badge-mar {
+  display: inline-block; padding: 2px 7px; border-radius: 6px; font-weight: 700; font-size: 10.5px;
+  background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;
+}
+.bi-badge-aer {
+  display: inline-block; padding: 2px 7px; border-radius: 6px; font-weight: 700; font-size: 10.5px;
+  background: #fef3c7; color: #92400e; border: 1px solid #fde68a;
+}
+.bi-badge-dhl {
+  display: inline-block; padding: 2px 7px; border-radius: 6px; font-weight: 800; font-size: 10.5px;
+  background: #ffe4e6; color: #be123c; border: 1px solid #fecdd3;
+}
+.bi-note-aduanas {
+  font-size: 10.5px; color: #64748b; background: #f8fafc;
+  border: 1px dashed #cbd5e1; border-radius: 8px; padding: 5px 10px;
+}
+html.dark-mode .bi-search { background: #1e293b; border-color: #475569; color: #e2e8f0; }
+html.dark-mode .bi-table-wrap { border-color: #334155; }
+html.dark-mode .bi-tbl tbody td { border-color: #1e293b; color: #e2e8f0; }
+html.dark-mode .bi-tbl tbody tr:hover { background: #1e293b; }
+html.dark-mode .bi-tbl tfoot td { background: #0c4a6e; color: #f0f9ff; border-top-color: #38bdf8; }
+html.dark-mode .bi-note-aduanas { background: #0f172a; border-color: #475569; color: #94a3b8; }

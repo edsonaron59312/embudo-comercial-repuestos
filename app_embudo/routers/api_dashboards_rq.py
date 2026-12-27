@@ -125,6 +125,7 @@ def _cargar_raw_oc_rq_dashboard(dias_i: int, solo_rep: bool, forzar: bool = Fals
                 LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(rc.CentroCosto, '')))) AS CCDesc,
                 LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNeg,
                 LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, '1'))) AS PrioCod,
+                LTRIM(RTRIM(ISNULL(oc.ViaTransporte, ISNULL(rc.ViaTransporte, '')))) AS ViaReal,
                 LTRIM(RTRIM(ISNULL(cro.DescripcionLocal, ISNULL(rc.Clasificacion, '')))) AS ClasifDesc,
                 LTRIM(RTRIM(ISNULL(p_prep.NombreCompleto, rc.UltimoUsuario))) AS CreadorRQ,
                 LTRIM(RTRIM(ISNULL(p_apr.NombreCompleto, ''))) AS AprobadorRQ,
@@ -178,8 +179,8 @@ def _cargar_raw_oc_rq_dashboard(dias_i: int, solo_rep: bool, forzar: bool = Fals
         rows = cur.fetchall()
         now_d = datetime.now().date()
         for r in rows:
-            lineas = int(_to_float(r[23], 0))
-            rep_lineas = int(_to_float(r[27], 0))
+            lineas = int(_to_float(r[24], 0))
+            rep_lineas = int(_to_float(r[28], 0))
             if solo_rep and lineas > 0 and rep_lineas == 0:
                 continue
 
@@ -199,19 +200,20 @@ def _cargar_raw_oc_rq_dashboard(dias_i: int, solo_rep: bool, forzar: bool = Fals
             cc_desc = _clean_str(r[14]) or cc_c
             unid_neg = _clean_str(r[15]).upper() or "SIN SEDE"
             prio_cod = _clean_str(r[16]) or "1"
-            clasif_desc = _clean_str(r[17]) or "Sin Clasif."
-            creador = _clean_str(r[18]) or "SIN ASIGNAR"
-            aprobador = _clean_str(r[19])
-            comprador = _clean_str(r[20])
-            preparador_oc = _clean_str(r[21])
-            obs = re.sub(r"\s+", " ", _clean_str(r[22]))
-            und_ped = round(_to_float(r[24], 0.0), 2)
-            und_rec = round(_to_float(r[25], 0.0), 2)
-            val_ref_usd = _to_float(r[26], 0.0)
-            mon_oc = _clean_str(r[28]) or "EX"
-            tc = _to_float(r[29], 3.5) or 3.5
-            monto_oc = _to_float(r[30], 0.0)
-            dias_atraso = max(0, int(_to_float(r[31], 0)))
+            via_real = _clean_str(r[17]).upper()
+            clasif_desc = _clean_str(r[18]) or "Sin Clasif."
+            creador = _clean_str(r[19]) or "SIN ASIGNAR"
+            aprobador = _clean_str(r[20])
+            comprador = _clean_str(r[21])
+            preparador_oc = _clean_str(r[22])
+            obs = re.sub(r"\s+", " ", _clean_str(r[23]))
+            und_ped = round(_to_float(r[25], 0.0), 2)
+            und_rec = round(_to_float(r[26], 0.0), 2)
+            val_ref_usd = _to_float(r[27], 0.0)
+            mon_oc = _clean_str(r[29]) or "EX"
+            tc = _to_float(r[30], 3.5) or 3.5
+            monto_oc = _to_float(r[31], 0.0)
+            dias_atraso = max(0, int(_to_float(r[32], 0)))
 
             es_imp = (
                 clasif_comp == "FOR"
@@ -278,6 +280,8 @@ def _cargar_raw_oc_rq_dashboard(dias_i: int, solo_rep: bool, forzar: bool = Fals
                 "clasif_desc": clasif_desc,
                 "prio_cod": prio_cod,
                 "prio_lbl": PRIO_MAP.get(prio_cod, "Normal"),
+                "mod_for": ("DHL" if prio_cod == "3" else ("AEREO" if prio_cod == "2" else "MARITIMO")) if flujo == "IMPORTACION" else "",
+                "via_real": via_real,
                 "creador": creador,
                 "aprobador": aprobador,
                 "und_ped": und_ped,
@@ -484,6 +488,138 @@ def api_dashboard_analitico_oc_rq(
         for k, v in sorted(co_acc.items(), key=lambda kv: -kv[1]["cnt"])[:10]
     ]
 
+    # 7. Ranking por Sede (Unidad de Negocio)
+    sd_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"for": 0, "loc": 0, "mar": 0, "aer": 0, "dhl": 0, "und": 0.0, "usd": 0.0, "urg": 0})
+    for d in docs:
+        s = sd_acc[d["unid_neg"]]
+        if d["flujo"] == "IMPORTACION":
+            s["for"] += 1
+            mf = d.get("mod_for", "MARITIMO")
+            if mf == "DHL":
+                s["dhl"] += 1
+            elif mf == "AEREO":
+                s["aer"] += 1
+            else:
+                s["mar"] += 1
+        else:
+            s["loc"] += 1
+        if d["prio_cod"] in ("2", "3"):
+            s["urg"] += 1
+        s["und"] += d["und_ped"]
+        s["usd"] += d["val_usd"] if ver_costos else 0.0
+    sedes_serie = []
+    for sk, sv in sorted(sd_acc.items(), key=lambda kv: -(kv[1]["for"] + kv[1]["loc"])):
+        tot_s = sv["for"] + sv["loc"]
+        sedes_serie.append({
+            "sede": sk,
+            "total": tot_s,
+            "for_cnt": sv["for"],
+            "loc_cnt": sv["loc"],
+            "mar_cnt": sv["mar"],
+            "aer_cnt": sv["aer"],
+            "dhl_cnt": sv["dhl"],
+            "und": round(sv["und"], 1),
+            "urg_pct": round(sv["urg"] * 100.0 / tot_s, 1) if tot_s else 0.0,
+            "usd": round(sv["usd"], 2) if ver_costos else None,
+        })
+
+    # 8. Modalidades de Importación FOR (por Prioridad: Normal=Marítimo 3m, Urgente=Aéreo Consol., Muy Urgente=DHL)
+    mf_meta = [
+        ("MARITIMO", "Marítimo (Normal · ~3m)"),
+        ("AEREO", "Aéreo Consolidado (Urgente)"),
+        ("DHL", "DHL / Express (Muy Urgente)"),
+    ]
+    mf_acc: dict[str, dict[str, Any]] = {k: {"cnt": 0, "und": 0.0, "usd": 0.0, "via_m": 0, "via_a": 0, "via_c": 0} for k, _ in mf_meta}
+    for d in docs:
+        if d["flujo"] != "IMPORTACION":
+            continue
+        mk = d.get("mod_for") or "MARITIMO"
+        b = mf_acc[mk]
+        b["cnt"] += 1
+        b["und"] += d["und_ped"]
+        b["usd"] += d["val_usd"] if ver_costos else 0.0
+        vr = d.get("via_real", "")
+        if vr == "M":
+            b["via_m"] += 1
+        elif vr == "A":
+            b["via_a"] += 1
+        elif vr == "C":
+            b["via_c"] += 1
+    tot_for_m = sum(v["cnt"] for v in mf_acc.values())
+    tot_for_usd = sum(v["usd"] for v in mf_acc.values())
+    modalidades_for = [
+        {
+            "codigo": k,
+            "nombre": lbl,
+            "cnt": mf_acc[k]["cnt"],
+            "pct_cnt": round(mf_acc[k]["cnt"] * 100.0 / tot_for_m, 1) if tot_for_m else 0.0,
+            "und": round(mf_acc[k]["und"], 1),
+            "usd": round(mf_acc[k]["usd"], 2) if ver_costos else None,
+            "pct_usd": round(mf_acc[k]["usd"] * 100.0 / tot_for_usd, 1) if (ver_costos and tot_for_usd) else None,
+            "via_m": mf_acc[k]["via_m"],
+            "via_a": mf_acc[k]["via_a"],
+            "via_c": mf_acc[k]["via_c"],
+        }
+        for k, lbl in mf_meta
+    ]
+
+    # 9. Tabla ejecutiva COMPLETA por Asesor / Solicitante (con Marítimo / Aéreo / DHL / Valorizado)
+    ta_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {
+        "for": 0, "loc": 0, "mar": 0, "aer": 0, "dhl": 0,
+        "con_oc": 0, "urg": 0, "und": 0.0, "usd": 0.0, "usd_dhl": 0.0, "usd_aer": 0.0, "usd_mar": 0.0,
+        "leads": [], "areas": Counter(), "sedes": Counter(),
+    })
+    for d in docs:
+        a = ta_acc[d["creador"]]
+        a["areas"][d["area_sol"]] += 1
+        a["sedes"][d["unid_neg"]] += 1
+        if d["flujo"] == "IMPORTACION":
+            a["for"] += 1
+            mf = d.get("mod_for", "MARITIMO")
+            if mf == "DHL":
+                a["dhl"] += 1
+                a["usd_dhl"] += d["val_usd"] if ver_costos else 0.0
+            elif mf == "AEREO":
+                a["aer"] += 1
+                a["usd_aer"] += d["val_usd"] if ver_costos else 0.0
+            else:
+                a["mar"] += 1
+                a["usd_mar"] += d["val_usd"] if ver_costos else 0.0
+        else:
+            a["loc"] += 1
+        if d["tiene_oc"]:
+            a["con_oc"] += 1
+        if d["prio_cod"] in ("2", "3"):
+            a["urg"] += 1
+        a["und"] += d["und_ped"]
+        a["usd"] += d["val_usd"] if ver_costos else 0.0
+        if d["lead_apr_oc"] is not None:
+            a["leads"].append(d["lead_apr_oc"])
+
+    tabla_asesores = []
+    for nom, a in sorted(ta_acc.items(), key=lambda kv: -(kv[1]["for"] + kv[1]["loc"])):
+        tot_a = a["for"] + a["loc"]
+        tabla_asesores.append({
+            "nombre": nom,
+            "area_principal": a["areas"].most_common(1)[0][0] if a["areas"] else "",
+            "sede_principal": a["sedes"].most_common(1)[0][0] if a["sedes"] else "",
+            "total": tot_a,
+            "pct_total": round(tot_a * 100.0 / total_rq, 1) if total_rq else 0.0,
+            "for_cnt": a["for"],
+            "loc_cnt": a["loc"],
+            "mar_cnt": a["mar"],
+            "aer_cnt": a["aer"],
+            "dhl_cnt": a["dhl"],
+            "und": round(a["und"], 1),
+            "conv_pct": round(a["con_oc"] * 100.0 / tot_a, 1) if tot_a else 0.0,
+            "urg_pct": round(a["urg"] * 100.0 / tot_a, 1) if tot_a else 0.0,
+            "lead_prom": round(sum(a["leads"]) / len(a["leads"]), 1) if a["leads"] else 0.0,
+            "usd": round(a["usd"], 2) if ver_costos else None,
+            "usd_mar": round(a["usd_mar"], 2) if ver_costos else None,
+            "usd_aer": round(a["usd_aer"], 2) if ver_costos else None,
+            "usd_dhl": round(a["usd_dhl"], 2) if ver_costos else None,
+        })
+
     # Senior Analyst Auto-Insights
     insights = []
     if total_rq > 0:
@@ -491,19 +627,21 @@ def api_dashboard_analitico_oc_rq(
             tc0 = top_creadores[0]
             pct0 = round(tc0["total"] * 100.0 / total_rq, 1)
             insights.append(f"<strong>{tc0['nombre']}</strong> lidera las solicitudes con <strong>{tc0['total']:,} RQs ({pct0}%)</strong> ({tc0['urg_pct']}% urgentes).")
-        leads_for = [d["lead_apr_oc"] for d in docs if d["flujo"] == "IMPORTACION" and d["lead_apr_oc"] is not None]
-        leads_loc = [d["lead_apr_oc"] for d in docs if d["flujo"] == "LOCAL" and d["lead_apr_oc"] is not None]
-        if leads_for or leads_loc:
-            lf_p = round(sum(leads_for) / len(leads_for), 1) if leads_for else 0.0
-            ll_p = round(sum(leads_loc) / len(leads_loc), 1) if leads_loc else 0.0
-            insights.append(f"Lead time <strong>Aprob. → OC</strong>: Local <strong>{ll_p}d</strong> vs Importación (FOR) <strong>{lf_p}d</strong> (SLA ≤3d: <strong>{sla_3d}%</strong>).")
+        if sedes_serie:
+            s0 = sedes_serie[0]
+            insights.append(f"Sede con más demanda: <strong>{s0['sede']}</strong> (<strong>{s0['total']:,} RQs</strong> · {s0['for_cnt']} FOR / {s0['loc_cnt']} Local).")
+        dhl_m = mf_acc["DHL"]
+        if tot_for_m > 0:
+            pct_dhl = round(dhl_m["cnt"] * 100.0 / tot_for_m, 1)
+            usd_txt = f" · <strong>${dhl_m['usd']:,.0f}</strong> en repuesto (sin aduanas)" if ver_costos else ""
+            insights.append(f"Importación FOR vía <strong>DHL (Muy Urg.)</strong>: <strong>{dhl_m['cnt']:,} RQs ({pct_dhl}%)</strong>{usd_txt} vs Marítimo <strong>{mf_acc['MARITIMO']['cnt']:,}</strong>.")
         if rq_sin_oc_3d > 0:
             insights.append(f"⚠️ Atención: <strong>{rq_sin_oc_3d:,} RQs aprobadas</strong> llevan más de <strong>3 días sin OC</strong> generada.")
-        if areas_serie:
+        elif areas_serie:
             ar_u = max(areas_serie, key=lambda x: ((x["muy_urg"] + x["urgente"]) / x["total"]) if x["total"] >= 10 else 0)
             pct_u = round((ar_u["muy_urg"] + ar_u["urgente"]) * 100.0 / max(1, ar_u["total"]), 1)
             if pct_u > 0:
-                insights.append(f"El área más reactiva es <strong>{ar_u['area']}</strong> con <strong>{pct_u}%</strong> de RQs urgentes / muy urgentes.")
+                insights.append(f"Área más reactiva: <strong>{ar_u['area']}</strong> con <strong>{pct_u}%</strong> de RQs urgentes.")
 
     return {
         "ok": True,
@@ -539,6 +677,9 @@ def api_dashboard_analitico_oc_rq(
         "top_creadores": top_creadores,
         "areas": areas_serie,
         "compradores": compradores_serie,
+        "sedes": sedes_serie,
+        "modalidades_for": modalidades_for,
+        "tabla_asesores": tabla_asesores,
         "insights": insights,
     }
 
