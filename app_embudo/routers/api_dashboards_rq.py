@@ -884,25 +884,28 @@ def _cargar_raw_transito_dashboard(dias_i: int, solo_rep: bool, forzar: bool = F
                 "lineas": int(_to_float(r[17], 0)),
             })
 
-        # 3. Top 12 SKUs mas transferidos en la ventana
+        # 3. Top 25 SKUs mas transferidos en la ventana (con linea y destino principal)
         cur.execute(
             f"""
-            SELECT TOP 12
+            SELECT TOP 25
                 LTRIM(RTRIM(d.Item)) AS SKU,
                 LTRIM(RTRIM(MAX(ISNULL(m.DescripcionLocal, '')))) AS DescRep,
+                LTRIM(RTRIM(MAX(ISNULL(cl.DescripcionLocal, ISNULL(m.Linea, ''))))) AS LineaDesc,
                 COUNT(DISTINCT h.NumeroDocumento) AS DocsCnt,
                 SUM(ISNULL(d.Cantidad, 0)) AS UndTot,
-                SUM(ISNULL(d.Cantidad, 0) * COALESCE(NULLIF(d.PrecioUnitarioDolares, 0), NULLIF(m.PrecioUnitarioDolares, 0), 0)) AS ValUSD
+                SUM(ISNULL(d.Cantidad, 0) * COALESCE(NULLIF(d.PrecioUnitarioDolares, 0), NULLIF(m.PrecioUnitarioDolares, 0), 0)) AS ValUSD,
+                LTRIM(RTRIM(MAX(ISNULL(h.TransferenciaAlmacenCodigo, '')))) AS DestTop
             FROM WH_TransaccionHeader h WITH (NOLOCK)
             INNER JOIN WH_TransaccionDetalle d WITH (NOLOCK)
                 ON d.CompaniaSocio = h.CompaniaSocio AND d.TipoDocumento = h.TipoDocumento AND d.NumeroDocumento = h.NumeroDocumento
             LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = d.Item
+            LEFT JOIN WH_ClaseLinea cl WITH (NOLOCK) ON cl.Linea = m.Linea
             WHERE h.TransaccionCodigo = 'TIE'
               AND ISNULL(h.TransferenciaAlmacenCodigo, '') <> ''
               AND ISNULL(h.Estado, '') <> 'AN'
               AND ISNULL(h.TransferenciaAnuladaFlag, 'N') <> 'S'
               AND h.FechaDocumento >= DATEADD(DAY, -{dias_i}, GETDATE())
-              {"AND ISNULL(m.Linea, '') NOT IN ('03','04','05','07','08','09','10','11','12','13','14','18','22','MCNA')" if solo_rep else ""}
+              {"AND ISNULL(m.Linea, '') NOT IN ('03','04','05','07','08','09','10','11','12','13','14','18','22','MCNA') AND h.AlmacenCodigo NOT LIKE 'HERR%' AND h.TransferenciaAlmacenCodigo NOT LIKE 'HERR%' AND h.AlmacenCodigo NOT IN ('UTILES','ALMBARINSU','ALMATOLINS','OBSOLETOS','OBSOLETOGB','OBSOLETOSH','ALMASDATE','SUMHIGER','SUMSUPTOLV','SUMTRACUSA','COMMODITIE') AND h.TransferenciaAlmacenCodigo NOT IN ('UTILES','ALMBARINSU','ALMATOLINS','OBSOLETOS','OBSOLETOGB','OBSOLETOSH','ALMASDATE','SUMHIGER','SUMSUPTOLV','SUMTRACUSA','COMMODITIE')" if solo_rep else ""}
             GROUP BY LTRIM(RTRIM(d.Item))
             ORDER BY SUM(ISNULL(d.Cantidad, 0)) DESC
             """
@@ -911,9 +914,11 @@ def _cargar_raw_transito_dashboard(dias_i: int, solo_rep: bool, forzar: bool = F
             skus_out.append({
                 "sku": _clean_str(sr[0]),
                 "descripcion": _clean_str(sr[1]),
-                "docs": int(_to_float(sr[2], 0)),
-                "und": round(_to_float(sr[3], 0.0), 1),
-                "usd": round(_to_float(sr[4], 0.0), 2),
+                "linea": _clean_str(sr[2]),
+                "docs": int(_to_float(sr[3], 0)),
+                "und": round(_to_float(sr[4], 0.0), 1),
+                "usd": round(_to_float(sr[5], 0.0), 2),
+                "dest_top": _clean_str(sr[6]),
             })
     finally:
         conn.close()
@@ -921,6 +926,66 @@ def _cargar_raw_transito_dashboard(dias_i: int, solo_rep: bool, forzar: bool = F
     res = {"docs": docs_out, "top_skus": skus_out}
     _cache_set(ck, res)
     return res
+
+
+def _cruzar_ventas_mensuales_skus(skus_list: list[str], n_meses: int = 6) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """Cruza SKUs contra velocimetro_oficial_detalle (ultimos n_meses) para ver si se venden en mostrador."""
+    import sqlite3
+    from app_embudo.core.settings import settings
+
+    if not skus_list:
+        return [], {}
+    skus_up = sorted({s.strip().upper() for s in skus_list if s and s.strip()})
+    if not skus_up:
+        return [], {}
+
+    db_path = getattr(settings, "db_cache", "cache_embudo_spring.db")
+    meses_hdr: list[str] = []
+    out_map: dict[str, dict[str, Any]] = {}
+    try:
+        with sqlite3.connect(db_path, timeout=10) as con:
+            max_ym = con.execute("SELECT MAX(anno * 100 + mes) FROM velocimetro_oficial_detalle").fetchone()
+            if not max_ym or not max_ym[0]:
+                return [], {}
+            y_cur, m_cur = divmod(int(max_ym[0]), 100)
+            yms = []
+            y, m = y_cur, m_cur
+            for _ in range(n_meses):
+                yms.append((y, m, f"{y:04d}-{m:02d}"))
+                m -= 1
+                if m <= 0:
+                    m = 12
+                    y -= 1
+            yms.reverse()
+            min_ym = yms[0][0] * 100 + yms[0][1]
+            meses_hdr = [x[2] for x in yms]
+
+            ph = ",".join("?" for _ in skus_up)
+            rows = con.execute(
+                f"""
+                SELECT
+                    UPPER(TRIM(codigo_repuesto)) AS sku,
+                    anno,
+                    mes,
+                    SUM(COALESCE(cantidad, 0)) AS q_vend,
+                    SUM(COALESCE(venta_neta_usd, 0)) AS v_neta
+                FROM velocimetro_oficial_detalle
+                WHERE UPPER(TRIM(codigo_repuesto)) IN ({ph})
+                  AND (anno * 100 + mes) >= ?
+                GROUP BY sku, anno, mes
+                """,
+                tuple(skus_up) + (min_ym,),
+            ).fetchall()
+            for sku, anno, mes, q_v, v_n in rows:
+                mk = f"{int(anno):04d}-{int(mes):02d}"
+                d_s = out_map.setdefault(sku, {"meses": {mh: 0.0 for mh in meses_hdr}, "tot_und": 0.0, "tot_usd": 0.0})
+                if mk in d_s["meses"]:
+                    d_s["meses"][mk] = round(float(q_v or 0.0), 1)
+                d_s["tot_und"] += float(q_v or 0.0)
+                d_s["tot_usd"] += float(v_n or 0.0)
+    except Exception:
+        return meses_hdr, {}
+    return meses_hdr, out_map
 
 
 @tr_dash_router.get("/dashboard-analitico")
@@ -1008,29 +1073,38 @@ def api_dashboard_analitico_transito(
         for mk, mv in sorted(mes_acc.items())
     ]
 
-    # 2. Flujo Sankey (Top 14 rutas Origen -> Destino) + 5. SLA por ruta
-    ruta_acc: dict[tuple[str, str], dict[str, Any]] = defaultdict(lambda: {"docs": 0, "und": 0.0, "dias": [], "usd": 0.0, "orig_desc": "", "dest_desc": ""})
+    # 2. Flujo Top 20 Corredores (Matriz Calor / Ranking Top 20 / Sankey) + SLA por ruta
+    ruta_acc: dict[tuple[str, str], dict[str, Any]] = defaultdict(lambda: {"docs": 0, "dem": 0, "und": 0.0, "dias": [], "usd": 0.0, "orig_desc": "", "dest_desc": ""})
     for d in nts:
         rk = (d["orig_cod"], d["dest_cod"])
         if not rk[0] or not rk[1] or rk[0] == rk[1]:
             continue
         ra = ruta_acc[rk]
         ra["docs"] += 1
+        if d["demorada"]:
+            ra["dem"] += 1
         ra["und"] += d["und_env"]
         ra["dias"].append(d["dias"])
         ra["usd"] += d["usd"] if ver_costos else 0.0
         ra["orig_desc"] = d["orig_desc"]
         ra["dest_desc"] = d["dest_desc"]
-    top_rutas = sorted(ruta_acc.items(), key=lambda kv: -kv[1]["und"])[:14]
+
+    top_rutas_20 = sorted(ruta_acc.items(), key=lambda kv: -kv[1]["und"])[:20]
     sankey_nodes_set = set()
     sankey_links = []
+    rutas_top20 = []
     rutas_sla = []
-    for (o_c, d_c), ra in top_rutas:
+    hm_orig_set = set()
+    hm_dest_set = set()
+    for (o_c, d_c), ra in top_rutas_20:
         o_lbl = f"ORIG: {o_c}"
         d_lbl = f"DEST: {d_c}"
         sankey_nodes_set.add(o_lbl)
         sankey_nodes_set.add(d_lbl)
+        hm_orig_set.add(o_c)
+        hm_dest_set.add(d_c)
         d_prom = round(sum(ra["dias"]) / len(ra["dias"]), 1) if ra["dias"] else 0.0
+        dem_pct = round(ra["dem"] * 100.0 / ra["docs"], 1) if ra["docs"] else 0.0
         sankey_links.append({
             "source": o_lbl,
             "target": d_lbl,
@@ -1039,15 +1113,54 @@ def api_dashboard_analitico_transito(
             "dias_prom": d_prom,
             "usd": round(ra["usd"], 2) if ver_costos else None,
         })
-        rutas_sla.append({
+        item_r = {
             "ruta": f"{o_c} → {d_c}",
+            "orig": o_c,
+            "orig_desc": ra["orig_desc"],
+            "dest": d_c,
+            "dest_desc": ra["dest_desc"],
             "docs": ra["docs"],
+            "demoradas": ra["dem"],
+            "dem_pct": dem_pct,
             "und": round(ra["und"], 1),
             "dias_prom": d_prom,
             "usd": round(ra["usd"], 2) if ver_costos else None,
-        })
-    rutas_sla.sort(key=lambda x: -x["dias_prom"])
+        }
+        rutas_top20.append(item_r)
+        rutas_sla.append(item_r)
+    rutas_sla = sorted(rutas_sla, key=lambda x: -x["dias_prom"])
     sankey_nodes = [{"name": n} for n in sorted(sankey_nodes_set)]
+
+    # Datos para Heatmap Origen x Destino
+    hm_origs = sorted(hm_orig_set)
+    hm_dests = sorted(hm_dest_set)
+    hm_data = []
+    for r_i in rutas_top20:
+        xi = hm_dests.index(r_i["dest"])
+        yi = hm_origs.index(r_i["orig"])
+        hm_data.append({
+            "value": [xi, yi, round(r_i["und"], 0)],
+            "docs": r_i["docs"],
+            "dias_prom": r_i["dias_prom"],
+            "dem_pct": r_i["dem_pct"],
+            "ruta": r_i["ruta"],
+            "usd": r_i["usd"],
+        })
+
+    # 2b. Flujo por Sede -> Almacén Destino (para ver hacia dónde mueve cada sede)
+    dest_global_cnt = Counter(d["dest_cod"] for d in nts if d["dest_cod"])
+    top_dest_cols = [k for k, _ in dest_global_cnt.most_common(7)]
+    sd_dest_acc: dict[str, Counter] = defaultdict(Counter)
+    for d in nts:
+        dk = d["dest_cod"] if d["dest_cod"] in top_dest_cols else "OTROS"
+        sd_dest_acc[d["unid_neg"]][dk] += round(d["und_env"], 1)
+    sede_orden = [k for k, _ in sorted(sd_dest_acc.items(), key=lambda kv: -sum(kv[1].values()))[:8]]
+    dest_series_cols = top_dest_cols + (["OTROS"] if any("OTROS" in sd_dest_acc[s] for s in sede_orden) else [])
+    sede_hacia_destino = {
+        "sedes": sede_orden,
+        "destinos": dest_series_cols,
+        "matrix": {dc: [round(sd_dest_acc[s].get(dc, 0.0), 1) for s in sede_orden] for dc in dest_series_cols},
+    }
 
     # 3. Top 12 Asesores / Solicitantes (Recibidas vs En Camino vs RQ Pend.)
     cr_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"rec": 0, "cam": 0, "rq": 0, "und": 0.0, "usd": 0.0})
@@ -1086,11 +1199,30 @@ def api_dashboard_analitico_transito(
         for k, v in sorted(un_acc.items(), key=lambda kv: -kv[1]["docs"])
     ]
 
-    # 6. Top SKUs (filtrados si no ver_costos)
-    top_skus = [
-        {"sku": s["sku"], "descripcion": s["descripcion"], "docs": s["docs"], "und": s["und"], "usd": s["usd"] if ver_costos else None}
-        for s in raw["top_skus"][:10]
-    ]
+    # 6. Top 25 SKUs cruzados contra ventas reales mensuales (velocimetro_oficial_detalle)
+    skus_raw = raw["top_skus"][:25]
+    meses_venta_hdr, ventas_sku_map = _cruzar_ventas_mensuales_skus([s["sku"] for s in skus_raw], n_meses=6)
+    top_skus = []
+    for s in skus_raw:
+        v_info = ventas_sku_map.get(s["sku"].upper(), {})
+        tot_v = round(float(v_info.get("tot_und") or 0.0), 1)
+        prom_m = round(tot_v / max(1, len(meses_venta_hdr)), 1) if meses_venta_hdr else 0.0
+        ratio_tv = round(s["und"] / tot_v, 2) if tot_v > 0 else 99.0
+        top_skus.append({
+            "sku": s["sku"],
+            "descripcion": s["descripcion"],
+            "linea": s.get("linea", ""),
+            "dest_top": s.get("dest_top", ""),
+            "docs": s["docs"],
+            "und": s["und"],
+            "usd": s["usd"] if ver_costos else None,
+            "meses_und": [round(float(v_info.get("meses", {}).get(mh, 0.0)), 1) for mh in meses_venta_hdr],
+            "vend_6m_und": tot_v,
+            "vend_prom_mes": prom_m,
+            "vend_6m_usd": round(float(v_info.get("tot_usd") or 0.0), 2) if ver_costos else None,
+            "ratio_transf_venta": ratio_tv,
+            "alerta_rotacion": "SIN_VENTA" if tot_v <= 0 else ("EXCESO" if ratio_tv > 1.5 else "OK"),
+        })
 
     # Insights automaticos
     insights = []
@@ -1098,13 +1230,17 @@ def api_dashboard_analitico_transito(
         if top_creadores:
             c0 = top_creadores[0]
             insights.append(f"<strong>{c0['nombre']}</strong> concentra más movimientos: <strong>{c0['total']:,} docs</strong> ({c0['rq_pend']} RQs pendientes, {c0['und']:,.0f} und.).")
+        if rutas_top20:
+            rt0 = rutas_top20[0]
+            insights.append(f"Corredor líder: <strong>{rt0['ruta']}</strong> con <strong>{rt0['und']:,.0f} und.</strong> en {rt0['docs']} NTs ({rt0['dias_prom']}d prom.).")
         if rutas_sla:
             r_slow = rutas_sla[0]
-            insights.append(f"Corredor más lento: <strong>{r_slow['ruta']}</strong> con <strong>{r_slow['dias_prom']} días</strong> promedio ({r_slow['docs']} NTs).")
-        if dem_nt_cnt > 0 or dem_rq_cnt > 0:
-            insights.append(f"⚠️ Seguimiento: <strong>{dem_nt_cnt} NTs</strong> en camino (&gt;7d) y <strong>{dem_rq_cnt} RQs</strong> pendientes (&gt;5d) requieren gestión.")
-        if top_skus:
-            insights.append(f"SKU más transferido entre sedes: <strong>{top_skus[0]['sku']}</strong> (<strong>{top_skus[0]['und']:,.0f} und.</strong> en {top_skus[0]['docs']} NTs) — candidato a stock de seguridad.")
+            insights.append(f"Cuello de botella: <strong>{r_slow['ruta']}</strong> promedia <strong>{r_slow['dias_prom']} días</strong> ({r_slow['docs']} NTs).")
+        sin_venta_cnt = sum(1 for x in top_skus if x["alerta_rotacion"] == "SIN_VENTA")
+        if sin_venta_cnt > 0:
+            insights.append(f"⚠️ <strong>{sin_venta_cnt} SKUs</strong> del Top 25 transferido no registran venta en mostrador (6m) — revisar uso taller/stock.")
+        elif top_skus:
+            insights.append(f"SKU más transferido: <strong>{top_skus[0]['sku']}</strong> (<strong>{top_skus[0]['und']:,.0f} und.</strong> vs <strong>{top_skus[0]['vend_6m_und']:,.0f}</strong> vend. 6m).")
 
     return {
         "ok": True,
@@ -1134,9 +1270,13 @@ def api_dashboard_analitico_transito(
         },
         "serie_mensual": serie_mensual,
         "sankey": {"nodes": sankey_nodes, "links": sankey_links},
+        "rutas_top20": rutas_top20,
+        "heatmap": {"origs": hm_origs, "dests": hm_dests, "data": hm_data},
+        "sede_hacia_destino": sede_hacia_destino,
         "rutas_sla": rutas_sla,
         "top_creadores": top_creadores,
         "sedes": sedes_serie,
+        "meses_venta_hdr": meses_venta_hdr,
         "top_skus": top_skus,
         "insights": insights,
     }

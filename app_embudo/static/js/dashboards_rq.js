@@ -15,6 +15,10 @@
   let _ocTblSort = { col: 'total', dir: 'desc' };
   let _ocTblSearch = '';
   let _trDashState = { dias: 180, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
+  let _trFlowMode = 'heatmap'; // 'heatmap' | 'ranking' | 'sankey'
+  let _trLastData = null;
+  let _trSkuSearch = '';
+  let _trSkuSort = { col: 'und', dir: 'desc' };
 
   function _esc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -812,10 +816,25 @@
         </div>
 
         <div class="bi-dash-card bi-span-12">
-          <div class="bi-card-head">
-            <div><h3>Flujo Visual de Repuestos entre Almacenes (Diagrama Sankey)</h3><p>Top 14 rutas Origen → Destino proporcionales a unidades transferidas</p></div>
+          <div class="bi-tbl-toolbar" style="margin-bottom:4px">
+            <div class="bi-card-head">
+              <h3>Top 20 Corredores entre Almacenes (Origen → Destino)</h3>
+              <p>Cambia la forma de visualizarlo: <b>Matriz Calor</b> (cero enredos), <b>Ranking Top 20</b> o <b>Sankey</b></p>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              <button type="button" data-tr-fm="heatmap" class="tr-fm-btn bi-btn-pri">Matriz Calor (Heatmap)</button>
+              <button type="button" data-tr-fm="ranking" class="tr-fm-btn bi-btn-soft">Ranking Top 20</button>
+              <button type="button" data-tr-fm="sankey" class="tr-fm-btn bi-btn-soft">Sankey Top 20</button>
+            </div>
           </div>
-          <div id="trd-ch-sankey" class="bi-chart-box bi-chart-tall"></div>
+          <div id="trd-ch-sankey" class="bi-chart-box" style="height:400px"></div>
+        </div>
+
+        <div class="bi-dash-card bi-span-12">
+          <div class="bi-card-head">
+            <div><h3>¿Hacia dónde mueve la mercadería cada Sede? (Unidad de Negocio → Almacén Destino)</h3><p>Unidades transferidas por sede desglosadas según almacén de llegada · Clic en una sede para filtrar</p></div>
+          </div>
+          <div id="trd-ch-sede-dest" class="bi-chart-box"></div>
         </div>
 
         <div class="bi-dash-card bi-span-6">
@@ -826,20 +845,51 @@
         </div>
         <div class="bi-dash-card bi-span-6">
           <div class="bi-card-head">
-            <div><h3>SLA por Corredor Logístico (Días Promedio)</h3><p>Verde ≤3d · Ámbar 3–7d · Rojo &gt;7d (cuellos de botella)</p></div>
+            <div><h3>SLA por Corredor Logístico (Top 20 · Días Promedio)</h3><p>Verde ≤3d · Ámbar 3–7d · Rojo &gt;7d (cuellos de botella)</p></div>
           </div>
           <div id="trd-ch-sla" class="bi-chart-box bi-chart-tall"></div>
         </div>
 
         <div class="bi-dash-card bi-span-12">
-          <div class="bi-card-head">
-            <div><h3>Top 10 Repuestos (SKUs) Más Transferidos entre Sedes</h3><p>Candidatos clave para optimizar stock de seguridad en sucursales</p></div>
+          <div class="bi-tbl-toolbar">
+            <div>
+              <h3 style="font-size:13px;font-weight:800;margin:0">Top 25 Repuestos (SKUs) Más Transferidos vs Venta Real Mensual (Mostrador)</h3>
+              <p style="font-size:10.5px;color:#64748b;margin:2px 0 0">Cruza lo que más se mueve entre almacenes contra las <b>unidades facturadas reales por mes</b> (sin IGV). Clic en cualquier <b>SKU</b> para ver su Stock Multialmacén en vivo.</p>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+              <input type="search" id="trd-sku-search" class="bi-search" placeholder="Buscar SKU, descripción o línea..." />
+              <button type="button" id="trd-sku-csv" class="bi-btn-soft">Exportar CSV</button>
+            </div>
           </div>
-          <div id="trd-ch-skus" class="bi-chart-box"></div>
+          <div class="bi-table-wrap">
+            <table class="bi-tbl">
+              <thead id="trd-sku-head"></thead>
+              <tbody id="trd-sku-body"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     `;
     host.appendChild(dash);
+
+    dash.querySelectorAll('.tr-fm-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        _trFlowMode = btn.getAttribute('data-tr-fm') || 'heatmap';
+        dash.querySelectorAll('.tr-fm-btn').forEach(b => {
+          b.className = (b.getAttribute('data-tr-fm') === _trFlowMode) ? 'tr-fm-btn bi-btn-pri' : 'tr-fm-btn bi-btn-soft';
+        });
+        if (_trLastData) _renderTrFlowChart(_trLastData);
+      });
+    });
+    const inpSku = document.getElementById('trd-sku-search');
+    if (inpSku) {
+      inpSku.addEventListener('input', (e) => {
+        _trSkuSearch = String(e.target.value || '').trim().toLowerCase();
+        _renderTablaSkusTr();
+      });
+    }
+    const btnSkuCsv = document.getElementById('trd-sku-csv');
+    if (btnSkuCsv) btnSkuCsv.addEventListener('click', _exportarCsvSkusTr);
 
     const bind = (id, key, isNum = false) => {
       const el = document.getElementById(id);
@@ -984,36 +1034,35 @@
       });
     }
 
-    // 3. Sankey Flow Diagram
-    const cSk = _ensureChart(_chartsTR, 'sankey', 'trd-ch-sankey');
-    if (cSk) {
-      const sk = data.sankey || { nodes: [], links: [] };
-      cSk.setOption({
-        tooltip: _baseTooltip({
-          trigger: 'item',
-          formatter: p => {
-            if (p.dataType === 'edge') {
-              const d = p.data || {};
-              return `<div style="font-weight:800;margin-bottom:3px">${_esc(d.source)} → ${_esc(d.target)}</div>
-                <div>Unidades: <b>${_fmtN(Math.round(d.value || 0))}</b> · Docs: <b>${_fmtN(d.docs || 0)}</b></div>
-                <div>Tiempo prom.: <b>${d.dias_prom || 0} días</b></div>
-                ${vc && d.usd != null ? `<div>Valor: <b>${_fmtUsd(d.usd)}</b></div>` : ''}`;
-            }
-            return `<b>${_esc(p.name)}</b><br/>Volumen total: <b>${_fmtN(Math.round(p.value || 0))} und.</b>`;
-          }
-        }),
-        series: sk.links && sk.links.length ? [{
-          type: 'sankey',
-          emphasis: { focus: 'adjacency' },
-          left: 16, right: 130, top: 14, bottom: 14,
-          nodeWidth: 16,
-          nodeGap: 12,
-          data: sk.nodes.map(n => ({ name: n.name, itemStyle: { color: n.name.startsWith('ORIG:') ? '#0284c7' : '#0d9488' } })),
-          links: sk.links,
-          lineStyle: { color: 'gradient', curveness: 0.45, opacity: 0.45 },
-          label: { color: tc.text, fontSize: 10.5, fontWeight: 700 },
-        }] : [],
+    // 3. Top 20 Corredores (Heatmap / Ranking / Sankey)
+    _trLastData = data;
+    _renderTrFlowChart(data);
+
+    // 3b. Sede -> Almacen Destino (Barras apiladas)
+    const cSD = _ensureChart(_chartsTR, 'sedeDest', 'trd-ch-sede-dest');
+    if (cSD) {
+      const sdM = data.sede_hacia_destino || { sedes: [], destinos: [], matrix: {} };
+      const palD = ['#0284c7', '#0d9488', '#6366f1', '#f59e0b', '#10b981', '#e11d48', '#8b5cf6', '#94a3b8'];
+      cSD.setOption({
+        tooltip: _baseTooltip({ axisPointer: { type: 'shadow' } }),
+        legend: { top: 0, type: 'scroll', textStyle: { color: tc.text, fontSize: 10.5 } },
+        grid: { left: 54, right: 20, top: 34, bottom: 28 },
+        xAxis: { type: 'category', data: sdM.sedes, axisLabel: { color: tc.text, fontSize: 10.5, fontWeight: 700 }, axisLine: { lineStyle: { color: tc.grid } } },
+        yAxis: { type: 'value', name: 'Und.', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+        series: sdM.destinos.map((dCod, i) => ({
+          name: dCod,
+          type: 'bar',
+          stack: 'sd',
+          barMaxWidth: 46,
+          itemStyle: { color: palD[i % palD.length], borderRadius: i === sdM.destinos.length - 1 ? [5, 5, 0, 0] : [0, 0, 0, 0] },
+          data: (sdM.matrix && sdM.matrix[dCod]) || [],
+        })),
       }, true);
+      cSD.off('click');
+      cSD.on('click', p => {
+        const s = sdM.sedes[p.dataIndex] || '';
+        if (s) { _trDashState.uneg = (_trDashState.uneg === s) ? '' : s; cargarDashTR(false); }
+      });
     }
 
     // 4. Top 12 Asesores / Solicitantes
@@ -1076,29 +1125,212 @@
       }, true);
     }
 
-    // 6. Top 10 SKUs mas transferidos
-    const cSku = _ensureChart(_chartsTR, 'skus', 'trd-ch-skus');
-    if (cSku) {
-      const sk = data.top_skus || [];
-      cSku.setOption({
+    // 6. Tabla Ejecutiva Top 25 SKUs Transferidos vs Venta Real Mensual
+    _renderTablaSkusTr();
+  }
+
+  function _renderTrFlowChart(data) {
+    const tc = _themeColors();
+    const vc = Boolean(data.ver_costos);
+    const ch = _ensureChart(_chartsTR, 'sankey', 'trd-ch-sankey');
+    if (!ch) return;
+
+    if (_trFlowMode === 'heatmap') {
+      const hm = data.heatmap || { origs: [], dests: [], data: [] };
+      const maxV = Math.max(10, ...hm.data.map(x => Number((x.value || [])[2] || 0)));
+      ch.setOption({
+        tooltip: _baseTooltip({
+          trigger: 'item',
+          formatter: p => {
+            const d = p.data || {};
+            if (!d.ruta) return '';
+            return `<div style="font-weight:800;margin-bottom:3px">${_esc(d.ruta)}</div>
+              <div>Unidades: <b>${_fmtN(Math.round((d.value || [])[2] || 0))}</b> · Docs: <b>${_fmtN(d.docs || 0)}</b></div>
+              <div>Días prom.: <b>${d.dias_prom || 0}d</b> · Demoradas: <b>${d.dem_pct || 0}%</b></div>
+              ${vc && d.usd != null ? `<div>Valor: <b>${_fmtUsd(d.usd)}</b></div>` : ''}`;
+          }
+        }),
+        grid: { left: 106, right: 30, top: 18, bottom: 72 },
+        xAxis: { type: 'category', data: hm.dests, name: 'Destino', nameLocation: 'middle', nameGap: 52, axisLabel: { color: tc.text, fontSize: 10, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, rotate: 24 }, splitArea: { show: true } },
+        yAxis: { type: 'category', data: hm.origs, name: 'Origen', axisLabel: { color: tc.text, fontSize: 10, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700 }, splitArea: { show: true } },
+        visualMap: { min: 0, max: maxV, show: false, inRange: { color: ['#e0f2fe', '#38bdf8', '#0284c7', '#4f46e5', '#be123c'] } },
+        series: [{
+          type: 'heatmap',
+          data: hm.data,
+          label: { show: true, color: '#0f172a', fontSize: 9.8, fontWeight: 700, formatter: p => { const v = (p.data.value || [])[2] || 0; return v >= 1000 ? (v / 1000).toFixed(1) + 'k' : String(v); } },
+          itemStyle: { borderColor: _isDark() ? '#0f172a' : '#fff', borderWidth: 2, borderRadius: 4 },
+          emphasis: { itemStyle: { shadowBlur: 10, shadowColor: 'rgba(15,23,42,0.4)' } },
+        }],
+      }, true);
+      return;
+    }
+
+    if (_trFlowMode === 'ranking') {
+      const rr = (data.rutas_top20 || []).slice(0, 20).reverse();
+      ch.setOption({
         tooltip: _baseTooltip({
           axisPointer: { type: 'shadow' },
           formatter: params => {
-            const r = sk[params[0].dataIndex] || {};
-            return `<div style="font-weight:800">${_esc(r.sku)}</div><div style="font-size:11px;margin-bottom:3px">${_esc(r.descripcion)}</div><div>Unidades: <b>${_fmtN(Math.round(r.und || 0))}</b> en <b>${r.docs}</b> NTs</div>${vc && r.usd != null ? `<div>Valor: <b>${_fmtUsd(r.usd)}</b></div>` : ''}`;
+            const r = rr[params[0].dataIndex] || {};
+            return `<div style="font-weight:800;margin-bottom:3px">${_esc(r.ruta)}</div>
+              <div>Unidades: <b>${_fmtN(Math.round(r.und || 0))}</b> · Docs: <b>${_fmtN(r.docs || 0)}</b></div>
+              <div>Días prom.: <b>${r.dias_prom || 0}d</b> · Demoradas: <b>${r.dem_pct || 0}%</b></div>
+              ${vc && r.usd != null ? `<div>Valor: <b>${_fmtUsd(r.usd)}</b></div>` : ''}`;
           }
         }),
-        grid: { left: 48, right: 20, top: 24, bottom: 42 },
-        xAxis: { type: 'category', data: sk.map(x => x.sku), axisLabel: { color: tc.muted, fontSize: 10, fontFamily: 'JetBrains Mono, monospace', rotate: 18 }, axisLine: { lineStyle: { color: tc.grid } } },
-        yAxis: { type: 'value', name: 'Und.', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+        grid: { left: 175, right: 68, top: 14, bottom: 20 },
+        xAxis: { type: 'value', name: 'Und.', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+        yAxis: { type: 'category', data: rr.map(x => x.ruta), axisLabel: { color: tc.text, fontSize: 9.8, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700 }, axisLine: { show: false }, axisTick: { show: false } },
         series: [{
-          type: 'bar', barMaxWidth: 38,
-          data: sk.map(x => x.und),
-          itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: '#0284c7' }, { offset: 1, color: '#0d9488' }]), borderRadius: [6, 6, 0, 0] },
-          label: { show: true, position: 'top', color: tc.text, fontSize: 10, fontWeight: 700, formatter: p => _fmtN(Math.round(p.value || 0)) },
+          type: 'bar',
+          barMaxWidth: 16,
+          data: rr.map(x => ({
+            value: x.und,
+            itemStyle: { color: x.dias_prom > 7 ? '#f43f5e' : (x.dias_prom >= 3 ? '#0284c7' : '#10b981'), borderRadius: [0, 5, 5, 0] },
+          })),
+          label: { show: true, position: 'right', color: tc.text, fontSize: 9.5, fontWeight: 700, formatter: p => { const r = rr[p.dataIndex] || {}; return `${_fmtN(Math.round(r.und || 0))} (${r.docs} NT)`; } },
         }],
       }, true);
+      return;
     }
+
+    // Sankey Top 20
+    const sk = data.sankey || { nodes: [], links: [] };
+    ch.setOption({
+      tooltip: _baseTooltip({
+        trigger: 'item',
+        formatter: p => {
+          if (p.dataType === 'edge') {
+            const d = p.data || {};
+            return `<div style="font-weight:800;margin-bottom:3px">${_esc(d.source)} → ${_esc(d.target)}</div>
+              <div>Unidades: <b>${_fmtN(Math.round(d.value || 0))}</b> · Docs: <b>${_fmtN(d.docs || 0)}</b></div>
+              <div>Tiempo prom.: <b>${d.dias_prom || 0} días</b></div>
+              ${vc && d.usd != null ? `<div>Valor: <b>${_fmtUsd(d.usd)}</b></div>` : ''}`;
+          }
+          return `<b>${_esc(p.name)}</b><br/>Volumen total: <b>${_fmtN(Math.round(p.value || 0))} und.</b>`;
+        }
+      }),
+      series: sk.links && sk.links.length ? [{
+        type: 'sankey',
+        emphasis: { focus: 'adjacency' },
+        left: 16, right: 135, top: 14, bottom: 14,
+        nodeWidth: 16, nodeGap: 10,
+        data: sk.nodes.map(n => ({ name: n.name, itemStyle: { color: n.name.startsWith('ORIG:') ? '#0284c7' : '#0d9488' } })),
+        links: sk.links,
+        lineStyle: { color: 'gradient', curveness: 0.45, opacity: 0.45 },
+        label: { color: tc.text, fontSize: 10, fontWeight: 700 },
+      }] : [],
+    }, true);
+  }
+
+  function _renderTablaSkusTr() {
+    if (!_trLastData) return;
+    const thead = document.getElementById('trd-sku-head');
+    const tbody = document.getElementById('trd-sku-body');
+    if (!thead || !tbody) return;
+    const vc = Boolean(_trLastData.ver_costos);
+    const meses = _trLastData.meses_venta_hdr || [];
+    const rowsAll = _trLastData.top_skus || [];
+
+    const cols = [
+      ['#', '', 'center'],
+      ['SKU', 'sku', 'left'],
+      ['Descripción', 'descripcion', 'left'],
+      ['Línea', 'linea', 'left'],
+      ['NTs', 'docs', 'right'],
+      ['Und. Transf.', 'und', 'right'],
+      ['Dest. Top', 'dest_top', 'center'],
+      ...meses.map((m, mi) => [m.slice(2), `m_${mi}`, 'right']),
+      ['Vend. 6m', 'vend_6m_und', 'right'],
+      ['Prom./Mes', 'vend_prom_mes', 'right'],
+      ['Rotación', 'ratio_transf_venta', 'center'],
+      ...(vc ? [['Transf. USD', 'usd', 'right'], ['Venta 6m USD', 'vend_6m_usd', 'right']] : []),
+    ];
+
+    thead.innerHTML = '<tr>' + cols.map(([lbl, key, al]) => {
+      const ico = key && _trSkuSort.col === key ? (_trSkuSort.dir === 'asc' ? ' ▲' : ' ▼') : '';
+      return `<th ${key ? `data-trs-sort="${key}"` : ''} style="text-align:${al}">${lbl}${ico}</th>`;
+    }).join('') + '</tr>';
+    thead.querySelectorAll('[data-trs-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const k = th.getAttribute('data-trs-sort');
+        if (_trSkuSort.col === k) _trSkuSort.dir = _trSkuSort.dir === 'asc' ? 'desc' : 'asc';
+        else { _trSkuSort.col = k; _trSkuSort.dir = 'desc'; }
+        _renderTablaSkusTr();
+      });
+    });
+
+    const filtered = rowsAll.filter(r => {
+      if (!_trSkuSearch) return true;
+      return `${r.sku} ${r.descripcion} ${r.linea} ${r.dest_top}`.toLowerCase().includes(_trSkuSearch);
+    });
+    const sorted = filtered.slice().sort((a, b) => {
+      const k = _trSkuSort.col;
+      const dir = _trSkuSort.dir === 'asc' ? 1 : -1;
+      let va = a[k], vb = b[k];
+      if (k.startsWith('m_')) {
+        const idx = Number(k.slice(2));
+        va = (a.meses_und || [])[idx] || 0;
+        vb = (b.meses_und || [])[idx] || 0;
+      }
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va || '').localeCompare(String(vb || ''), 'es') * dir;
+    });
+
+    if (!sorted.length) {
+      tbody.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;padding:24px;color:#94a3b8">Sin SKUs para mostrar.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = sorted.map((r, i) => {
+      const badge = r.alerta_rotacion === 'SIN_VENTA'
+        ? '<span class="bi-badge-dhl">SIN VENTA</span>'
+        : (r.alerta_rotacion === 'EXCESO'
+          ? `<span class="bi-badge-aer">Exceso (${r.ratio_transf_venta}x)</span>`
+          : `<span class="bi-badge-mar">OK (${r.ratio_transf_venta}x)</span>`);
+      return `
+        <tr>
+          <td style="text-align:center;color:#94a3b8;font-weight:700">${i + 1}</td>
+          <td><button type="button" data-trs-sku="${_esc(r.sku)}" class="trs-sku-btn" style="font-family:monospace;font-weight:800;color:#0369a1;background:none;border:none;cursor:pointer;padding:0">${_esc(r.sku)}</button></td>
+          <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis" title="${_esc(r.descripcion)}">${_esc(r.descripcion)}</td>
+          <td style="font-size:10.5px;color:#64748b">${_esc(r.linea)}</td>
+          <td style="text-align:right">${_fmtN(r.docs)}</td>
+          <td style="text-align:right;font-weight:800;color:#0f766e">${_fmtN(Math.round(r.und || 0))}</td>
+          <td style="text-align:center;font-family:monospace;font-size:10.5px;font-weight:700">${_esc(r.dest_top)}</td>
+          ${(r.meses_und || []).map(mv => `<td style="text-align:right;color:${mv > 0 ? '#0f172a' : '#cbd5e1'}">${mv > 0 ? _fmtN(Math.round(mv)) : '-'}</td>`).join('')}
+          <td style="text-align:right;font-weight:800;color:#4338ca">${_fmtN(Math.round(r.vend_6m_und || 0))}</td>
+          <td style="text-align:right;font-weight:700">${_fmtN(r.vend_prom_mes || 0)}</td>
+          <td style="text-align:center">${badge}</td>
+          ${vc ? `<td style="text-align:right;color:#047857;font-weight:700">${_fmtUsd(r.usd)}</td><td style="text-align:right;color:#0369a1;font-weight:700">${_fmtUsd(r.vend_6m_usd)}</td>` : ''}
+        </tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('.trs-sku-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        const sku = b.getAttribute('data-trs-sku');
+        if (sku && typeof window.abrirConsultaItem === 'function') window.abrirConsultaItem(sku);
+      });
+    });
+  }
+
+  function _exportarCsvSkusTr() {
+    if (!_trLastData || !(_trLastData.top_skus || []).length) return;
+    const vc = Boolean(_trLastData.ver_costos);
+    const meses = _trLastData.meses_venta_hdr || [];
+    const hdr = ['SKU', 'Descripcion', 'Linea', 'NTs', 'Und_Transferidas', 'Destino_Top', ...meses.map(m => 'Venta_' + m), 'Venta_6m_Und', 'Prom_Mes', 'Rotacion', ...(vc ? ['Transf_USD', 'Venta_6m_USD'] : [])];
+    const escCsv = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const lines = [hdr.join(',')].concat(_trLastData.top_skus.map(r => [
+      escCsv(r.sku), escCsv(r.descripcion), escCsv(r.linea), r.docs, r.und, escCsv(r.dest_top),
+      ...(r.meses_und || []), r.vend_6m_und, r.vend_prom_mes, escCsv(r.alerta_rotacion),
+      ...(vc ? [r.usd, r.vend_6m_usd] : [])
+    ].join(',')));
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Top_SKUs_Transito_vs_Venta_Mensual_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
   }
 
   // =========================================================================
