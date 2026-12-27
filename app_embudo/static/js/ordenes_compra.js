@@ -25,7 +25,10 @@
   let _soloConPedidos = false;
   let _vistaModo = 'ordenes'; // 'ordenes' | 'items' | 'proveedores'
   let _paginaActual = 1;
-  let _porPagina = 50;
+  let _porPagina = 25;
+  let _sortCol = '';
+  let _sortDir = 'desc';
+  let _rqEstadoFiltro = 'todas'; // 'todas' | 'sin_oc' | 'con_oc' | 'pend_apr'
   let _debounceTimer = null;
   let _abortCtrl = null;
 
@@ -78,8 +81,55 @@
 
   function _badgeTipoOC(tipo) {
     return tipo === 'IMPORTACION'
-      ? '<span class="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">IMP</span>'
-      : '<span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-bold">LOC</span>';
+      ? '<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-[9.5px] font-extrabold tracking-wide whitespace-nowrap">IMP · FOR</span>'
+      : '<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[9.5px] font-extrabold tracking-wide whitespace-nowrap">LOC · REPOS.</span>';
+  }
+
+  function _sortIcon(col) {
+    if (_sortCol !== col) return '<span class="ml-0.5 opacity-35 text-[9px]">↕</span>';
+    return _sortDir === 'asc'
+      ? '<span class="ml-0.5 text-sky-300 text-[9px]">▲</span>'
+      : '<span class="ml-0.5 text-sky-300 text-[9px]">▼</span>';
+  }
+
+  function _aplicarSortLista(arr, getters) {
+    if (!_sortCol || !getters[_sortCol]) return arr;
+    const fn = getters[_sortCol];
+    const dir = _sortDir === 'asc' ? 1 : -1;
+    return arr.slice().sort((a, b) => {
+      const va = fn(a), vb = fn(b);
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va || '').localeCompare(String(vb || ''), 'es', { numeric: true }) * dir;
+    });
+  }
+
+  function _filtrarListaRqClient(arr) {
+    if (_estadoActivo !== 'requisiciones' || _rqEstadoFiltro === 'todas') return arr;
+    return arr.filter(x => {
+      const tieneOc = Boolean(x.tiene_oc || (x.nro_oc_doc && x.nro_oc_doc !== 'SIN OC'));
+      const est = String(x.estado_cab || '').toUpperCase();
+      if (_rqEstadoFiltro === 'con_oc') return tieneOc;
+      if (_rqEstadoFiltro === 'sin_oc') return !tieneOc && est === 'AP';
+      if (_rqEstadoFiltro === 'pend_apr') return !tieneOc && (est === 'RV' || est === 'PR');
+      return true;
+    });
+  }
+
+  function _bindSortHeaders(thead) {
+    if (!thead) return;
+    thead.querySelectorAll('[data-oc-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const col = th.getAttribute('data-oc-sort');
+        if (_sortCol === col) {
+          _sortDir = _sortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          _sortCol = col;
+          _sortDir = 'desc';
+        }
+        _paginaActual = 1;
+        renderTablaOC();
+      });
+    });
   }
 
   let _ocModalActualNro = '';
@@ -97,25 +147,36 @@
     if (document.getElementById('modal-visor-pdf-oc')) return;
     const modal = document.createElement('div');
     modal.id = 'modal-visor-pdf-oc';
-    modal.className = 'hidden fixed inset-0 z-[135] bg-slate-950/75 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4';
+    modal.className = 'hidden';
     modal.innerHTML = `
-      <div class="bg-slate-900 rounded-2xl border border-slate-700 shadow-2xl w-full max-w-6xl h-[92vh] flex flex-col overflow-hidden">
-        <div class="px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-white flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/30 text-rose-200 text-[10px] font-extrabold uppercase tracking-wider">DOCUMENTO PDF &middot; SPRING ERP</span>
-            <h3 id="mpdf-titulo" class="text-sm font-extrabold tracking-tight">Orden de Compra</h3>
+      <div class="oc-pdf-sheet" role="dialog" aria-modal="true" aria-labelledby="mpdf-titulo">
+        <div class="oc-pdf-header">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/35 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5 text-rose-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+            </div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="mpdf-tipo-badge" class="px-2 py-0.5 rounded-md bg-sky-500/25 border border-sky-300/35 text-sky-100 text-[10px] font-extrabold uppercase tracking-wider">PDF · SPRING ERP</span>
+                <span class="text-[10px] text-slate-300">ESC para cerrar</span>
+              </div>
+              <h3 id="mpdf-titulo" class="text-sm sm:text-base font-extrabold tracking-tight text-white truncate mt-0.5">Documento</h3>
+            </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="mpdf-btn-tab" class="px-2.5 py-1 rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition">Abrir en pestaña</button>
-            <button type="button" id="mpdf-btn-descargar" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-extrabold text-white transition shadow">
+            <button type="button" id="mpdf-btn-tab" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+              <span>Abrir pestaña</span>
+            </button>
+            <button type="button" id="mpdf-btn-descargar" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-extrabold text-white transition shadow">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
               <span>Descargar PDF</span>
             </button>
-            <button type="button" id="mpdf-cerrar" class="px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-xs font-bold text-white transition">Cerrar &times;</button>
+            <button type="button" id="mpdf-cerrar" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-extrabold text-white transition shadow">Cerrar &times;</button>
           </div>
         </div>
-        <div id="mpdf-contenedor" class="flex-1 bg-slate-800 relative flex items-center justify-center overflow-hidden">
-          <div class="text-xs text-slate-300">Generando documento PDF oficial desde Spring ERP...</div>
+        <div id="mpdf-contenedor" class="oc-pdf-body">
+          <div class="text-xs text-slate-600 font-medium">Generando documento PDF oficial desde Spring ERP...</div>
         </div>
       </div>
     `;
@@ -129,6 +190,9 @@
     };
     document.getElementById('mpdf-cerrar').addEventListener('click', cerrar);
     modal.addEventListener('click', (e) => { if (e.target === modal) cerrar(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modal.classList.contains('hidden')) cerrar();
+    });
 
     document.getElementById('mpdf-btn-tab').addEventListener('click', () => {
       if (_pdfBlobUrlActual) window.open(_pdfBlobUrlActual, '_blank', 'noopener');
@@ -180,10 +244,21 @@
 
     const modal = document.getElementById('modal-visor-pdf-oc');
     const tit = document.getElementById('mpdf-titulo');
+    const bdg = document.getElementById('mpdf-tipo-badge');
     const cont = document.getElementById('mpdf-contenedor');
     modal.classList.remove('hidden');
-    tit.textContent = esRQ ? `Requisición de Compra ${nro}` : `Orden de Compra N° ${nro}`;
-    cont.innerHTML = '<div class="text-xs text-slate-300 animate-pulse">Recreando documento PDF desde Spring ERP...</div>';
+    if (bdg) {
+      bdg.textContent = esRQ
+        ? 'REQUISICIÓN (RQ) · SPRING ERP'
+        : (nro.toUpperCase().startsWith('FOR') ? 'IMPORTACIÓN (FOR) · PDF' : 'COMPRA LOCAL · PDF');
+    }
+    tit.textContent = esRQ ? `Requisición de Compra ${cleanId}` : `Orden de Compra N° ${nro}`;
+    cont.innerHTML = `
+      <div class="flex flex-col items-center gap-3 p-8 text-center">
+        <div class="w-10 h-10 rounded-full border-4 border-sky-200 border-t-sky-700 animate-spin"></div>
+        <div class="text-sm font-bold text-slate-800">Generando vista previa oficial...</div>
+        <div class="text-xs text-slate-500">Consultando Spring ERP en vivo (${_esc(nro)})</div>
+      </div>`;
 
     try {
       const token = localStorage.getItem('tc_auth_token') || '';
@@ -197,9 +272,16 @@
       const rawBlob = await res.blob();
       const pdfBlob = new Blob([rawBlob], { type: 'application/pdf' });
       _pdfBlobUrlActual = URL.createObjectURL(pdfBlob);
-      cont.innerHTML = `<iframe src="${_pdfBlobUrlActual}#toolbar=1&navpanes=0&view=FitH" class="w-full h-full border-0 bg-slate-700" title="Vista previa PDF ${_esc(nro)}"></iframe>`;
+      cont.innerHTML = `<iframe src="${_pdfBlobUrlActual}#toolbar=1&navpanes=0&view=FitH" title="Vista previa PDF ${_esc(nro)}"></iframe>`;
     } catch (err) {
-      cont.innerHTML = `<div class="p-6 text-center text-rose-400 font-semibold text-xs">No se pudo generar el PDF: ${_esc(err.message || err)}</div>`;
+      cont.innerHTML = `
+        <div class="p-8 text-center space-y-2 max-w-md bg-white rounded-xl border border-rose-200 shadow-sm">
+          <div class="text-sm font-extrabold text-rose-700">No se pudo cargar el documento PDF</div>
+          <div class="text-xs text-slate-600">${_esc(err.message || err)}</div>
+          <button type="button" id="mpdf-retry-btn" class="mt-2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Reintentar</button>
+        </div>`;
+      const rt = document.getElementById('mpdf-retry-btn');
+      if (rt) rt.addEventListener('click', () => abrirVisorPdfOC(nro, false));
     }
   }
 
@@ -207,35 +289,41 @@
     if (document.getElementById('modal-detalle-oc')) return;
     const modal = document.createElement('div');
     modal.id = 'modal-detalle-oc';
-    modal.className = 'hidden fixed inset-0 z-[125] bg-slate-950/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5';
+    modal.className = 'hidden';
     modal.innerHTML = `
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
-        <div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div class="flex items-center gap-2">
-              <span id="moc-badge" class="px-2 py-0.5 rounded bg-indigo-500/25 border border-indigo-400/30 text-indigo-200 text-[10px] font-bold uppercase tracking-wider">ORDEN DE COMPRA</span>
-              <h3 id="moc-titulo" class="text-sm sm:text-base font-extrabold tracking-tight">OC</h3>
+      <div class="oc-det-sheet" role="dialog" aria-modal="true">
+        <div class="oc-det-header">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="moc-badge" class="px-2 py-0.5 rounded-md bg-white/15 border border-white/25 text-white text-[10px] font-bold uppercase tracking-wider">ORDEN DE COMPRA</span>
+              <span class="text-[10px] text-sky-100/80">ESC para cerrar</span>
             </div>
-            <p id="moc-subtitulo" class="text-[11px] text-slate-300 mt-0.5">-</p>
+            <h3 id="moc-titulo" class="text-sm sm:text-base font-extrabold tracking-tight truncate mt-0.5">OC</h3>
+            <p id="moc-subtitulo" class="text-[11px] text-sky-100/90 mt-0.5">-</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="moc-btn-ver-pdf" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition shadow-xs">
+            <button type="button" id="moc-btn-ver-pdf" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-bold text-white transition">
               <span>Ver PDF</span>
             </button>
-            <button type="button" id="moc-btn-dl-pdf" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition shadow-xs">
+            <button type="button" id="moc-btn-dl-pdf" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition shadow">
               <span>Descargar PDF</span>
             </button>
-            <button type="button" id="moc-cerrar" class="px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-xs font-bold text-white transition">Cerrar &times;</button>
+            <button type="button" id="moc-cerrar" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white transition shadow">Cerrar &times;</button>
           </div>
         </div>
-        <div id="moc-body" class="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs"></div>
+        <div id="moc-body" class="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs flex-1"></div>
       </div>
     `;
     document.body.appendChild(modal);
-    document.getElementById('moc-cerrar').addEventListener('click', () => modal.classList.add('hidden'));
+    const cerrarDet = () => modal.classList.add('hidden');
+    document.getElementById('moc-cerrar').addEventListener('click', cerrarDet);
     document.getElementById('moc-btn-ver-pdf').addEventListener('click', () => { if (_ocModalActualNro) abrirVisorPdfOC(_ocModalActualNro, false); });
     document.getElementById('moc-btn-dl-pdf').addEventListener('click', () => { if (_ocModalActualNro) abrirVisorPdfOC(_ocModalActualNro, true); });
-    modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+    modal.addEventListener('click', (e) => { if (e.target === modal) cerrarDet(); });
+    document.addEventListener('keydown', (e) => {
+      const pdfM = document.getElementById('modal-visor-pdf-oc');
+      if (e.key === 'Escape' && !modal.classList.contains('hidden') && (!pdfM || pdfM.classList.contains('hidden'))) cerrarDet();
+    });
   }
 
   async function abrirModalOrdenCompra(nroOrden) {
@@ -305,7 +393,27 @@
         `
         : '<div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">Ningun pedido de cliente pendiente espera los SKUs de esta orden en este momento.</div>';
 
+      const _esModRQ = String(c.numero_orden || '').toUpperCase().startsWith('RQ-');
+      const _ocLinkDet = _esModRQ ? String(c.forma_pago_desc || '').replace('OC Vinc.:', '').trim() : String(c.numero_orden || '');
+      const _rqLinkDet = String(c.requisicion_ref || '').trim();
+      const _tieneAprDet = Boolean(c.aprobador_rq);
+      const _tieneOcDet = Boolean(_ocLinkDet && _ocLinkDet !== 'SIN OC' && !_ocLinkDet.startsWith('Requisicion'));
+      const _recDet = lineas.some(l => Number(l.cantidad_recibida || 0) > 0);
+      const _stepCls = on => on ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-slate-100 text-slate-500 border-slate-200';
+      const stepperHtml = `
+        <div class="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[10.5px]">
+          <span class="px-2.5 py-1 rounded-full border font-bold ${_stepCls(Boolean(_rqLinkDet))}">1. RQ ${_rqLinkDet ? _esc(_rqLinkDet.slice(0, 12)) : 'Directa'}</span>
+          <span class="text-slate-400">→</span>
+          <span class="px-2.5 py-1 rounded-full border font-bold ${_stepCls(_tieneAprDet)}">2. Aprobación${c.aprobador_rq ? ': ' + _esc(c.aprobador_rq.split(' ')[0]) : ''}</span>
+          <span class="text-slate-400">→</span>
+          <span class="px-2.5 py-1 rounded-full border font-bold ${_stepCls(_tieneOcDet)}">3. OC ${_tieneOcDet ? _esc(_ocLinkDet) : 'Pendiente'}</span>
+          <span class="text-slate-400">→</span>
+          <span class="px-2.5 py-1 rounded-full border font-bold ${_stepCls(_recDet)}">4. Recepción</span>
+          <span class="ml-auto">${_badgeTipoOC(c.tipo_origen)}</span>
+        </div>`;
+
       body.innerHTML = `
+        ${stepperHtml}
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5">
           <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
             <div class="text-[10px] font-bold uppercase text-slate-400">Proveedor / Asignado</div>
@@ -420,42 +528,42 @@
         </div>
       </div>
 
-      <!-- KPIs Compactos -->
+      <!-- KPIs Pasteles ERP -->
       <div id="oc-kpis-grid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-7 gap-2.5">
-        <div id="oc-card-ocs" class="cursor-pointer bg-white hover:bg-slate-50 rounded-xl border border-slate-200 shadow-xs transition" title="Clic para ver OCs Pendientes">
-          <p class="text-[10px] font-bold uppercase text-slate-500">Ordenes (OC)</p>
-          <p id="oc-kpi-ocs" class="text-lg font-extrabold text-slate-900 tabular-nums">-</p>
-          <p id="oc-kpi-parciales" class="text-[10.5px] text-slate-400">- parciales</p>
+        <div id="oc-card-ocs" class="oc-kpi-card oc-kpi-slate cursor-pointer" title="Clic para ver Pendientes">
+          <p id="oc-lbl-kpi1" class="text-[10px] font-bold uppercase tracking-wide text-slate-600">Órdenes (OC)</p>
+          <p id="oc-kpi-ocs" class="text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">-</p>
+          <p id="oc-kpi-parciales" class="text-[10.5px] text-slate-500">- parciales</p>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 shadow-xs">
-          <p class="text-[10px] font-bold uppercase text-slate-500">Und. Pendientes</p>
-          <p id="oc-kpi-pend" class="text-lg font-extrabold text-brand-teal tabular-nums">-</p>
-          <p id="oc-kpi-ped" class="text-[10.5px] text-slate-500">Pedidas: -</p>
+        <div id="oc-card-imp" class="oc-kpi-card oc-kpi-indigo cursor-pointer" title="Clic para filtrar Importación (FOR)">
+          <p id="oc-lbl-kpi-imp" class="text-[10px] font-bold uppercase tracking-wide text-indigo-800">Importación (FOR)</p>
+          <p id="oc-kpi-imp" class="text-xl font-extrabold text-indigo-900 tabular-nums mt-0.5">-</p>
+          <p id="oc-kpi-imp-sub" class="text-[10px] text-indigo-700/80">Clic para filtrar</p>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 shadow-xs">
-          <p class="text-[10px] font-bold uppercase text-slate-500">SKUs / Lineas</p>
-          <p id="oc-kpi-skus" class="text-lg font-extrabold text-slate-900 tabular-nums">-</p>
-          <p id="oc-kpi-lineas" class="text-[10.5px] text-slate-500">- lineas</p>
+        <div id="oc-card-loc" class="oc-kpi-card oc-kpi-teal cursor-pointer" title="Clic para filtrar Compra Local / Reposición">
+          <p id="oc-lbl-kpi-loc" class="text-[10px] font-bold uppercase tracking-wide text-teal-800">Compra Local</p>
+          <p id="oc-kpi-loc" class="text-xl font-extrabold text-teal-900 tabular-nums mt-0.5">-</p>
+          <p id="oc-kpi-loc-sub" class="text-[10px] text-teal-700/80">Reposición stock</p>
         </div>
-        <div id="oc-card-venc" class="cursor-pointer bg-rose-50/40 hover:bg-rose-50 rounded-xl border border-rose-200/80 shadow-xs transition" title="Clic para filtrar OCs Vencidas">
-          <p class="text-[10px] font-bold uppercase text-rose-700">OCs Vencidas</p>
-          <p id="oc-kpi-venc" class="text-lg font-extrabold text-rose-700 tabular-nums">-</p>
-          <p class="text-[10.5px] text-rose-600/80">Clic para filtrar</p>
+        <div id="oc-card-venc" class="oc-kpi-card oc-kpi-rose cursor-pointer" title="Clic para filtrar OCs Vencidas / Aprob. sin OC">
+          <p id="oc-lbl-kpi-venc" class="text-[10px] font-bold uppercase tracking-wide text-rose-800">OCs Vencidas</p>
+          <p id="oc-kpi-venc" class="text-xl font-extrabold text-rose-800 tabular-nums mt-0.5">-</p>
+          <p id="oc-kpi-venc-sub" class="text-[10px] text-rose-700/80">Clic para filtrar</p>
         </div>
-        <div id="oc-card-cli" class="cursor-pointer bg-amber-50/70 hover:bg-amber-50 rounded-xl border border-amber-200 shadow-xs transition" title="Clic para filtrar solo SKUs con clientes esperando">
-          <p class="text-[10px] font-bold uppercase text-amber-800">Esperando Clientes</p>
-          <p id="oc-kpi-cli-skus" class="text-lg font-extrabold text-amber-800 tabular-nums">-</p>
-          <p id="oc-kpi-cli-und" class="text-[10.5px] text-amber-700">- und. en pedidos</p>
+        <div id="oc-card-cli" class="oc-kpi-card oc-kpi-amber cursor-pointer" title="Clic para filtrar SKUs con clientes esperando">
+          <p class="text-[10px] font-bold uppercase tracking-wide text-amber-800">Esperando Clientes</p>
+          <p id="oc-kpi-cli-skus" class="text-xl font-extrabold text-amber-900 tabular-nums mt-0.5">-</p>
+          <p id="oc-kpi-cli-und" class="text-[10px] text-amber-800/80">- und. en pedidos</p>
         </div>
-        <div id="oc-card-aduana" class="cursor-pointer bg-indigo-50/70 hover:bg-indigo-50 rounded-xl border border-indigo-200 shadow-xs transition" title="Clic para ver stock fisico en TRANSITO / ADUANERO / ALMTEMIMPO">
-          <p class="text-[10px] font-bold uppercase text-indigo-800">En Transito / Aduana</p>
-          <p id="oc-kpi-adu-und" class="text-lg font-extrabold text-indigo-800 tabular-nums">-</p>
-          <p id="oc-kpi-adu-skus" class="text-[10.5px] text-indigo-700">- SKUs fisicos</p>
+        <div id="oc-card-aduana" class="oc-kpi-card oc-kpi-sky cursor-pointer" title="Clic para ver stock físico en TRANSITO / ADUANERO">
+          <p class="text-[10px] font-bold uppercase tracking-wide text-sky-800">En Tránsito / Aduana</p>
+          <p id="oc-kpi-adu-und" class="text-xl font-extrabold text-sky-900 tabular-nums mt-0.5">-</p>
+          <p id="oc-kpi-adu-skus" class="text-[10px] text-sky-800/80">- SKUs físicos</p>
         </div>
-        <div id="oc-card-valor" class="bg-white rounded-xl border border-slate-200 shadow-xs">
-          <p class="text-[10px] font-bold uppercase text-slate-500">Valor Pendiente</p>
-          <p id="oc-kpi-usd" class="text-lg font-extrabold text-emerald-700 tabular-nums">-</p>
-          <p class="text-[10.5px] text-slate-500">Costo USD</p>
+        <div id="oc-card-valor" class="oc-kpi-card oc-kpi-emerald">
+          <p id="oc-lbl-kpi-val" class="text-[10px] font-bold uppercase tracking-wide text-emerald-800">Valor Pendiente</p>
+          <p id="oc-kpi-usd" class="text-lg font-extrabold text-emerald-900 tabular-nums mt-0.5">-</p>
+          <p id="oc-kpi-pend-sub" class="text-[10px] text-emerald-800/80">Costo USD</p>
         </div>
       </div>
 
@@ -467,14 +575,14 @@
               <button type="button" data-oc-est="pendientes" class="oc-est-btn px-2.5 py-1 text-xs font-bold rounded-lg bg-brand-dark text-white">Pendientes</button>
               <button type="button" data-oc-est="vencidas" class="oc-est-btn px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600">Vencidas</button>
               <button type="button" data-oc-est="parciales" class="oc-est-btn px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600">Parciales</button>
-              <button type="button" data-oc-est="requisiciones" class="oc-est-btn px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600">Requisiciones (RQ)</button>
+              <button type="button" data-oc-est="requisiciones" class="oc-est-btn px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600">Requisiciones (RQ → OC)</button>
               <button type="button" data-oc-est="historico" class="oc-est-btn px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600">Historico (Recibidas)</button>
               <button type="button" data-oc-est="aduana" class="oc-est-btn px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600">Stock Aduana / Transito</button>
               <button type="button" data-oc-est="todos" class="oc-est-btn px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600">Todas</button>
             </div>
 
             <div class="tc-segmented flex-wrap">
-              <button type="button" id="oc-modo-ordenes" class="px-2.5 py-1 text-xs font-bold rounded-lg bg-brand-teal text-white">Lista de OC</button>
+              <button type="button" id="oc-modo-ordenes" class="px-2.5 py-1 text-xs font-bold rounded-lg bg-brand-teal text-white">Lista Docs</button>
               <button type="button" id="oc-modo-items" class="px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600">Por Repuesto (SKU)</button>
               <button type="button" id="oc-modo-provs" class="px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600">Por Proveedor</button>
             </div>
@@ -498,6 +606,24 @@
               <option value="730">Ultimos 2 anios</option>
             </select>
           </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 py-1.5 border-y border-slate-100">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[10.5px] font-bold uppercase text-slate-400 mr-1">Flujo:</span>
+            <button type="button" data-oc-flow="todos" class="oc-dt-flow-btn active-all">Todos</button>
+            <button type="button" data-oc-flow="importacion" class="oc-dt-flow-btn">Importación (FOR)</button>
+            <button type="button" data-oc-flow="local" class="oc-dt-flow-btn">Compra Local · Reposición</button>
+
+            <span id="oc-rq-subfiltros" class="hidden inline-flex flex-wrap items-center gap-1.5 ml-2 pl-2 border-l border-slate-200">
+              <span class="text-[10px] font-bold uppercase text-slate-400">Estado RQ:</span>
+              <button type="button" data-rq-est="todas" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-800 text-white">Todas</button>
+              <button type="button" data-rq-est="sin_oc" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Aprob. sin OC</button>
+              <button type="button" data-rq-est="con_oc" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">Con OC Generada</button>
+              <button type="button" data-rq-est="pend_apr" class="oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">Pend. Aprobación</button>
+            </span>
+          </div>
+          <span id="oc-flow-resumen" class="text-[11px] text-slate-500 font-medium"></span>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
@@ -583,6 +709,34 @@
       _actualizarBotonesOC();
       cargarOrdenesCompra(false);
     });
+    document.getElementById('oc-card-imp').addEventListener('click', () => {
+      _tipoActivo = (_tipoActivo === 'importacion') ? 'todos' : 'importacion';
+      document.getElementById('oc-sel-tipo').value = _tipoActivo;
+      _actualizarBotonesOC();
+      cargarOrdenesCompra(false);
+    });
+    document.getElementById('oc-card-loc').addEventListener('click', () => {
+      _tipoActivo = (_tipoActivo === 'local') ? 'todos' : 'local';
+      document.getElementById('oc-sel-tipo').value = _tipoActivo;
+      _actualizarBotonesOC();
+      cargarOrdenesCompra(false);
+    });
+    panel.querySelectorAll('.oc-dt-flow-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        _tipoActivo = btn.getAttribute('data-oc-flow') || 'todos';
+        document.getElementById('oc-sel-tipo').value = _tipoActivo;
+        _actualizarBotonesOC();
+        cargarOrdenesCompra(false);
+      });
+    });
+    panel.querySelectorAll('.oc-rq-est-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        _rqEstadoFiltro = btn.getAttribute('data-rq-est') || 'todas';
+        _paginaActual = 1;
+        _actualizarBotonesOC();
+        renderTablaOC();
+      });
+    });
     document.getElementById('oc-card-venc').addEventListener('click', () => {
       _estadoActivo = (_estadoActivo === 'vencidas') ? 'pendientes' : 'vencidas';
       _actualizarBotonesOC();
@@ -614,6 +768,7 @@
     });
     document.getElementById('oc-sel-tipo').addEventListener('change', (e) => {
       _tipoActivo = e.target.value || 'todos';
+      _actualizarBotonesOC();
       cargarOrdenesCompra(true);
     });
     document.getElementById('oc-sel-via').addEventListener('change', (e) => {
@@ -640,6 +795,8 @@
       _areaSel = '';
       _areaConsultaSel = '';
       _busqueda = '';
+      _rqEstadoFiltro = 'todas';
+      _sortCol = '';
       _soloRepuestos = true;
       _soloConPedidos = false;
       document.getElementById('oc-inp-buscar').value = '';
@@ -687,6 +844,20 @@
           ? 'px-2.5 py-1 text-xs font-bold rounded-lg bg-brand-teal text-white shadow-xs'
           : 'px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900';
       }
+    });
+    document.querySelectorAll('#panel-ordenes-compra .oc-dt-flow-btn').forEach(btn => {
+      const f = btn.getAttribute('data-oc-flow');
+      btn.className = 'oc-dt-flow-btn' + (f === _tipoActivo ? (f === 'importacion' ? ' active-imp' : (f === 'local' ? ' active-loc' : ' active-all')) : '');
+    });
+    const rqSub = document.getElementById('oc-rq-subfiltros');
+    if (rqSub) rqSub.classList.toggle('hidden', _estadoActivo !== 'requisiciones');
+    document.querySelectorAll('#panel-ordenes-compra .oc-rq-est-btn').forEach(btn => {
+      const rk = btn.getAttribute('data-rq-est');
+      const base = rk === 'sin_oc' ? 'bg-amber-50 text-amber-800 border border-amber-200'
+        : (rk === 'con_oc' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-700 border border-slate-200');
+      btn.className = rk === _rqEstadoFiltro
+        ? 'oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-800 text-white'
+        : `oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${base}`;
     });
   }
 
@@ -794,13 +965,25 @@
         : `Spring ERP en vivo (${data.latency_ms || 0} ms)`;
     }
 
-    document.getElementById('oc-kpi-ocs').textContent = _fmtCant(k.total_ocs || 0);
-    document.getElementById('oc-kpi-parciales').textContent = `${_fmtCant(k.ocs_parciales || 0)} parciales`;
-    document.getElementById('oc-kpi-pend').textContent = _fmtCant(_estadoActivo === 'historico' ? (k.unidades_recibidas || 0) : (k.unidades_pendientes || 0));
-    document.getElementById('oc-kpi-ped').textContent = `Pedidas: ${_fmtCant(k.unidades_pedidas || 0)} und.`;
-    document.getElementById('oc-kpi-skus').textContent = _fmtCant(k.skus_unicos || 0);
-    document.getElementById('oc-kpi-lineas').textContent = `${_fmtCant(k.total_lineas || 0)} lineas`;
-    document.getElementById('oc-kpi-venc').textContent = _fmtCant(k.ocs_vencidas || 0);
+    const esRQ = (_estadoActivo === 'requisiciones');
+    const sTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    sTxt('oc-lbl-kpi1', esRQ ? 'Requisiciones (RQ)' : 'Órdenes (OC)');
+    sTxt('oc-kpi-ocs', _fmtCant(k.total_ocs || 0));
+    sTxt('oc-kpi-parciales', esRQ
+      ? `${_fmtCant(k.rq_con_oc || 0)} con OC generada`
+      : `${_fmtCant(k.ocs_parciales || 0)} parciales · ${_fmtCant(k.skus_unicos || 0)} SKUs`);
+    sTxt('oc-kpi-imp', _fmtCant(k.docs_importacion || 0));
+    sTxt('oc-kpi-imp-sub', esRQ ? 'RQs → FOR (Import.)' : 'Órdenes FOR activas');
+    sTxt('oc-kpi-loc', _fmtCant(k.docs_local || 0));
+    sTxt('oc-kpi-loc-sub', esRQ ? 'Reposición / Local' : 'Compras locales');
+    sTxt('oc-lbl-kpi-venc', esRQ ? 'Aprob. sin OC' : 'OCs Vencidas');
+    sTxt('oc-kpi-venc', _fmtCant(esRQ ? (k.rq_sin_oc || 0) : (k.ocs_vencidas || 0)));
+    sTxt('oc-kpi-venc-sub', esRQ ? `${_fmtCant(k.rq_pend_apr || 0)} pend. aprob.` : 'Clic para filtrar');
+    sTxt('oc-lbl-kpi-val', esRQ ? 'Valor Estimado' : 'Valor Pendiente');
+    sTxt('oc-kpi-pend-sub', `${_fmtCant(k.unidades_pendientes || 0)} und. pend.`);
+    sTxt('oc-flow-resumen', esRQ
+      ? `${_fmtCant(k.docs_importacion || 0)} FOR · ${_fmtCant(k.docs_local || 0)} Local · ${_fmtCant(k.rq_con_oc || 0)} con OC · ${_fmtCant(k.rq_sin_oc || 0)} sin OC`
+      : `${_fmtCant(k.total_ocs || 0)} docs · ${_fmtCant(k.total_lineas || 0)} líneas · ${_fmtCant(k.skus_unicos || 0)} SKUs`);
     document.getElementById('oc-kpi-cli-skus').textContent = `${_fmtCant(k.skus_con_pedidos || 0)} SKUs`;
     document.getElementById('oc-kpi-cli-und').textContent = `${_fmtCant(k.unidades_esperadas_clientes || 0)} und. esperadas`;
     document.getElementById('oc-kpi-adu-und').textContent = _fmtCant(k.stock_aduana_und || 0);
@@ -864,7 +1047,7 @@
 
     pagBox.innerHTML = `
       <select id="oc-sel-pag-size" class="border border-slate-300 rounded px-1.5 py-0.5 bg-white text-[11px] font-semibold text-slate-700 mr-1" title="Registros por pagina">
-        ${[50, 100, 250, 500].map(sz => `<option value="${sz}" ${_porPagina === sz ? 'selected' : ''}>${sz} / pag</option>`).join('')}
+        ${[25, 50, 100, 250].map(sz => `<option value="${sz}" ${_porPagina === sz ? 'selected' : ''}>${sz} / pag</option>`).join('')}
       </select>
       <button type="button" data-oc-pag="1" ${_paginaActual <= 1 ? 'disabled' : ''} class="${btnCls(_paginaActual <= 1, false)}" title="Primera">&laquo;</button>
       <button type="button" data-oc-pag="${_paginaActual - 1}" ${_paginaActual <= 1 ? 'disabled' : ''} class="${btnCls(_paginaActual <= 1, false)}">Ant.</button>
@@ -953,31 +1136,45 @@
     }
 
     if (_vistaModo === 'ordenes') {
-      const ordenesAll = _lastData.ordenes || [];
+      const esTabRQ = (_estadoActivo === 'requisiciones');
+      let ordenesAll = _filtrarListaRqClient(_lastData.ordenes || []);
+      ordenesAll = _aplicarSortLista(ordenesAll, {
+        doc: o => esTabRQ ? (o.nro_rq_doc || o.numero_orden) : (o.nro_oc_doc || o.numero_orden),
+        link: o => esTabRQ ? (o.nro_oc_doc || '') : (o.nro_rq_doc || ''),
+        tipo: o => o.tipo_origen || '',
+        prov: o => o.proveedor || '',
+        fecha: o => o.fecha_emision || '',
+        skus: o => Number(o.skus_unicos || 0),
+        ped: o => Number(o.cantidad_pedida || 0),
+        rec: o => Number(o.cantidad_recibida || 0),
+        pend: o => Number(o.cantidad_pendiente || 0),
+        val: o => Number(o.valor_usd || 0),
+        est: o => o.estado_lbl || '',
+      });
       const pg = _paginarLista(ordenesAll);
       const ordenes = pg.slice;
-      const esTabRQ = (_estadoActivo === 'requisiciones');
       thead.innerHTML = `
         <tr>
-          <th class="px-3">${esTabRQ ? 'Nro RQ (Requisicion)' : 'Nro OC (Compra)'}</th>
-          <th class="px-2.5">${esTabRQ ? 'OC Generada' : 'Nro RQ Origen'}</th>
-          <th class="px-2 text-center">Tipo / Area</th>
-          <th class="px-3">${esTabRQ ? 'Comprador / Solicita' : 'Proveedor'}</th>
-          <th class="px-2.5">Preparador / RQ / Aprobador / Dirigido a</th>
-          <th class="px-2.5">Almacen</th>
-          <th class="px-2.5">Emision / Prometida</th>
-          <th class="px-2 text-right">SKUs</th>
-          <th class="px-2 text-right">Pedida</th>
-          <th class="px-2 text-right">Recibida</th>
-          <th class="px-2.5 text-right">Pendiente</th>
-          <th class="px-2 text-center">Clientes Esp.</th>
-          ${verCostos ? '<th class="px-2.5 text-right">Valor USD</th>' : ''}
-          <th class="px-2.5 text-center">Estado</th>
+          <th data-oc-sort="doc" class="oc-th-sort px-3 whitespace-nowrap">${esTabRQ ? 'Nro RQ (Requisición)' : 'Nro OC (Compra)'}${_sortIcon('doc')}</th>
+          <th data-oc-sort="link" class="oc-th-sort px-2.5 whitespace-nowrap">${esTabRQ ? 'OC Generada (Compras)' : 'Nro RQ Origen'}${_sortIcon('link')}</th>
+          <th data-oc-sort="tipo" class="oc-th-sort px-2 text-center whitespace-nowrap">Flujo / Área${_sortIcon('tipo')}</th>
+          <th data-oc-sort="prov" class="oc-th-sort px-3">${esTabRQ ? 'Comprador / Solicita' : 'Proveedor'}${_sortIcon('prov')}</th>
+          <th class="px-2.5">Trazabilidad (RQ / Apr / OC / Para)</th>
+          <th class="px-2.5">Almacén</th>
+          <th data-oc-sort="fecha" class="oc-th-sort px-2.5 whitespace-nowrap">${esTabRQ ? 'RQ → Aprob. → OC' : 'Emisión / Prometida'}${_sortIcon('fecha')}</th>
+          <th data-oc-sort="skus" class="oc-th-sort px-2 text-right whitespace-nowrap">SKUs${_sortIcon('skus')}</th>
+          <th data-oc-sort="ped" class="oc-th-sort px-2 text-right whitespace-nowrap">Pedida${_sortIcon('ped')}</th>
+          <th data-oc-sort="rec" class="oc-th-sort px-2 text-right whitespace-nowrap">Recib.${_sortIcon('rec')}</th>
+          <th data-oc-sort="pend" class="oc-th-sort px-2.5 text-right whitespace-nowrap">Pend.${_sortIcon('pend')}</th>
+          <th class="px-2 text-center">Cli. Esp.</th>
+          ${verCostos ? `<th data-oc-sort="val" class="oc-th-sort px-2.5 text-right whitespace-nowrap">Valor USD${_sortIcon('val')}</th>` : ''}
+          <th data-oc-sort="est" class="oc-th-sort px-2.5 text-center whitespace-nowrap">Estado${_sortIcon('est')}</th>
         </tr>
       `;
+      _bindSortHeaders(thead);
       if (!ordenes.length) {
-        tbody.innerHTML = `<tr><td colspan="${verCostos ? 14 : 13}" class="px-4 py-10 text-center text-slate-400">Sin ordenes de compra para los filtros seleccionados.</td></tr>`;
-        _renderPaginacion(0, 1, 0, 0, 'ordenes');
+        tbody.innerHTML = `<tr><td colspan="${verCostos ? 14 : 13}" class="px-4 py-10 text-center text-slate-400">Sin registros para los filtros seleccionados.</td></tr>`;
+        _renderPaginacion(0, 1, 0, 0, esTabRQ ? 'requisiciones' : 'órdenes');
         return;
       }
       tbody.innerHTML = ordenes.map(o => `
@@ -985,38 +1182,50 @@
           <td class="px-3 whitespace-nowrap">
             <div class="flex items-center gap-1.5">
               <button type="button" data-oc-open="${_esc(o.numero_orden)}" class="oc-open-btn font-mono font-bold text-brand-dark hover:text-brand-teal hover:underline">${_esc(esTabRQ ? (o.nro_rq_doc || o.numero_orden) : (o.nro_oc_doc || o.numero_orden))}</button>
-              ${!String(o.numero_orden || '').startsWith('ALM-') ? `<button type="button" data-oc-pdf="${_esc(o.numero_orden)}" class="oc-pdf-btn px-1.5 py-0.2 rounded border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 text-[9.5px] font-extrabold transition" title="Ver y descargar documento PDF">PDF</button>` : ''}
+              ${!String(o.numero_orden || '').startsWith('ALM-') ? `<button type="button" data-oc-pdf="${_esc(o.numero_orden)}" class="oc-pdf-btn px-1.5 py-0.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 text-[9.5px] font-extrabold transition" title="Ver documento PDF">PDF</button>` : ''}
             </div>
             <div class="text-[10px] text-slate-400">Avance: ${o.avance_pct}%</div>
           </td>
           <td class="px-2.5 whitespace-nowrap font-mono text-[11px]">
             ${esTabRQ
               ? (o.nro_oc_doc && o.nro_oc_doc !== 'SIN OC'
-                  ? `<button type="button" data-oc-open="${_esc(o.nro_oc_doc)}" class="oc-open-btn px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold hover:underline">OC ${_esc(o.nro_oc_doc)}</button>`
-                  : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">SIN OC AUN</span>`)
-              : `<span class="text-indigo-700 font-semibold" title="${_esc(o.nro_rq_doc || '')}">${_esc((o.nro_rq_doc || '-').length > 22 ? o.nro_rq_doc.slice(0, 21) + '…' : (o.nro_rq_doc || '-'))}</span>`}
+                  ? `<div class="flex items-center gap-1">
+                       <button type="button" data-oc-open="${_esc(o.nro_oc_doc)}" class="oc-open-btn px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold hover:bg-emerald-100">${_esc(o.nro_oc_doc)}</button>
+                       <button type="button" data-oc-pdf="${_esc(o.nro_oc_doc)}" class="oc-pdf-btn px-1 py-0.5 rounded border border-emerald-200 bg-white hover:bg-emerald-600 hover:text-white text-emerald-700 text-[9px] font-extrabold" title="PDF OC generada">PDF</button>
+                     </div>`
+                  : `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">SIN OC AÚN</span>`)
+              : (o.nro_rq_doc && o.nro_rq_doc !== '-'
+                  ? `<div class="flex items-center gap-1">
+                       <span class="text-indigo-700 font-semibold" title="${_esc(o.nro_rq_doc)}">${_esc(o.nro_rq_doc.length > 20 ? o.nro_rq_doc.slice(0, 19) + '…' : o.nro_rq_doc)}</span>
+                       ${o.nro_rq_doc.length <= 12 ? `<button type="button" data-oc-pdf="RQ-${_esc(o.nro_rq_doc)}" class="oc-pdf-btn px-1 py-0.5 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-700 text-[9px] font-extrabold" title="PDF RQ origen">PDF</button>` : ''}
+                     </div>`
+                  : '<span class="text-slate-300">-</span>')}
           </td>
           <td class="px-2 text-center whitespace-nowrap">
-            ${_badgeTipoOC(o.tipo_origen)} <span class="text-[10px] text-slate-500">${_esc(o.via_desc)}</span>
-            ${o.area_solicitante ? `<div class="mt-0.5 text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-purple-50 text-purple-800 border border-purple-200" title="Area Solicitante">${_esc(o.area_solicitante)}</div>` : ''}
+            <div class="flex items-center justify-center gap-1">${_badgeTipoOC(o.tipo_origen)} <span class="text-[10px] text-slate-500">${_esc(o.via_desc)}</span></div>
+            ${o.area_solicitante ? `<div class="mt-0.5 text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-purple-50 text-purple-800 border border-purple-200" title="Área Solicitante">${_esc(o.area_solicitante)}</div>` : ''}
             ${o.area_consulta ? `<div class="mt-0.5 text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200" title="Consultar a">${_esc(o.area_consulta)}</div>` : ''}
           </td>
           <td class="px-3 max-w-[200px]">
             <div class="font-semibold text-slate-900 truncate" title="${_esc(o.proveedor)}">${_esc(o.proveedor)}</div>
             ${o.observaciones ? `<div class="text-[10px] text-slate-400 truncate" title="${_esc(o.observaciones)}">${_esc(o.observaciones)}</div>` : ''}
           </td>
-          <td class="px-2.5 max-w-[230px] text-[10px] leading-tight">
+          <td class="px-2.5 max-w-[225px] text-[10px] leading-tight">
             ${o.preparador_oc ? `<div class="truncate text-slate-700" title="Preparador OC: ${_esc(o.preparador_oc)}"><strong>OC:</strong> ${_esc(o.preparador_oc)}</div>` : ''}
             ${o.creador_rq ? `<div class="truncate text-slate-600" title="Creador RQ: ${_esc(o.creador_rq)}"><strong>RQ:</strong> ${_esc(o.creador_rq)}</div>` : ''}
-            ${o.aprobador_rq ? `<div class="truncate text-emerald-700" title="Aprobador RQ: ${_esc(o.aprobador_rq)}"><strong>Apr:</strong> ${_esc(o.aprobador_rq)}</div>` : ''}
-            ${o.comprador_dirigido ? `<div class="truncate text-indigo-700 font-semibold" title="Dirigido a (Comprador): ${_esc(o.comprador_dirigido)}"><strong>Para:</strong> ${_esc(o.comprador_dirigido)}</div>` : ''}
+            ${o.aprobador_rq ? `<div class="truncate text-emerald-700 font-semibold" title="Aprobador RQ: ${_esc(o.aprobador_rq)}"><strong>Apr:</strong> ${_esc(o.aprobador_rq)}</div>` : ''}
+            ${o.comprador_dirigido ? `<div class="truncate text-indigo-700 font-semibold" title="Dirigido a: ${_esc(o.comprador_dirigido)}"><strong>Para:</strong> ${_esc(o.comprador_dirigido)}</div>` : ''}
           </td>
           <td class="px-2.5 whitespace-nowrap">
-            <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono font-bold text-[11px]">${_esc(o.almacen_cod)}</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono font-bold text-[10.5px]">${_esc(o.almacen_cod)}</span>
           </td>
-          <td class="px-2.5 whitespace-nowrap tabular-nums">
-            <div class="text-slate-600">${_esc(o.fecha_emision)}</div>
-            <div class="text-[10.5px] font-semibold ${o.semaforo === 'vencida' ? 'text-rose-700' : 'text-slate-700'}">Prom: ${_esc(o.fecha_prometida || '-')}</div>
+          <td class="px-2.5 whitespace-nowrap tabular-nums text-[10.5px]">
+            ${esTabRQ
+              ? `<div class="text-slate-600">RQ: <strong>${_esc(o.fecha_emision)}</strong></div>
+                 <div class="text-emerald-700">${o.fecha_aprobacion ? `Apr: ${_esc(o.fecha_aprobacion)}` : '<span class="text-slate-400">Sin aprob.</span>'}</div>
+                 ${o.fecha_oc ? `<div class="text-indigo-700 font-semibold">OC: ${_esc(o.fecha_oc)}${o.dias_apr_a_oc != null ? ` <span class="text-[9.5px] px-1 rounded bg-indigo-50 border border-indigo-200">+${o.dias_apr_a_oc}d</span>` : ''}</div>` : ''}`
+              : `<div class="text-slate-600">${_esc(o.fecha_emision)}</div>
+                 <div class="font-semibold ${o.semaforo === 'vencida' ? 'text-rose-700' : 'text-slate-700'}">Prom: ${_esc(o.fecha_prometida || '-')}</div>`}
           </td>
           <td class="px-2 text-right tabular-nums font-semibold">${_fmtCant(o.skus_unicos)}</td>
           <td class="px-2 text-right tabular-nums">${_fmtCant(o.cantidad_pedida)}</td>
@@ -1040,7 +1249,7 @@
     }
 
     // Vista Detalle por Repuesto (SKU)
-    const itemsAll = _lastData.items || [];
+    const itemsAll = _filtrarListaRqClient(_lastData.items || []);
     const pg = _paginarLista(itemsAll);
     const items = pg.slice;
     const esTabRQ = (_estadoActivo === 'requisiciones');

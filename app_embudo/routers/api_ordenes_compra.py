@@ -576,13 +576,21 @@ def _consultar_ordenes_compra_spring(
                 ]
                 params_rq = []
                 if tipo_norm == "importacion":
-                    where_rq.append("ISNULL(rc.LocalForeignFlag, 'L') = 'F'")
+                    where_rq.append(
+                        "(LEFT(LTRIM(ISNULL(oc.NumeroOrden, rc.NumeroOrden)), 3) = 'FOR' "
+                        "OR ISNULL(oc.LocalForeignFlag, '') = 'F' "
+                        "OR UPPER(LTRIM(RTRIM(ISNULL(rc.AlmacenCodigo, '')))) IN ('TRANSITO','ADUANERO','ALMTEMIMPO'))"
+                    )
                 elif tipo_norm == "local":
-                    where_rq.append("ISNULL(rc.LocalForeignFlag, 'L') = 'L'")
+                    where_rq.append(
+                        "(LEFT(LTRIM(ISNULL(oc.NumeroOrden, rc.NumeroOrden)), 3) <> 'FOR' "
+                        "AND ISNULL(oc.LocalForeignFlag, 'L') <> 'F' "
+                        "AND UPPER(LTRIM(RTRIM(ISNULL(rc.AlmacenCodigo, '')))) NOT IN ('TRANSITO','ADUANERO','ALMTEMIMPO'))"
+                    )
                 if via_f and re.fullmatch(r"[A-Z0-9]{1,5}", via_f):
-                    where_rq.append(f"LTRIM(RTRIM(ISNULL(rc.ViaTransporte, ''))) = '{via_f}'")
+                    where_rq.append(f"LTRIM(RTRIM(COALESCE(NULLIF(oc.ViaTransporte, ''), rc.ViaTransporte, ''))) = '{via_f}'")
                 elif via_f:
-                    where_rq.append("LTRIM(RTRIM(ISNULL(rc.ViaTransporte, ''))) = ?")
+                    where_rq.append("LTRIM(RTRIM(COALESCE(NULLIF(oc.ViaTransporte, ''), rc.ViaTransporte, ''))) = ?")
                     params_rq.append(via_f)
                 if alm_f and re.fullmatch(r"[A-Z0-9_]{1,15}", alm_f):
                     where_rq.append(f"LTRIM(RTRIM(ISNULL(rc.AlmacenCodigo, ''))) = '{alm_f}'")
@@ -619,7 +627,13 @@ def _consultar_ordenes_compra_spring(
                         LTRIM(RTRIM(ISNULL(m.NumeroDeParte, ''))) AS NroParte,
                         ISNULL(rd.CantidadPedida, 0) AS Pedida,
                         ISNULL(rd.CantidadRecibida, 0) AS Recibida,
-                        ISNULL(m.PrecioUnitarioDolares, 0) AS CostoMastUSD
+                        ISNULL(m.PrecioUnitarioDolares, 0) AS CostoMastUSD,
+                        rc.FechaAprobacion AS FechaAprRQ,
+                        oc.FechaPreparacion AS FechaOC,
+                        LTRIM(RTRIM(ISNULL(oc.LocalForeignFlag, ''))) AS LF_OC,
+                        LTRIM(RTRIM(ISNULL(oc.ViaTransporte, ''))) AS Via_OC,
+                        LTRIM(RTRIM(ISNULL(oc.Estado, ''))) AS EstOC,
+                        oc.FechaPrometida AS PromOC
                     FROM WH_RequisicionDetalle rd WITH (NOLOCK)
                     INNER JOIN WH_Requisiciones rc WITH (NOLOCK)
                         ON rc.CompaniaSocio = rd.CompaniaSocio
@@ -887,6 +901,32 @@ def _consultar_ordenes_compra_spring(
             rec_q = round(_to_float(r[26]), 2)
             pend_q = round(max(0.0, ped - rec_q), 2)
             costo_u = round(_to_float(r[27]), 2)
+            f_apr_rq = _fmt_date(r[28]) if len(r) > 28 else ""
+            f_oc_gen = _fmt_date(r[29]) if len(r) > 29 else ""
+            lf_oc = _clean_str(r[30]).upper() if len(r) > 30 else ""
+            via_oc = _clean_str(r[31]).upper() if len(r) > 31 else ""
+            est_oc_link = _clean_str(r[32]).upper() if len(r) > 32 else ""
+            f_prom_oc = _fmt_date(r[33]) if len(r) > 33 else ""
+
+            es_imp_real = (
+                nro_oc_link.upper().startswith("FOR")
+                or lf_oc == "F"
+                or lf == "F"
+                or alm_cod.upper() in ("TRANSITO", "ADUANERO", "ALMTEMIMPO")
+            )
+            tipo_orig_rq = "IMPORTACION" if es_imp_real else "LOCAL"
+            lf_eff = "F" if es_imp_real else "L"
+            via_eff = via_oc or via_c
+            tiene_oc = bool(nro_oc_link)
+
+            dias_apr_a_oc = None
+            if f_oc_gen and (f_apr_rq or f_prep):
+                try:
+                    _d0 = datetime.strptime((f_apr_rq or f_prep)[:10], "%Y-%m-%d").date()
+                    _d1 = datetime.strptime(f_oc_gen[:10], "%Y-%m-%d").date()
+                    dias_apr_a_oc = max(0, (_d1 - _d0).days)
+                except Exception:
+                    dias_apr_a_oc = None
 
             area_sol = _clasificar_area_rq_oc(
                 depto_c,
@@ -919,13 +959,13 @@ def _consultar_ordenes_compra_spring(
                 comprador_rq,
                 preparador_oc,
                 area_sol,
-                "IMPORTACION" if lf == "F" else "LOCAL",
+                tipo_orig_rq,
                 aprobador_rq=aprobador_rq,
                 creador_rq=creador_rq,
             )
             if q_f:
                 hay = (
-                    f"RQ-{nro_rq} {nro_oc_link} {creador_rq} {aprobador_rq} {comprador_rq} {preparador_oc} "
+                    f"RQ-{nro_rq} {nro_oc_link} {tipo_orig_rq} {creador_rq} {aprobador_rq} {comprador_rq} {preparador_oc} "
                     f"{area_sol} {area_cons} {alm_cod} {sku} {desc} {nparte} {ldesc} {obs} {top_cli}"
                 ).lower()
                 if q_f not in hay:
@@ -935,30 +975,42 @@ def _consultar_ordenes_compra_spring(
             if area_cons_f and area_cons_f not in area_cons.upper():
                 continue
 
-            es_comp = (est_cab in ("CO", "CE")) or (ped > 0 and pend_q <= 0)
-            if es_comp:
-                est_lbl, sem = "RQ COMPLETADA", "recibido"
+            es_comp = (est_cab in ("CO", "CE") and not tiene_oc) or (est_oc_link in ("CO", "CE")) or (ped > 0 and pend_q <= 0 and tiene_oc)
+            if tiene_oc and est_oc_link in ("CO", "CE"):
+                est_lbl, sem = "OC RECIBIDA", "recibido"
+            elif tiene_oc:
+                est_lbl, sem = f"CON OC ({est_oc_link or 'AP'})", "en_plazo"
             elif est_cab == "AP":
-                est_lbl, sem = ("RQ APROBADA (>7D)" if dias_e > 7 else "RQ APROBADA"), ("vencida" if dias_e > 7 else "en_plazo")
-            elif est_cab == "RV":
-                est_lbl, sem = "RQ EN REVISION", "alerta"
+                est_lbl, sem = ("APROB. SIN OC (>3D)" if dias_e > 3 else "APROB. SIN OC"), ("vencida" if dias_e > 3 else "alerta")
+            elif est_cab in ("RV", "PR"):
+                est_lbl, sem = "PEND. APROBACION", "parcial"
+            elif est_cab in ("CO", "CE"):
+                est_lbl, sem = "RQ COMPLETADA", "recibido"
             else:
                 est_lbl, sem = f"RQ {est_cab}", "parcial"
 
+            flujo_lbl = "IMPORTACIÓN (FOR)" if es_imp_real else "COMPRA LOCAL"
+
             rec = {
                 "numero_orden": f"RQ-{nro_rq}",
-                "tipo_origen": "IMPORTACION" if lf == "F" else "LOCAL",
-                "local_foreign": lf,
-                "via_cod": via_c,
-                "via_desc": VIA_LABELS.get(via_c, via_c or "Otros"),
+                "tipo_origen": tipo_orig_rq,
+                "flujo_lbl": flujo_lbl,
+                "local_foreign": lf_eff,
+                "via_cod": via_eff,
+                "via_desc": VIA_LABELS.get(via_eff, via_eff or "Otros"),
                 "proveedor_cod": comprador_rq or creador_rq,
                 "proveedor": comprador_rq or f"Solicita: {creador_rq}",
                 "almacen_cod": alm_cod,
                 "almacen": alm_desc,
                 "fecha_emision": f_prep,
-                "fecha_prometida": f_req,
+                "fecha_aprobacion": f_apr_rq,
+                "fecha_oc": f_oc_gen,
+                "dias_apr_a_oc": dias_apr_a_oc,
+                "fecha_prometida": f_prom_oc or f_req,
                 "dias_atraso": dias_e,
                 "estado_cab": est_cab,
+                "estado_oc_link": est_oc_link,
+                "tiene_oc": tiene_oc,
                 "estado_lbl": est_lbl,
                 "semaforo": sem,
                 "secuencia": sec,
@@ -1192,14 +1244,20 @@ def _consultar_ordenes_compra_spring(
             docs_acc[oc_k] = {
                 "numero_orden": oc_k,
                 "tipo_origen": it["tipo_origen"],
+                "flujo_lbl": it.get("flujo_lbl") or ("IMPORTACIÓN (FOR)" if it["tipo_origen"] == "IMPORTACION" else "COMPRA LOCAL"),
                 "via_desc": it["via_desc"],
                 "proveedor": it["proveedor"],
                 "almacen_cod": it["almacen_cod"],
                 "almacen": it["almacen"],
                 "fecha_emision": it["fecha_emision"],
+                "fecha_aprobacion": it.get("fecha_aprobacion", ""),
+                "fecha_oc": it.get("fecha_oc", ""),
+                "dias_apr_a_oc": it.get("dias_apr_a_oc"),
                 "fecha_prometida": it["fecha_prometida"],
                 "dias_atraso": it["dias_atraso"],
                 "estado_cab": it["estado_cab"],
+                "estado_oc_link": it.get("estado_oc_link", ""),
+                "tiene_oc": bool(it.get("tiene_oc", bool(it.get("nro_oc_doc") and it.get("nro_oc_doc") != "SIN OC"))),
                 "estado_lbl": it["estado_lbl"],
                 "semaforo": it["semaforo"],
                 "es_completada": it["es_completada"],
@@ -1301,8 +1359,19 @@ def _consultar_ordenes_compra_spring(
         proveedores.append(pr_rec)
     proveedores.sort(key=lambda x: (-x.get("valor_usd", x["cantidad_pendiente"]), -x["ocs_cnt"]))
 
+    docs_imp = sum(1 for d_o in ordenes if d_o["tipo_origen"] == "IMPORTACION")
+    docs_loc = sum(1 for d_o in ordenes if d_o["tipo_origen"] != "IMPORTACION")
+    rq_con_oc = sum(1 for d_o in ordenes if d_o.get("tiene_oc"))
+    rq_sin_oc = sum(1 for d_o in ordenes if (not d_o.get("tiene_oc") and d_o.get("estado_cab") == "AP"))
+    rq_pend_apr = sum(1 for d_o in ordenes if (not d_o.get("tiene_oc") and d_o.get("estado_cab") in ("RV", "PR")))
+
     kpis = {
         "total_ocs": len(ordenes),
+        "docs_importacion": docs_imp,
+        "docs_local": docs_loc,
+        "rq_con_oc": rq_con_oc,
+        "rq_sin_oc": rq_sin_oc,
+        "rq_pend_apr": rq_pend_apr,
         "total_lineas": len(items),
         "skus_unicos": len(skus_unicos),
         "unidades_pedidas": round(und_pedidas, 2),

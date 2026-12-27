@@ -901,6 +901,158 @@ html.dark-mode tr.tc-mgcli-row-loss > td {
   color: #ffffff !important;
   box-shadow: 0 1px 3px rgba(4, 120, 87, 0.3) !important;
 }
+
+/* ==========================================================================
+   MODULO OC E IMPORTACIONES: VISOR PDF, MODAL DETALLE Y TARJETAS PASTELES
+   ========================================================================== */
+#modal-visor-pdf-oc,
+#modal-detalle-oc {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9990 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 16px !important;
+  background: rgba(15, 23, 42, 0.62) !important;
+  backdrop-filter: blur(4px) !important;
+  -webkit-backdrop-filter: blur(4px) !important;
+}
+#modal-visor-pdf-oc {
+  z-index: 9999 !important;
+}
+#modal-visor-pdf-oc.hidden,
+#modal-detalle-oc.hidden {
+  display: none !important;
+}
+.oc-pdf-sheet {
+  width: min(1240px, 95vw) !important;
+  height: min(92vh, 920px) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 28px 70px rgba(15, 23, 42, 0.42) !important;
+  overflow: hidden !important;
+}
+.oc-pdf-header {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 12px 18px !important;
+  background: linear-gradient(135deg, #07384d 0%, #0f172a 100%) !important;
+  color: #f8fafc !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25) !important;
+}
+.oc-pdf-body {
+  flex: 1 1 auto !important;
+  position: relative !important;
+  background: #e2e8f0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: hidden !important;
+  min-height: 360px !important;
+}
+.oc-pdf-body iframe {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0 !important;
+  background: #eef2f6 !important;
+}
+.oc-det-sheet {
+  width: min(1160px, 94vw) !important;
+  max-height: 90vh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.36) !important;
+  overflow: hidden !important;
+}
+.oc-det-header {
+  padding: 14px 20px !important;
+  background: linear-gradient(135deg, #07384d 0%, #0c4a6e 100%) !important;
+  color: #f8fafc !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+}
+html.dark-mode .oc-pdf-sheet,
+html.dark-mode .oc-det-sheet {
+  background: #0f172a !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+html.dark-mode .oc-pdf-body {
+  background: #1e293b !important;
+}
+.oc-kpi-card {
+  position: relative;
+  border-radius: 12px;
+  padding: 11px 13px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+  overflow: hidden;
+}
+.oc-kpi-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3.5px;
+  background: var(--oc-acc, #0284c7);
+}
+.oc-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+.oc-kpi-slate   { background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%); --oc-acc: #0f172a; }
+.oc-kpi-indigo  { background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 70%); --oc-acc: #4f46e5; border-color: #c7d2fe; }
+.oc-kpi-teal    { background: linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 70%); --oc-acc: #0d9488; border-color: #99f6e4; }
+.oc-kpi-rose    { background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 70%); --oc-acc: #e11d48; border-color: #fecdd3; }
+.oc-kpi-amber   { background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 70%); --oc-acc: #d97706; border-color: #fde68a; }
+.oc-kpi-sky     { background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 70%); --oc-acc: #0284c7; border-color: #bae6fd; }
+.oc-kpi-emerald { background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 70%); --oc-acc: #059669; border-color: #a7f3d0; }
+html.dark-mode .oc-kpi-slate   { background: rgba(30, 41, 59, 0.72); border-color: #334155; }
+html.dark-mode .oc-kpi-indigo  { background: rgba(49, 46, 129, 0.35); border-color: rgba(99, 102, 241, 0.4); }
+html.dark-mode .oc-kpi-teal    { background: rgba(17, 94, 89, 0.35); border-color: rgba(20, 184, 166, 0.4); }
+html.dark-mode .oc-kpi-rose    { background: rgba(136, 19, 55, 0.35); border-color: rgba(244, 63, 94, 0.4); }
+html.dark-mode .oc-kpi-amber   { background: rgba(120, 53, 15, 0.35); border-color: rgba(245, 158, 11, 0.4); }
+html.dark-mode .oc-kpi-sky     { background: rgba(12, 74, 110, 0.38); border-color: rgba(56, 189, 248, 0.38); }
+html.dark-mode .oc-kpi-emerald { background: rgba(6, 78, 59, 0.38); border-color: rgba(16, 185, 129, 0.4); }
+.oc-th-sort {
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease;
+}
+.oc-th-sort:hover {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+}
+.oc-dt-flow-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  transition: all 140ms ease;
+}
+.oc-dt-flow-btn:hover { background: #f8fafc; color: #0f172a; }
+.oc-dt-flow-btn.active-all { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+.oc-dt-flow-btn.active-imp { background: #4338ca; color: #ffffff; border-color: #4338ca; box-shadow: 0 2px 6px rgba(67, 56, 202, 0.25); }
+.oc-dt-flow-btn.active-loc { background: #0d9488; color: #ffffff; border-color: #0d9488; box-shadow: 0 2px 6px rgba(13, 148, 136, 0.25); }
 .tc-segmented > button:not(.bg-brand-dark):hover {
   color: #0f172a !important;
   background: rgba(255, 255, 255, 0.55) !important;
