@@ -2300,6 +2300,8 @@ def api_exportar_ordenes_compra_xlsx(
     almacen: str = "",
     area: str = "",
     area_consulta: str = "",
+    creador_rq: str = "",
+    rq_estado: str = Query("todas"),
     q: str = "",
     dias_ventana: int = Query(365, ge=7, le=1825),
     solo_repuestos: int = Query(1, ge=0, le=1),
@@ -2307,6 +2309,7 @@ def api_exportar_ordenes_compra_xlsx(
     scope: DataScope = Depends(get_data_scope),
 ):
     import xlsxwriter
+    from xlsxwriter.utility import xl_col_to_name
     from app_embudo.domains.exportaciones.router import (
         _crear_formatos_corporativos,
         _escribir_cabecera_ejecutiva,
@@ -2314,6 +2317,16 @@ def api_exportar_ordenes_compra_xlsx(
 
     if not scope.exportar:
         raise HTTPException(status_code=403, detail="Sin permiso para exportar reportes")
+
+    est_norm = _clean_str(estado).lower() or "pendientes"
+    tipo_norm = _clean_str(tipo).lower() or "todos"
+    rq_est_raw = _clean_str(rq_estado)
+    rq_est_norm = rq_est_raw.lower() if rq_est_raw.lower() in ("", "todas", "todos", "con_oc", "sin_oc", "pend_apr") else rq_est_raw.upper()
+    if rq_est_norm in ("", "todos"):
+        rq_est_norm = "todas"
+    creador_f = _clean_str(creador_rq).upper()
+    es_rq_tab = est_norm == "requisiciones"
+    es_adu_tab = est_norm == "aduana"
 
     ver_costos = bool(getattr(scope, "ver_costos", False))
     try:
@@ -2331,175 +2344,731 @@ def api_exportar_ordenes_compra_xlsx(
             ver_costos=ver_costos,
         )
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"Error exportando OCs: {exc}")
+        raise HTTPException(status_code=503, detail=f"Error exportando reporte: {exc}")
 
-    items = data["items"]
-    ordenes = data["ordenes"]
-    provs = data["proveedores"]
-    k = data["kpis"]
+    est_sp_map = {
+        "PR": "En Preparación",
+        "RV": "Revisada",
+        "RE": "Rechazada",
+        "AP": "Aprobada",
+        "CO": "Completada",
+        "CE": "Cerrada",
+        "AN": "Anulada",
+        "CA": "Anulada",
+    }
 
-    meta_txt = (
-        f"Estado: {estado.upper()}   •   Tipo: {tipo.upper()}   •   Ventana: {dias_ventana}d"
-        f"   •   Emitido: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
-    )
-    kpi_partes = [
-        f"OCs: {k['total_ocs']:,}",
-        f"Lineas: {k['total_lineas']:,}",
-        f"Unidades Pendientes: {k['unidades_pendientes']:,.2f}",
-        f"Vencidas: {k['ocs_vencidas']:,}",
-        f"SKUs con Clientes Esperando: {k['skus_con_pedidos']:,}",
-    ]
-    if ver_costos:
-        kpi_partes.append(f"Valor Pendiente USD: ${k.get('valor_pendiente_usd', 0.0):,.2f}")
-    kpi_txt = "RESUMEN ORDENES DE COMPRA E IMPORTACIONES   |   " + "   |   ".join(kpi_partes)
+    def _match_filtros_client(row: dict) -> bool:
+        if es_adu_tab:
+            return True
+        if creador_f:
+            if _clean_str(row.get("creador_rq")).upper() != creador_f:
+                return False
+        if rq_est_norm == "todas":
+            return True
+        tiene_oc = bool(row.get("tiene_oc") or (row.get("nro_oc_doc") and row.get("nro_oc_doc") != "SIN OC"))
+        est_c = _clean_str(row.get("estado_cab")).upper()
+        est_rq_c = _clean_str(row.get("estado_rq_cod") or est_c).upper()
+        tokens_est = {est_c} if es_rq_tab else {est_c, est_rq_c}
+        if rq_est_norm == "con_oc":
+            return tiene_oc
+        if rq_est_norm == "sin_oc":
+            return (not tiene_oc) and est_c == "AP"
+        if rq_est_norm == "pend_apr":
+            return (not tiene_oc) and est_c in ("RV", "PR")
+        if rq_est_norm in ("PR", "RV", "RE", "AP", "CO", "CE", "AN"):
+            return rq_est_norm in tokens_est
+        return True
 
-    buf = io.BytesIO()
-    wb = xlsxwriter.Workbook(buf, {"constant_memory": True, "nan_inf_to_errors": True})
-    fmts = _crear_formatos_corporativos(wb)
-    col_fmt_map = {"str": fmts["col_txt"], "ctr": fmts["col_ctr"], "int": fmts["col_int"], "usd": fmts["col_usd"]}
+    items = [it for it in data["items"] if _match_filtros_client(it)]
 
-    # Hoja 1: Detalle por Item
-    ws = wb.add_worksheet("Detalle_Items_OC")
-    ws.set_tab_color("#074F69")
-    ws.set_landscape()
-    ws.fit_to_pages(1, 0)
-    ws.repeat_rows(0, 3)
+    # Reconstruir resumen de documentos, proveedores y KPIs exclusivamente sobre las filas filtradas
+    docs_acc = {}
+    prov_acc = {}
+    skus_unicos = set()
+    skus_con_ped = set()
+    und_pedidas = 0.0
+    und_recibidas = 0.0
+    und_pendientes = 0.0
+    und_esp_clientes = 0.0
+    val_pend_usd = 0.0
+    docs_imp_set = set()
+    docs_loc_set = set()
+    rq_con_oc_set = set()
+    rq_sin_oc_set = set()
+    rq_pend_apr_set = set()
 
-    cols = [
-        ("Nro OC (Compra Proveedor)", 20, "ctr"),
-        ("Nro RQ (Requisicion)", 18, "ctr"),
-        ("Tipo", 13, "ctr"),
-        ("Via", 12, "ctr"),
-        ("Area Solicitante", 20, "ctr"),
-        ("Area de Consulta (Atiende)", 28, "str"),
-        ("Proveedor", 32, "str"),
-        ("Almacen", 14, "ctr"),
-        ("Emision", 12, "ctr"),
-        ("F. Prometida", 13, "ctr"),
-        ("Dias Atraso", 12, "int"),
-        ("Estado", 22, "ctr"),
-        ("Preparador OC", 26, "str"),
-        ("Creador RQ", 26, "str"),
-        ("Aprobador RQ", 26, "str"),
-        ("Dirigido a (Comprador)", 28, "str"),
-        ("Codigo Repuesto", 18, "ctr"),
-        ("Descripcion", 38, "str"),
-        ("Linea", 18, "str"),
-        ("Und", 8, "ctr"),
-        ("Pedida", 12, "int"),
-        ("Recibida", 12, "int"),
-        ("Pendiente", 12, "int"),
-        ("Pedidos Clientes", 14, "int"),
-        ("Und. Esperadas Cli", 16, "int"),
-        ("Cliente Principal Esperando", 30, "str"),
-    ]
-    if ver_costos:
-        cols.extend([("P. Unit USD", 14, "usd"), ("Valor Pend. USD", 16, "usd")])
-
-    _escribir_cabecera_ejecutiva(ws, len(cols), "Ordenes de Compra, RQ e Importaciones — Spring ERP en Vivo", meta_txt, kpi_txt, fmts)
-    for ci, (cname, cwidth, ctype) in enumerate(cols):
-        ws.set_column(ci, ci, cwidth, col_fmt_map[ctype])
-        h_fmt = fmts["hdr_right"] if ctype in ("int", "usd") else (fmts["hdr_center"] if ctype == "ctr" else fmts["hdr_left"])
-        ws.write(3, ci, cname, h_fmt)
-    ws.set_row(3, 25)
-
-    r_idx = 4
     for it in items:
-        rv = [
-            it.get("nro_oc_doc", it["numero_orden"]), it.get("nro_rq_doc", it.get("requisicion_ref", "")),
-            it["tipo_origen"], it["via_desc"], it.get("area_solicitante", ""), it.get("area_consulta", ""), it["proveedor"],
-            it["almacen_cod"], it["fecha_emision"], it["fecha_prometida"], int(it["dias_atraso"]),
-            it["estado_lbl"], it.get("preparador_oc", ""),
-            it.get("creador_rq", ""), it.get("aprobador_rq", ""), it.get("comprador_dirigido", ""),
-            it["codigo_repuesto"], it["descripcion_repuesto"], it["linea"],
-            it["unidad"], float(it["cantidad_pedida"]), float(it["cantidad_recibida"]), float(it["cantidad_pendiente"]),
-            int(it["pedidos_clientes_cnt"]), float(it["unidades_pedidos_clientes"]), it["top_cliente_esperando"],
+        sk = _clean_str(it.get("codigo_repuesto"))
+        if sk and sk != "-":
+            skus_unicos.add(sk)
+            if int(it.get("pedidos_clientes_cnt") or 0) > 0 and sk not in skus_con_ped:
+                skus_con_ped.add(sk)
+                und_esp_clientes += float(it.get("unidades_pedidos_clientes") or 0.0)
+
+        c_ped = float(it.get("cantidad_pedida") or 0.0)
+        c_rec = float(it.get("cantidad_recibida") or 0.0)
+        c_pend = float(it.get("cantidad_pendiente") or 0.0)
+        v_usd = float(it.get("valor_pendiente_usd") or 0.0) if ver_costos else 0.0
+        und_pedidas += c_ped
+        und_recibidas += c_rec
+        und_pendientes += c_pend
+        val_pend_usd += v_usd
+
+        oc_k = it["numero_orden"]
+        t_orig = it.get("tipo_origen", "LOCAL")
+        if t_orig == "IMPORTACION":
+            docs_imp_set.add(oc_k)
+        else:
+            docs_loc_set.add(oc_k)
+
+        tiene_oc = bool(it.get("tiene_oc") or (it.get("nro_oc_doc") and it.get("nro_oc_doc") != "SIN OC"))
+        est_c = _clean_str(it.get("estado_cab")).upper()
+        if tiene_oc:
+            rq_con_oc_set.add(oc_k)
+        elif est_c == "AP":
+            rq_sin_oc_set.add(oc_k)
+        elif est_c in ("PR", "RV"):
+            rq_pend_apr_set.add(oc_k)
+
+        if oc_k not in docs_acc:
+            est_oc_txt = (
+                est_sp_map.get(_clean_str(it.get("estado_oc_link")).upper(), _clean_str(it.get("estado_oc_link")).upper())
+                if es_rq_tab
+                else (_clean_str(it.get("estado_oc_lbl")) or est_sp_map.get(est_c, est_c))
+            )
+            est_rq_txt = _clean_str(it.get("estado_rq_lbl")) or (est_sp_map.get(est_c, est_c) if es_rq_tab else "")
+            docs_acc[oc_k] = {
+                "numero_orden": oc_k,
+                "nro_oc_doc": it.get("nro_oc_doc", oc_k),
+                "nro_rq_doc": it.get("requisicion_ref_cab") or it.get("nro_rq_doc", ""),
+                "tipo_origen": t_orig,
+                "flujo_lbl": it.get("flujo_lbl") or ("IMPORTACIÓN (FOR)" if t_orig == "IMPORTACION" else "COMPRA LOCAL"),
+                "via_desc": it.get("via_desc", ""),
+                "estado_oc_lbl": est_oc_txt or ("SIN OC" if es_rq_tab and not tiene_oc else "-"),
+                "estado_rq_lbl": est_rq_txt or "-",
+                "estado_lbl": it.get("estado_lbl", ""),
+                "semaforo": it.get("semaforo", "en_plazo"),
+                "prioridad_lbl": it.get("prioridad_lbl", ""),
+                "clasificacion_desc": it.get("clasificacion_desc", ""),
+                "unidad_negocio": it.get("unidad_negocio", ""),
+                "centro_costo_desc": it.get("centro_costo_desc", ""),
+                "dirigido_a": it.get("dirigido_a", ""),
+                "area_solicitante": it.get("area_solicitante", ""),
+                "area_consulta": it.get("area_consulta", ""),
+                "proveedor": it.get("proveedor", ""),
+                "almacen_cod": it.get("almacen_cod", ""),
+                "almacen": it.get("almacen", ""),
+                "fecha_emision": it.get("fecha_emision", ""),
+                "fecha_aprobacion": it.get("fecha_aprobacion", ""),
+                "fecha_oc": it.get("fecha_oc", ""),
+                "fecha_prometida": it.get("fecha_prometida", ""),
+                "dias_apr_a_oc": it.get("dias_apr_a_oc"),
+                "dias_atraso": int(it.get("dias_atraso") or 0),
+                "preparador_oc": it.get("preparador_oc", ""),
+                "creador_rq": it.get("creador_rq", ""),
+                "aprobador_rq": it.get("aprobador_rq", ""),
+                "comprador_dirigido": it.get("comprador_dirigido", ""),
+                "observaciones": it.get("observaciones", ""),
+                "skus_set": set(),
+                "lineas": 0,
+                "cantidad_pedida": 0.0,
+                "cantidad_recibida": 0.0,
+                "cantidad_pendiente": 0.0,
+                "valor_usd": 0.0,
+            }
+        d_o = docs_acc[oc_k]
+        if sk and sk != "-":
+            d_o["skus_set"].add(sk)
+        d_o["lineas"] += 1
+        d_o["cantidad_pedida"] += c_ped
+        d_o["cantidad_recibida"] += c_rec
+        d_o["cantidad_pendiente"] += c_pend
+        d_o["valor_usd"] += v_usd
+        if it.get("semaforo") == "vencida":
+            d_o["semaforo"] = "vencida"
+            d_o["estado_lbl"] = it.get("estado_lbl", d_o["estado_lbl"])
+            d_o["dias_atraso"] = max(d_o["dias_atraso"], int(it.get("dias_atraso") or 0))
+
+        pk = it.get("proveedor") or "SIN ASIGNAR"
+        if pk not in prov_acc:
+            prov_acc[pk] = {
+                "proveedor": pk,
+                "tipo_origen": t_orig,
+                "docs_imp": set(),
+                "docs_loc": set(),
+                "ocs_set": set(),
+                "ocs_venc_set": set(),
+                "skus_set": set(),
+                "lineas": 0,
+                "cantidad_pedida": 0.0,
+                "cantidad_recibida": 0.0,
+                "cantidad_pendiente": 0.0,
+                "valor_usd": 0.0,
+            }
+        p_o = prov_acc[pk]
+        p_o["ocs_set"].add(oc_k)
+        if t_orig == "IMPORTACION":
+            p_o["docs_imp"].add(oc_k)
+        else:
+            p_o["docs_loc"].add(oc_k)
+        if it.get("semaforo") == "vencida":
+            p_o["ocs_venc_set"].add(oc_k)
+        if sk and sk != "-":
+            p_o["skus_set"].add(sk)
+        p_o["lineas"] += 1
+        p_o["cantidad_pedida"] += c_ped
+        p_o["cantidad_recibida"] += c_rec
+        p_o["cantidad_pendiente"] += c_pend
+        p_o["valor_usd"] += v_usd
+
+    ordenes = []
+    ocs_vencidas = 0
+    for d in docs_acc.values():
+        if d["semaforo"] == "vencida":
+            ocs_vencidas += 1
+        ped_d = round(d["cantidad_pedida"], 2)
+        rec_d = round(d["cantidad_recibida"], 2)
+        pend_d = round(d["cantidad_pendiente"], 2)
+        av_pct = (rec_d / ped_d) if ped_d > 0 else (1.0 if pend_d <= 0 else 0.0)
+        d["skus_unicos"] = len(d.pop("skus_set"))
+        d["cantidad_pedida"] = ped_d
+        d["cantidad_recibida"] = rec_d
+        d["cantidad_pendiente"] = pend_d
+        d["avance_pct"] = round(min(1.0, max(0.0, av_pct)), 4)
+        d["valor_usd"] = round(d["valor_usd"], 2)
+        ordenes.append(d)
+    ordenes.sort(key=lambda x: (0 if x["semaforo"] == "vencida" else 1, x["fecha_emision"] or ""), reverse=False)
+    ordenes.sort(key=lambda x: x["fecha_emision"] or "", reverse=True)
+    ordenes.sort(key=lambda x: 0 if x["semaforo"] == "vencida" else 1)
+
+    provs = []
+    for p in prov_acc.values():
+        provs.append({
+            "proveedor": p["proveedor"],
+            "tipo_origen": "MIXTO" if (p["docs_imp"] and p["docs_loc"]) else p["tipo_origen"],
+            "docs_imp": len(p["docs_imp"]),
+            "docs_loc": len(p["docs_loc"]),
+            "ocs_cnt": len(p["ocs_set"]),
+            "ocs_vencidas": len(p["ocs_venc_set"]),
+            "skus_unicos": len(p["skus_set"]),
+            "lineas": p["lineas"],
+            "cantidad_pedida": round(p["cantidad_pedida"], 2),
+            "cantidad_recibida": round(p["cantidad_recibida"], 2),
+            "cantidad_pendiente": round(p["cantidad_pendiente"], 2),
+            "valor_usd": round(p["valor_usd"], 2),
+        })
+    provs.sort(key=lambda x: (x["valor_usd"] if ver_costos else x["cantidad_pendiente"], x["ocs_cnt"]), reverse=True)
+
+    # Construir resumen de filtros aplicados
+    rq_est_labels = {
+        "todas": "TODOS",
+        "sin_oc": "APROB. SIN OC",
+        "con_oc": "CON OC GENERADA",
+        "pend_apr": "PEND. APROBACIÓN",
+        "PR": "EN PREPARACIÓN",
+        "RV": "REVISADA",
+        "RE": "RECHAZADA",
+        "AP": "APROBADA",
+        "CO": "COMPLETADA",
+        "CE": "CERRADA",
+        "AN": "ANULADA",
+    }
+    vista_lbl = "REQUISICIONES (RQ → OC)" if es_rq_tab else ("TRÁNSITO / ADUANA" if es_adu_tab else est_norm.upper())
+    flujo_meta = "IMPORTACIÓN (FOR)" if tipo_norm == "importacion" else ("COMPRA LOCAL · REPOS." if tipo_norm == "local" else "TODOS")
+    filtro_partes = [f"Vista: {vista_lbl}", f"Flujo: {flujo_meta}"]
+    if rq_est_norm != "todas":
+        filtro_partes.append(f"Status: {rq_est_labels.get(rq_est_norm, rq_est_norm)}")
+    if creador_f:
+        filtro_partes.append(f"Creador RQ: {creador_f}")
+    if _clean_str(area):
+        filtro_partes.append(f"Solicita: {_clean_str(area).upper()}")
+    if _clean_str(area_consulta):
+        filtro_partes.append(f"Consultar a: {_clean_str(area_consulta).upper()}")
+    if _clean_str(via):
+        filtro_partes.append(f"Vía: {VIA_LABELS.get(_clean_str(via).upper(), _clean_str(via).upper())}")
+    if _clean_str(almacen):
+        filtro_partes.append(f"Almacén: {_clean_str(almacen).upper()}")
+    if _clean_str(q):
+        filtro_partes.append(f'Buscar: "{_clean_str(q)}"')
+    if int(solo_con_pedidos):
+        filtro_partes.append("Con Clientes Esperando: SÍ")
+    if not int(solo_repuestos):
+        filtro_partes.append("Incluye No-Repuestos")
+    filtro_partes.append(f"Ventana: {dias_ventana}d")
+    filtro_partes.append(f"Emitido: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+    meta_txt = "   •   ".join(filtro_partes)
+
+    if es_rq_tab:
+        titulo_banner = "Reporte de Requisiciones (RQ → OC) y Trazabilidad"
+        kpi_partes = [
+            f"Requisiciones (RQ): {len(ordenes):,}",
+            f"IMP (FOR): {len(docs_imp_set):,}",
+            f"Local: {len(docs_loc_set):,}",
+            f"Con OC: {len(rq_con_oc_set):,}",
+            f"Aprob. sin OC: {len(rq_sin_oc_set):,}",
+            f"Pend. Aprob.: {len(rq_pend_apr_set):,}",
+            f"SKUs: {len(skus_unicos):,}",
+            f"Líneas: {len(items):,}",
+            f"Und. Pend.: {und_pendientes:,.2f}",
         ]
         if ver_costos:
-            rv.extend([float(it.get("costo_unit_usd") or 0.0), float(it.get("valor_pendiente_usd") or 0.0)])
-        ws.write_row(r_idx, 0, rv)
+            kpi_partes.append(f"Valor Ref. USD: ${val_pend_usd:,.2f}")
+        kpi_txt = "RESUMEN REQUISICIONES (RQ → OC)   |   " + "   |   ".join(kpi_partes)
+    elif es_adu_tab:
+        titulo_banner = "Reporte de Stock en Tránsito y Aduana"
+        kpi_partes = [
+            f"Almacenes: {len(ordenes):,}",
+            f"SKUs: {len(skus_unicos):,}",
+            f"Líneas: {len(items):,}",
+            f"Und. Tránsito: {und_pedientes:,.2f}",
+            f"SKUs con Clientes Esp.: {len(skus_con_ped):,}",
+        ]
+        if ver_costos:
+            kpi_partes.append(f"Valor USD: ${val_pend_usd:,.2f}")
+        kpi_txt = "RESUMEN TRÁNSITO / ADUANA   |   " + "   |   ".join(kpi_partes)
+    else:
+        titulo_banner = "Reporte de Requisiciones, Órdenes de Compra e Importaciones"
+        kpi_partes = [
+            f"Docs (OC/RQ): {len(ordenes):,}",
+            f"IMP (FOR): {len(docs_imp_set):,}",
+            f"Local: {len(docs_loc_set):,}",
+            f"Vencidas: {ocs_vencidas:,}",
+            f"SKUs: {len(skus_unicos):,}",
+            f"Líneas: {len(items):,}",
+            f"Und. Pend.: {und_pendientes:,.2f}",
+            f"SKUs Clientes Esp.: {len(skus_con_ped):,}",
+        ]
+        if ver_costos:
+            kpi_partes.append(f"Valor Pend. USD: ${val_pend_usd:,.2f}")
+        kpi_txt = "RESUMEN REQUISICIONES / OC E IMPORTACIONES   |   " + "   |   ".join(kpi_partes)
+
+    buf = io.BytesIO()
+    wb = xlsxwriter.Workbook(buf, {"constant_memory": False, "nan_inf_to_errors": True})
+    fmts = _crear_formatos_corporativos(wb)
+    f_ind = wb.add_format({"font_name": "Segoe UI", "font_size": 9, "bold": True, "font_color": "#3730A3", "bg_color": "#EEF2FF", "align": "center", "bottom": 1, "bottom_color": "#C7D2FE", "valign": "vcenter"})
+    f_teal = wb.add_format({"font_name": "Segoe UI", "font_size": 9, "bold": True, "font_color": "#115E59", "bg_color": "#F0FDFA", "align": "center", "bottom": 1, "bottom_color": "#99F6E4", "valign": "vcenter"})
+    f_muted = wb.add_format({"font_name": "Segoe UI", "font_size": 9, "bold": True, "font_color": "#475569", "bg_color": "#F1F5F9", "align": "center", "bottom": 1, "bottom_color": "#CBD5E1", "valign": "vcenter"})
+    f_mono = wb.add_format({"font_name": "Consolas", "font_size": 9, "bold": True, "font_color": "#0F172A", "align": "center", "bottom": 1, "bottom_color": "#E2E8F0", "valign": "vcenter"})
+    f_mono_z = wb.add_format({"font_name": "Consolas", "font_size": 9, "bold": True, "font_color": "#0F172A", "bg_color": "#F8FAFC", "align": "center", "bottom": 1, "bottom_color": "#E2E8F0", "valign": "vcenter"})
+    f_obs = wb.add_format({"font_name": "Segoe UI", "font_size": 8.5, "font_color": "#334155", "bottom": 1, "bottom_color": "#E2E8F0", "valign": "vcenter"})
+    f_obs_z = wb.add_format({"font_name": "Segoe UI", "font_size": 8.5, "font_color": "#334155", "bg_color": "#F8FAFC", "bottom": 1, "bottom_color": "#E2E8F0", "valign": "vcenter"})
+
+    def _fmt_status_badge(val: str, sem: str = ""):
+        u = _clean_str(val).upper()
+        if not u or u == "-":
+            return f_muted
+        if sem == "recibido" or any(k in u for k in ("COMPLETAD", "RECIBIDA", "CON OC")):
+            return fmts["st_pos"]
+        if any(k in u for k in ("CERRAD", "PREPARACI")):
+            return f_muted
+        if sem == "vencida" or any(k in u for k in ("VENCIDA", "RECHAZAD", "ANULAD", ">3D", "MUY URGENTE")):
+            return fmts["st_crit"]
+        if any(k in u for k in ("SIN OC", "PARCIAL", "REVISAD", "POR VENCER", "URGENTE", "ALERTA")):
+            return fmts["st_warn"]
+        if any(k in u for k in ("APROBAD",)):
+            return f_ind
+        return fmts["st_info"]
+
+    def _fmt_cell(ctype: str, zebra: bool):
+        if ctype == "mono":
+            return f_mono_z if zebra else f_mono
+        if ctype == "obs":
+            return f_obs_z if zebra else f_obs
+        if ctype == "ctr":
+            return fmts["ctr_z"] if zebra else fmts["ctr"]
+        if ctype == "int":
+            return fmts["int_z"] if zebra else fmts["int"]
+        if ctype == "dec":
+            return fmts["dec_z"] if zebra else fmts["dec"]
+        if ctype == "usd":
+            return fmts["usd_z"] if zebra else fmts["usd"]
+        if ctype == "pct":
+            return fmts["pct_z"] if zebra else fmts["pct"]
+        return fmts["txt_z"] if zebra else fmts["txt"]
+
+    def _init_sheet(name: str, tab_color: str, cols_def: list, title: str, freeze_cols: int = 2):
+        ws_x = wb.add_worksheet(name[:31])
+        ws_x.set_tab_color(tab_color)
+        ws_x.set_landscape()
+        ws_x.set_zoom(85)
+        ws_x.fit_to_pages(1, 0)
+        ws_x.repeat_rows(0, 3)
+        ws_x.hide_gridlines(0)
+        _escribir_cabecera_ejecutiva(ws_x, len(cols_def), title, meta_txt, kpi_txt, fmts)
+        for ci, (cname, cwidth, ctype) in enumerate(cols_def):
+            ws_x.set_column(ci, ci, cwidth)
+            h_fmt = fmts["hdr_right"] if ctype in ("int", "dec", "usd", "pct") else (fmts["hdr_center"] if ctype in ("ctr", "mono", "st", "flow", "prio") else fmts["hdr_left"])
+            ws_x.write(3, ci, cname, h_fmt)
+        ws_x.set_row(3, 29)
+        ws_x.freeze_panes(4, freeze_cols)
+        return ws_x
+
+    # === HOJA 1: DETALLE POR ITEM ===
+    sh1_name = "Detalle_Items_RQ" if es_rq_tab else ("Detalle_Transito_Aduana" if es_adu_tab else "Detalle_Items_RQ_OC")
+    doc_first_cols = (
+        [("Nro RQ (Requisición)", 16, "mono"), ("Nro OC Generada", 17, "mono")]
+        if es_rq_tab
+        else [("Nro OC (Compra)", 16, "mono"), ("Nro RQ (Requisición)", 22, "mono")]
+    )
+    cols1 = doc_first_cols + [
+        ("Flujo (FOR / LOCAL)", 19, "flow"),
+        ("Vía", 12, "ctr"),
+        ("Status OC (Spring)", 16, "st"),
+        ("Status RQ (Spring)", 16, "st"),
+        ("Situación / Plazo", 23, "st"),
+        ("Prioridad", 14, "prio"),
+        ("Clasificación RQ", 24, "str"),
+        ("Unid. Negocio", 14, "ctr"),
+        ("Centro Costo", 22, "str"),
+        ("Dirigido a", 12, "ctr"),
+        ("Área Solicitante", 21, "ctr"),
+        ("Área Consulta (Atiende)", 29, "str"),
+        ("Proveedor / Comprador", 34, "str"),
+        ("Almacén", 11, "ctr"),
+        ("F. RQ / Emisión", 13, "ctr"),
+        ("F. Aprob. RQ", 13, "ctr"),
+        ("F. OC / Prom.", 13, "ctr"),
+        ("Días Apr→OC", 11, "int"),
+        ("Días Atraso", 11, "int"),
+        ("SKU", 16, "mono"),
+        ("Nro Parte", 18, "str"),
+        ("Descripción Repuesto", 40, "str"),
+        ("Línea", 19, "str"),
+        ("Und", 7, "ctr"),
+        ("Pedida", 11, "dec"),
+        ("Recibida", 11, "dec"),
+        ("Pendiente", 11, "dec"),
+        ("Ped. Clientes", 12, "int"),
+        ("Und. Esp. Cli", 12, "dec"),
+        ("Cliente Principal Esperando", 30, "str"),
+        ("Creador RQ", 28, "str"),
+        ("Aprobador RQ", 28, "str"),
+        ("Preparador OC", 28, "str"),
+        ("Comprador Asignado", 28, "str"),
+        ("Observaciones", 40, "obs"),
+    ]
+    if ver_costos:
+        cols1.extend([("P. Unit USD", 13, "usd"), ("Valor USD", 15, "usd")])
+
+    ws1 = _init_sheet(sh1_name, "#074F69", cols1, f"{titulo_banner} — Detalle por Ítem")
+    r_idx = 4
+    sum_cols1_map = {"Pedida": 0.0, "Recibida": 0.0, "Pendiente": 0.0, "Ped. Clientes": 0.0, "Und. Esp. Cli": 0.0}
+    if ver_costos:
+        sum_cols1_map["Valor USD"] = 0.0
+    for i_row, it in enumerate(items):
+        z = (i_row % 2 == 1)
+        est_c = _clean_str(it.get("estado_cab")).upper()
+        tiene_oc_r = bool(it.get("tiene_oc") or (it.get("nro_oc_doc") and it.get("nro_oc_doc") != "SIN OC"))
+        est_oc_txt = (
+            est_sp_map.get(_clean_str(it.get("estado_oc_link")).upper(), _clean_str(it.get("estado_oc_link")).upper())
+            if es_rq_tab
+            else (_clean_str(it.get("estado_oc_lbl")) or est_sp_map.get(est_c, est_c))
+        )
+        if es_rq_tab and not tiene_oc_r:
+            est_oc_txt = "SIN OC"
+        est_rq_txt = _clean_str(it.get("estado_rq_lbl")) or (est_sp_map.get(est_c, est_c) if es_rq_tab else "-")
+        flujo_txt = it.get("flujo_lbl") or ("IMPORTACIÓN (FOR)" if it.get("tipo_origen") == "IMPORTACION" else "COMPRA LOCAL")
+        pair_doc = (
+            [it.get("nro_rq_doc", it.get("requisicion_ref", "")), it.get("nro_oc_doc", "SIN OC")]
+            if es_rq_tab
+            else [it.get("nro_oc_doc", it["numero_orden"]), it.get("nro_rq_doc", it.get("requisicion_ref", ""))]
+        )
+        c_ped = float(it.get("cantidad_pedida") or 0.0)
+        c_rec = float(it.get("cantidad_recibida") or 0.0)
+        c_pend = float(it.get("cantidad_pendiente") or 0.0)
+        p_cnt = int(it.get("pedidos_clientes_cnt") or 0)
+        p_und = float(it.get("unidades_pedidos_clientes") or 0.0)
+        d_ao = it.get("dias_apr_a_oc")
+        rv = pair_doc + [
+            flujo_txt,
+            it.get("via_desc", ""),
+            est_oc_txt or "-",
+            est_rq_txt or "-",
+            it.get("estado_lbl", ""),
+            it.get("prioridad_lbl", ""),
+            it.get("clasificacion_desc", ""),
+            it.get("unidad_negocio", ""),
+            it.get("centro_costo_desc", ""),
+            it.get("dirigido_a", ""),
+            it.get("area_solicitante", ""),
+            it.get("area_consulta", ""),
+            it.get("proveedor", ""),
+            it.get("almacen_cod", ""),
+            it.get("fecha_emision", ""),
+            it.get("fecha_aprobacion", ""),
+            it.get("fecha_oc", "") if es_rq_tab and it.get("fecha_oc") else it.get("fecha_prometida", ""),
+            int(d_ao) if d_ao is not None else "",
+            int(it.get("dias_atraso") or 0),
+            it.get("codigo_repuesto", ""),
+            it.get("numero_parte", ""),
+            it.get("descripcion_repuesto", ""),
+            it.get("linea", ""),
+            it.get("unidad", ""),
+            c_ped,
+            c_rec,
+            c_pend,
+            p_cnt,
+            p_und,
+            it.get("top_cliente_esperando", ""),
+            it.get("creador_rq", ""),
+            it.get("aprobador_rq", ""),
+            it.get("preparador_oc", ""),
+            it.get("comprador_dirigido", ""),
+            it.get("observaciones", ""),
+        ]
+        sum_cols1_map["Pedida"] += c_ped
+        sum_cols1_map["Recibida"] += c_rec
+        sum_cols1_map["Pendiente"] += c_pend
+        sum_cols1_map["Ped. Clientes"] += p_cnt
+        sum_cols1_map["Und. Esp. Cli"] += p_und
+        if ver_costos:
+            v_u = float(it.get("costo_unit_usd") or 0.0)
+            v_t = float(it.get("valor_pendiente_usd") or 0.0)
+            rv.extend([v_u, v_t])
+            sum_cols1_map["Valor USD"] += v_t
+
+        for ci, val in enumerate(rv):
+            ctype = cols1[ci][2]
+            if ctype == "flow":
+                f_use = f_ind if "FOR" in str(val).upper() else f_teal
+            elif ctype == "st":
+                f_use = _fmt_status_badge(str(val), it.get("semaforo", "") if cols1[ci][0] == "Situación / Plazo" else "")
+            elif ctype == "prio":
+                f_use = _fmt_status_badge(str(val)) if str(val) in ("Muy Urgente", "Urgente") else _fmt_cell("ctr", z)
+            else:
+                f_use = _fmt_cell(ctype, z)
+            ws1.write(r_idx, ci, val, f_use)
+        ws1.set_row(r_idx, 18.5)
         r_idx += 1
-    ws.freeze_panes(4, 0)
-    ws.autofilter(3, 0, max(3, r_idx - 1), len(cols) - 1)
 
-    # Hoja 2: Resumen por OC
-    ws2 = wb.add_worksheet("Ordenes_Compra")
-    ws2.set_tab_color("#2563EB")
-    ws2.set_landscape()
-    ws2.fit_to_pages(1, 0)
-    ws2.repeat_rows(0, 3)
+    # Fila TOTALES hoja 1
+    if items:
+        for ci, (cname, _, ctype) in enumerate(cols1):
+            if ci == 0:
+                ws1.write(r_idx, ci, "TOTAL", fmts["tot_txt"])
+            elif ci == 1:
+                ws1.write(r_idx, ci, f"{len(items):,} líneas", fmts["tot_txt"])
+            elif cname in sum_cols1_map:
+                col_l = xl_col_to_name(ci)
+                fmt_t = fmts["tot_usd"] if ctype == "usd" else (fmts["tot_int"] if ctype == "int" else fmts["tot_dec"])
+                ws1.write_formula(r_idx, ci, f"=SUM({col_l}5:{col_l}{r_idx})", fmt_t, round(sum_cols1_map[cname], 2))
+            else:
+                ws1.write(r_idx, ci, "", fmts["tot_txt"])
+        ws1.set_row(r_idx, 22)
+    ws1.autofilter(3, 0, max(3, r_idx - 1), len(cols1) - 1)
 
-    cols2 = [
-        ("Nro OC (Compra Proveedor)", 20, "ctr"), ("Nro RQ (Requisicion)", 22, "ctr"),
-        ("Tipo", 13, "ctr"), ("Via", 12, "ctr"), ("Area Solicitante", 20, "ctr"), ("Area de Consulta (Atiende)", 28, "str"),
-        ("Proveedor", 34, "str"), ("Almacen", 14, "ctr"), ("Emision", 12, "ctr"), ("F. Prometida", 13, "ctr"),
-        ("Dias Atraso", 12, "int"), ("Estado", 22, "ctr"),
-        ("Preparador OC", 26, "str"), ("Creador RQ", 26, "str"), ("Aprobador RQ", 26, "str"),
-        ("Dirigido a (Comprador)", 28, "str"), ("SKUs", 10, "int"), ("Pedida", 13, "int"), ("Recibida", 13, "int"),
-        ("Pendiente", 13, "int"), ("Avance %", 11, "int"),
+    # === HOJA 2: RESUMEN POR DOCUMENTO (RQ o OC) ===
+    sh2_name = "Resumen_Requisiciones_RQ" if es_rq_tab else ("Resumen_Almacenes" if es_adu_tab else "Resumen_Documentos")
+    doc_first_cols2 = (
+        [("Nro RQ (Requisición)", 16, "mono"), ("Nro OC Generada", 17, "mono")]
+        if es_rq_tab
+        else [("Nro OC (Compra)", 16, "mono"), ("Nro RQ (Requisición)", 24, "mono")]
+    )
+    cols2 = doc_first_cols2 + [
+        ("Flujo (FOR / LOCAL)", 19, "flow"),
+        ("Vía", 12, "ctr"),
+        ("Status OC (Spring)", 16, "st"),
+        ("Status RQ (Spring)", 16, "st"),
+        ("Situación / Plazo", 23, "st"),
+        ("Prioridad", 14, "prio"),
+        ("Clasificación RQ", 24, "str"),
+        ("Unid. Negocio", 14, "ctr"),
+        ("Centro Costo", 22, "str"),
+        ("Dirigido a", 12, "ctr"),
+        ("Área Solicitante", 21, "ctr"),
+        ("Área Consulta (Atiende)", 29, "str"),
+        ("Proveedor / Comprador", 34, "str"),
+        ("Almacén", 11, "ctr"),
+        ("F. RQ / Emisión", 13, "ctr"),
+        ("F. Aprob. RQ", 13, "ctr"),
+        ("F. OC / Prom.", 13, "ctr"),
+        ("Días Apr→OC", 11, "int"),
+        ("Días Atraso", 11, "int"),
+        ("SKUs", 9, "int"),
+        ("Líneas", 9, "int"),
+        ("Pedida", 12, "dec"),
+        ("Recibida", 12, "dec"),
+        ("Pendiente", 12, "dec"),
+        ("Avance %", 11, "pct"),
+        ("Creador RQ", 28, "str"),
+        ("Aprobador RQ", 28, "str"),
+        ("Preparador OC", 28, "str"),
+        ("Comprador Asignado", 28, "str"),
+        ("Observaciones", 40, "obs"),
     ]
     if ver_costos:
         cols2.append(("Valor USD", 16, "usd"))
-    _escribir_cabecera_ejecutiva(ws2, len(cols2), "Resumen por Orden de Compra / Requisicion", meta_txt, kpi_txt, fmts)
-    for ci, (cname, cwidth, ctype) in enumerate(cols2):
-        ws2.set_column(ci, ci, cwidth, col_fmt_map[ctype])
-        h_fmt = fmts["hdr_right"] if ctype in ("int", "usd") else (fmts["hdr_center"] if ctype == "ctr" else fmts["hdr_left"])
-        ws2.write(3, ci, cname, h_fmt)
-    ws2.set_row(3, 25)
+
+    ws2 = _init_sheet(sh2_name, "#2563EB", cols2, f"{titulo_banner} — Resumen por Documento")
     r2 = 4
-    for oc in ordenes:
-        rv2 = [
-            oc.get("nro_oc_doc", oc["numero_orden"]), oc.get("nro_rq_doc", oc.get("requisicion_ref", "")),
-            oc["tipo_origen"], oc["via_desc"], oc.get("area_solicitante", ""), oc.get("area_consulta", ""), oc["proveedor"],
-            oc["almacen_cod"], oc["fecha_emision"], oc["fecha_prometida"], int(oc["dias_atraso"]),
-            oc["estado_lbl"], oc.get("preparador_oc", ""),
-            oc.get("creador_rq", ""), oc.get("aprobador_rq", ""), oc.get("comprador_dirigido", ""),
-            int(oc["skus_unicos"]), float(oc["cantidad_pedida"]), float(oc["cantidad_recibida"]),
-            float(oc["cantidad_pendiente"]), float(oc["avance_pct"]),
+    sum_cols2 = {"SKUs": 0, "Líneas": 0, "Pedida": 0.0, "Recibida": 0.0, "Pendiente": 0.0}
+    if ver_costos:
+        sum_cols2["Valor USD"] = 0.0
+    for i_row, oc in enumerate(ordenes):
+        z = (i_row % 2 == 1)
+        pair_doc2 = (
+            [oc.get("nro_rq_doc", oc["numero_orden"]), oc.get("nro_oc_doc", "SIN OC")]
+            if es_rq_tab
+            else [oc.get("nro_oc_doc", oc["numero_orden"]), oc.get("nro_rq_doc", "")]
+        )
+        d_ao = oc.get("dias_apr_a_oc")
+        rv2 = pair_doc2 + [
+            oc["flujo_lbl"],
+            oc["via_desc"],
+            oc["estado_oc_lbl"],
+            oc["estado_rq_lbl"],
+            oc["estado_lbl"],
+            oc["prioridad_lbl"],
+            oc["clasificacion_desc"],
+            oc["unidad_negocio"],
+            oc["centro_costo_desc"],
+            oc["dirigido_a"],
+            oc["area_solicitante"],
+            oc["area_consulta"],
+            oc["proveedor"],
+            oc["almacen_cod"],
+            oc["fecha_emision"],
+            oc["fecha_aprobacion"],
+            oc["fecha_oc"] if es_rq_tab and oc["fecha_oc"] else oc["fecha_prometida"],
+            int(d_ao) if d_ao is not None else "",
+            int(oc["dias_atraso"]),
+            int(oc["skus_unicos"]),
+            int(oc["lineas"]),
+            float(oc["cantidad_pedida"]),
+            float(oc["cantidad_recibida"]),
+            float(oc["cantidad_pendiente"]),
+            float(oc["avance_pct"]),
+            oc["creador_rq"],
+            oc["aprobador_rq"],
+            oc["preparador_oc"],
+            oc["comprador_dirigido"],
+            oc["observaciones"],
         ]
+        sum_cols2["SKUs"] += int(oc["skus_unicos"])
+        sum_cols2["Líneas"] += int(oc["lineas"])
+        sum_cols2["Pedida"] += float(oc["cantidad_pedida"])
+        sum_cols2["Recibida"] += float(oc["cantidad_recibida"])
+        sum_cols2["Pendiente"] += float(oc["cantidad_pendiente"])
         if ver_costos:
-            rv2.append(float(oc.get("valor_usd") or 0.0))
-        ws2.write_row(r2, 0, rv2)
+            rv2.append(float(oc["valor_usd"]))
+            sum_cols2["Valor USD"] += float(oc["valor_usd"])
+
+        for ci, val in enumerate(rv2):
+            ctype = cols2[ci][2]
+            if ctype == "flow":
+                f_use = f_ind if "FOR" in str(val).upper() else f_teal
+            elif ctype == "st":
+                f_use = _fmt_status_badge(str(val), oc.get("semaforo", "") if cols2[ci][0] == "Situación / Plazo" else "")
+            elif ctype == "prio":
+                f_use = _fmt_status_badge(str(val)) if str(val) in ("Muy Urgente", "Urgente") else _fmt_cell("ctr", z)
+            else:
+                f_use = _fmt_cell(ctype, z)
+            ws2.write(r2, ci, val, f_use)
+        ws2.set_row(r2, 18.5)
         r2 += 1
-    ws2.freeze_panes(4, 0)
+
+    if ordenes:
+        av_tot = (sum_cols2["Recibida"] / sum_cols2["Pedida"]) if sum_cols2["Pedida"] > 0 else 0.0
+        for ci, (cname, _, ctype) in enumerate(cols2):
+            if ci == 0:
+                ws2.write(r2, ci, "TOTAL", fmts["tot_txt"])
+            elif ci == 1:
+                ws2.write(r2, ci, f"{len(ordenes):,} docs", fmts["tot_txt"])
+            elif cname in sum_cols2:
+                col_l = xl_col_to_name(ci)
+                fmt_t = fmts["tot_usd"] if ctype == "usd" else (fmts["tot_int"] if ctype == "int" else fmts["tot_dec"])
+                ws2.write_formula(r2, ci, f"=SUM({col_l}5:{col_l}{r2})", fmt_t, round(sum_cols2[cname], 2))
+            elif cname == "Avance %":
+                ws2.write(r2, ci, round(min(1.0, max(0.0, av_tot)), 4), fmts["tot_pct"])
+            else:
+                ws2.write(r2, ci, "", fmts["tot_txt"])
+        ws2.set_row(r2, 22)
     ws2.autofilter(3, 0, max(3, r2 - 1), len(cols2) - 1)
 
-    # Hoja 3: Resumen por Proveedor
-    ws3 = wb.add_worksheet("Proveedores_OC")
-    ws3.set_tab_color("#0D9488")
-    ws3.set_landscape()
-    ws3.fit_to_pages(1, 0)
-    ws3.repeat_rows(0, 3)
-
+    # === HOJA 3: RESUMEN POR PROVEEDOR / COMPRADOR ===
+    sh3_name = "Proveedores_Compradores" if es_rq_tab else "Proveedores_Resumen"
     cols3 = [
-        ("Proveedor", 38, "str"), ("Tipo", 14, "ctr"), ("OCs", 10, "int"), ("OCs Vencidas", 13, "int"),
-        ("SKUs", 10, "int"), ("Lineas", 10, "int"), ("Pedida", 14, "int"), ("Recibida", 14, "int"), ("Pendiente", 14, "int"),
+        ("Proveedor / Comprador", 40, "str"),
+        ("Flujo", 14, "ctr"),
+        ("Docs FOR", 11, "int"),
+        ("Docs Local", 11, "int"),
+        ("Total Docs", 12, "int"),
+        ("Vencidas", 11, "int"),
+        ("SKUs", 10, "int"),
+        ("Líneas", 10, "int"),
+        ("Pedida", 13, "dec"),
+        ("Recibida", 13, "dec"),
+        ("Pendiente", 13, "dec"),
     ]
     if ver_costos:
-        cols3.append(("Valor USD", 18, "usd"))
-    _escribir_cabecera_ejecutiva(ws3, len(cols3), "Resumen por Proveedor (OC e Importaciones)", meta_txt, kpi_txt, fmts)
-    for ci, (cname, cwidth, ctype) in enumerate(cols3):
-        ws3.set_column(ci, ci, cwidth, col_fmt_map[ctype])
-        h_fmt = fmts["hdr_right"] if ctype in ("int", "usd") else (fmts["hdr_center"] if ctype == "ctr" else fmts["hdr_left"])
-        ws3.write(3, ci, cname, h_fmt)
-    ws3.set_row(3, 25)
+        cols3.append(("Valor USD", 17, "usd"))
+
+    ws3 = _init_sheet(sh3_name, "#0D9488", cols3, f"{titulo_banner} — Resumen por Proveedor / Comprador", freeze_cols=1)
     r3 = 4
-    for pr in provs:
+    sum_cols3 = {"Docs FOR": 0, "Docs Local": 0, "Total Docs": 0, "Vencidas": 0, "SKUs": 0, "Líneas": 0, "Pedida": 0.0, "Recibida": 0.0, "Pendiente": 0.0}
+    if ver_costos:
+        sum_cols3["Valor USD"] = 0.0
+    for i_row, pr in enumerate(provs):
+        z = (i_row % 2 == 1)
         rv3 = [
-            pr["proveedor"], pr["tipo_origen"], int(pr["ocs_cnt"]), int(pr["ocs_vencidas"]),
-            int(pr["skus_unicos"]), int(pr["lineas"]), float(pr["cantidad_pedida"]),
-            float(pr["cantidad_recibida"]), float(pr["cantidad_pendiente"]),
+            pr["proveedor"], pr["tipo_origen"], int(pr["docs_imp"]), int(pr["docs_loc"]),
+            int(pr["ocs_cnt"]), int(pr["ocs_vencidas"]), int(pr["skus_unicos"]), int(pr["lineas"]),
+            float(pr["cantidad_pedida"]), float(pr["cantidad_recibida"]), float(pr["cantidad_pendiente"]),
         ]
+        sum_cols3["Docs FOR"] += int(pr["docs_imp"])
+        sum_cols3["Docs Local"] += int(pr["docs_loc"])
+        sum_cols3["Total Docs"] += int(pr["ocs_cnt"])
+        sum_cols3["Vencidas"] += int(pr["ocs_vencidas"])
+        sum_cols3["SKUs"] += int(pr["skus_unicos"])
+        sum_cols3["Líneas"] += int(pr["lineas"])
+        sum_cols3["Pedida"] += float(pr["cantidad_pedida"])
+        sum_cols3["Recibida"] += float(pr["cantidad_recibida"])
+        sum_cols3["Pendiente"] += float(pr["cantidad_pendiente"])
         if ver_costos:
-            rv3.append(float(pr.get("valor_usd") or 0.0))
-        ws3.write_row(r3, 0, rv3)
+            rv3.append(float(pr["valor_usd"]))
+            sum_cols3["Valor USD"] += float(pr["valor_usd"])
+        for ci, val in enumerate(rv3):
+            ctype = cols3[ci][2]
+            if ci == 1:
+                f_use = f_ind if val == "IMPORTACION" else (f_teal if val == "LOCAL" else fmts["st_warn"])
+            else:
+                f_use = _fmt_cell(ctype, z)
+            ws3.write(r3, ci, val, f_use)
+        ws3.set_row(r3, 18.5)
         r3 += 1
-    ws3.freeze_panes(4, 0)
+
+    if provs:
+        for ci, (cname, _, ctype) in enumerate(cols3):
+            if ci == 0:
+                ws3.write(r3, ci, f"TOTAL ({len(provs):,} proveedores)", fmts["tot_txt"])
+            elif cname in sum_cols3:
+                col_l = xl_col_to_name(ci)
+                fmt_t = fmts["tot_usd"] if ctype == "usd" else (fmts["tot_int"] if ctype == "int" else fmts["tot_dec"])
+                ws3.write_formula(r3, ci, f"=SUM({col_l}5:{col_l}{r3})", fmt_t, round(sum_cols3[cname], 2))
+            else:
+                ws3.write(r3, ci, "", fmts["tot_txt"])
+        ws3.set_row(r3, 22)
     ws3.autofilter(3, 0, max(3, r3 - 1), len(cols3) - 1)
 
     wb.close()
     buf.seek(0)
-    fname = f"Ordenes_Compra_Importaciones_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
+
+    def _slug_tag(s: str, max_len: int = 18) -> str:
+        t = re.sub(r"[^A-Za-z0-9]+", "_", _clean_str(s)).strip("_")
+        return t[:max_len]
+
+    base_fname = "Requisiciones_RQ_OC" if es_rq_tab else ("Transito_Aduana" if es_adu_tab else "OC_y_Requisiciones")
+    tags = []
+    if tipo_norm == "importacion":
+        tags.append("FOR")
+    elif tipo_norm == "local":
+        tags.append("LOCAL")
+    if rq_est_norm != "todas":
+        tags.append(_slug_tag(rq_est_labels.get(rq_est_norm, rq_est_norm), 14))
+    if creador_f:
+        tags.append(_slug_tag(creador_f.split(",")[0], 14))
+    tag_str = ("_" + "_".join(t for t in tags if t)) if tags else ""
+    fname = f"{base_fname}{tag_str}_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
     return StreamingResponse(
         buf,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

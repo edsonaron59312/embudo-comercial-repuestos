@@ -617,9 +617,9 @@
         <div class="flex flex-wrap items-center gap-2 no-print">
           <span id="oc-badge-latencia" class="text-[11px] font-medium text-slate-400"></span>
           <button type="button" id="oc-btn-refrescar" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">Actualizar en Vivo</button>
-          <button type="button" id="oc-btn-excel" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 text-xs font-bold transition shadow-xs">
+          <button type="button" id="oc-btn-excel" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 text-xs font-bold transition shadow-xs" title="Descargar Excel respetando todos los filtros activos">
             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
-            <span>Excel OC (.xlsx)</span>
+            <span id="oc-btn-excel-lbl">Excel OC / RQ (.xlsx)</span>
           </button>
         </div>
       </div>
@@ -873,6 +873,7 @@
     document.getElementById('oc-sel-creador').addEventListener('change', (e) => {
       _creadorRqSel = e.target.value || '';
       _paginaActual = 1;
+      _actualizarBotonesOC();
       renderTablaOC();
     });
     document.getElementById('oc-sel-tipo').addEventListener('change', (e) => {
@@ -971,6 +972,14 @@
         ? 'oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-800 text-white'
         : `oc-rq-est-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${base}`;
     });
+    const exLbl = document.getElementById('oc-btn-excel-lbl');
+    if (exLbl) {
+      const baseLbl = _estadoActivo === 'requisiciones'
+        ? 'Excel Requisiciones (.xlsx)'
+        : (_estadoActivo === 'aduana' ? 'Excel Tránsito (.xlsx)' : 'Excel OC / RQ (.xlsx)');
+      const tieneFiltroExtra = (_rqEstadoFiltro && _rqEstadoFiltro !== 'todas') || Boolean(_creadorRqSel) || _tipoActivo !== 'todos' || Boolean(_busqueda) || Boolean(_areaSel) || Boolean(_areaConsultaSel) || Boolean(_viaSel) || Boolean(_almSel) || _soloConPedidos;
+      exLbl.textContent = tieneFiltroExtra ? `${baseLbl.replace(' (.xlsx)', '')} (filtrado)` : baseLbl;
+    }
   }
 
   function _construirParamsOC(forzar = false) {
@@ -1015,6 +1024,7 @@
       _poblarAlmacenesOC(data.filtros?.almacenes || []);
       _poblarCreadoresRqOC(data.ordenes || []);
       _renderKPIsOC(data);
+      _actualizarBotonesOC();
       _renderChipsConsultaOC(data.resumen_consulta || []);
       renderTablaOC();
     } catch (err) {
@@ -1452,13 +1462,25 @@
   }
 
   async function exportarOrdenesCompraExcel() {
+    const esRQ = _estadoActivo === 'requisiciones';
+    const esAdu = _estadoActivo === 'aduana';
+    const params = _construirParamsOC(false);
+    if (_creadorRqSel) params.set('creador_rq', _creadorRqSel);
+    if (_rqEstadoFiltro && _rqEstadoFiltro !== 'todas') params.set('rq_estado', _rqEstadoFiltro);
+    const filtrosAct = [];
+    if (_tipoActivo !== 'todos') filtrosAct.push(_tipoActivo === 'importacion' ? 'FOR' : 'Local');
+    if (_rqEstadoFiltro && _rqEstadoFiltro !== 'todas') filtrosAct.push(`Status: ${_rqEstadoFiltro}`);
+    if (_creadorRqSel) filtrosAct.push(`Creador: ${_creadorRqSel.split(',')[0]}`);
+    if (_busqueda) filtrosAct.push(`"${_busqueda}"`);
+    const tagTxt = filtrosAct.length ? ` (${filtrosAct.join(' · ')})` : '';
+    const nomTipo = esRQ ? 'Requisiciones (RQ → OC)' : (esAdu ? 'Tránsito / Aduana' : 'Requisiciones y OC');
     if (typeof window.mostrarToast === 'function') {
-      window.mostrarToast('Generando Excel de Ordenes de Compra e Importaciones...', 'info');
+      window.mostrarToast(`Generando Excel de ${nomTipo}${tagTxt}...`, 'info');
     }
     try {
       const token = localStorage.getItem('tc_auth_token') || '';
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch('/api/ordenes-compra/exportar-xlsx?' + _construirParamsOC().toString(), {
+      const res = await fetch('/api/ordenes-compra/exportar-xlsx?' + params.toString(), {
         method: 'GET',
         headers,
         credentials: 'same-origin',
@@ -1466,7 +1488,7 @@
       if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
       const disp = res.headers.get('Content-Disposition') || '';
       const mFn = disp.match(/filename\*?=(?:UTF-8''|"?)([^";]+)/i);
-      const fileName = (mFn && mFn[1]) ? decodeURIComponent(mFn[1].replace(/"/g, '').trim()) : 'Ordenes_Compra_Importaciones.xlsx';
+      const fileName = (mFn && mFn[1]) ? decodeURIComponent(mFn[1].replace(/"/g, '').trim()) : (esRQ ? 'Requisiciones_RQ_OC.xlsx' : 'OC_y_Requisiciones.xlsx');
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1476,10 +1498,10 @@
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      if (typeof window.mostrarToast === 'function') window.mostrarToast('Excel de Ordenes de Compra descargado.', 'ok');
+      if (typeof window.mostrarToast === 'function') window.mostrarToast(`Excel descargado: ${fileName}`, 'ok');
     } catch (err) {
-      if (typeof window.mostrarToast === 'function') window.mostrarToast('Error exportando OC: ' + (err.message || err), 'err');
-      else alert('Error exportando OC: ' + (err.message || err));
+      if (typeof window.mostrarToast === 'function') window.mostrarToast('Error exportando Excel: ' + (err.message || err), 'err');
+      else alert('Error exportando Excel: ' + (err.message || err));
     }
   }
 
