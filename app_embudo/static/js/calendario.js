@@ -136,15 +136,15 @@ function cambiarCalDim(dim) {
   const kpiOp = document.getElementById('cal-kpis-operativos');
 
   if (dim === 'fact_hora') {
-    if (metWrap) metWrap.classList.add('hidden');
-    if (factModoWrap) factModoWrap.classList.remove('hidden');
+    if (metWrap) { metWrap.classList.add('hidden'); metWrap.style.display = 'none'; }
+    if (factModoWrap) { factModoWrap.classList.remove('hidden'); factModoWrap.style.display = ''; }
     if (embPanel) embPanel.classList.add('hidden');
     if (factPanel) factPanel.classList.remove('hidden');
     if (kpiOp) kpiOp.classList.add('hidden');
     cargarFacturacionPorHora();
   } else {
-    if (metWrap) metWrap.classList.remove('hidden');
-    if (factModoWrap) factModoWrap.classList.add('hidden');
+    if (metWrap) { metWrap.classList.remove('hidden'); metWrap.style.display = ''; }
+    if (factModoWrap) { factModoWrap.classList.add('hidden'); factModoWrap.style.display = 'none'; }
     if (embPanel) embPanel.classList.remove('hidden');
     if (factPanel) factPanel.classList.add('hidden');
     if (kpiOp) kpiOp.classList.remove('hidden');
@@ -309,9 +309,11 @@ function renderFacturacionPorHora() {
 
   const titulo = document.getElementById('cal-fact-titulo');
   const sub = document.getElementById('cal-fact-subtitulo');
-  const lblModo = modo === 'neto' ? 'Facturación Neta Post-NC (USD)' : (modo === 'bruto' ? 'Facturación Bruta (USD)' : 'Cantidad de Facturas/Boletas Emitidas');
+  const lblModo = modo === 'neto'
+    ? 'Facturación Neta Post-NC — Valor Venta (sin IGV, USD)'
+    : (modo === 'bruto' ? 'Facturación Bruta — Valor Venta (sin IGV, USD)' : 'Cantidad de Facturas/Boletas Emitidas');
   if (titulo) titulo.textContent = `${lblModo} por Hora de Emisión — ${d.etiqueta || ''}`;
-  if (sub) sub.textContent = 'Basado en la hora exacta de emisión en Spring ERP (FA/BV y NC). Haz clic en una fila o celda con NC para filtrar el cuadro inferior.';
+  if (sub) sub.textContent = 'Todos los montos están a Valor Venta sin IGV (MontoBrutoExt − MontoDescuentoExt en Spring ERP). Haz clic en una fila o celda con NC para filtrar el cuadro inferior.';
 
   // 4 KPI cards compactos
   const kpiWrap = document.getElementById('cal-fact-kpis');
@@ -320,22 +322,22 @@ function renderFacturacionPorHora() {
     const hPico = totEq.hora_pico ? `${totEq.hora_pico}:00 h` : 'Sin datos';
     kpiWrap.innerHTML = `
       <div class="rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3">
-        <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-800">Facturado Neto Post-NC</p>
+        <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-800">Neto Post-NC (sin IGV)</p>
         <p class="text-lg font-extrabold text-emerald-950 mt-0.5">${fmtUSD0(totEq.neto || 0)}</p>
-        <p class="text-[10.5px] text-emerald-800/80 mt-0.5">${fmtInt(totEq.fac_docs || 0)} FA/BV · ${fmtInt(totEq.nc_docs || 0)} NC</p>
+        <p class="text-[10.5px] text-emerald-800/80 mt-0.5">${fmtInt(totEq.fac_docs || 0)} FA/BV · ${fmtInt(totEq.nc_docs || 0)} NC · Valor Venta</p>
       </div>
       <div class="rounded-xl border border-sky-200/80 bg-sky-50/70 p-3">
-        <p class="text-[10px] font-bold uppercase tracking-wider text-sky-800">Facturado Bruto</p>
+        <p class="text-[10px] font-bold uppercase tracking-wider text-sky-800">Bruto Facturado (sin IGV)</p>
         <p class="text-lg font-extrabold text-sky-950 mt-0.5">${fmtUSD0(totEq.bruto || 0)}</p>
-        <p class="text-[10.5px] text-sky-800/80 mt-0.5">Ticket prom.: ${totEq.fac_docs > 0 ? fmtUSD0(totEq.bruto / totEq.fac_docs) : '$0'}</p>
+        <p class="text-[10.5px] text-sky-800/80 mt-0.5">Ticket prom.: ${totEq.fac_docs > 0 ? fmtUSD0(totEq.bruto / totEq.fac_docs) : '$0'} sin IGV</p>
       </div>
       <div class="rounded-xl border border-rose-200/80 bg-rose-50/70 p-3">
-        <p class="text-[10px] font-bold uppercase tracking-wider text-rose-800">Notas de Crédito</p>
+        <p class="text-[10px] font-bold uppercase tracking-wider text-rose-800">Notas de Crédito (sin IGV)</p>
         <p class="text-lg font-extrabold text-rose-900 mt-0.5">-${fmtUSD0(Math.abs(totEq.nc || 0))}</p>
         <p class="text-[10.5px] text-rose-800/80 mt-0.5">${fmtInt(totEq.nc_docs || 0)} NC · ${ncPct.toFixed(1)}% s/ bruto</p>
       </div>
       <div class="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3">
-        <p class="text-[10px] font-bold uppercase tracking-wider text-amber-800">Hora Pico Facturación</p>
+        <p class="text-[10px] font-bold uppercase tracking-wider text-amber-800">Hora Pico (sin IGV)</p>
         <p class="text-lg font-extrabold text-amber-950 mt-0.5">${hPico}</p>
         <p class="text-[10.5px] text-amber-800/80 mt-0.5">${fmtUSD0(totEq.hora_pico_neto || 0)} · ${fmtInt(totEq.hora_pico_fac_docs || 0)} FA/BV</p>
       </div>

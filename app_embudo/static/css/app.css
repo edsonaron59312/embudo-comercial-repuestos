@@ -879,6 +879,9 @@ html.dark-mode tr.tc-mgcli-row-loss > td {
   background-color: #f1f5f9;
   border: 1px solid rgba(226, 232, 240, 0.9);
 }
+.tc-segmented.hidden {
+  display: none !important;
+}
 .tc-segmented > button {
   border-radius: 7px !important;
   padding: 5px 12px !important;
@@ -888,10 +891,15 @@ html.dark-mode tr.tc-mgcli-row-loss > td {
   transition: all 150ms cubic-bezier(0.2, 0.8, 0.2, 1) !important;
 }
 .tc-segmented > button.bg-slate-100,
-.tc-segmented > button:not(.bg-brand-dark):not(.bg-brand-teal) {
+.tc-segmented > button:not(.bg-brand-dark):not(.bg-brand-teal):not(.bg-emerald-700) {
   background: transparent !important;
   color: #64748b !important;
   box-shadow: none !important;
+}
+.tc-segmented > button.bg-emerald-700 {
+  background: #047857 !important;
+  color: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(4, 120, 87, 0.3) !important;
 }
 .tc-segmented > button:not(.bg-brand-dark):hover {
   color: #0f172a !important;
