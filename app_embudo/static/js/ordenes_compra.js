@@ -28,7 +28,8 @@
   let _porPagina = 25;
   let _sortCol = '';
   let _sortDir = 'desc';
-  let _rqEstadoFiltro = 'todas'; // 'todas' | 'sin_oc' | 'con_oc' | 'pend_apr'
+  let _rqEstadoFiltro = 'todas'; // 'todas' | 'sin_oc' | 'con_oc' | 'pend_apr' | 'PR' | 'RV' | 'RE' | 'AP' | 'CO' | 'CE'
+  let _creadorRqSel = '';
   let _debounceTimer = null;
   let _abortCtrl = null;
 
@@ -114,9 +115,36 @@
     });
   }
 
+  function _poblarCreadoresRqOC(ordenes) {
+    const sel = document.getElementById('oc-sel-creador');
+    if (!sel) return;
+    const cnt = {};
+    (ordenes || []).forEach(o => {
+      const nom = String(o.creador_rq || '').trim();
+      if (!nom) return;
+      cnt[nom] = (cnt[nom] || 0) + 1;
+    });
+    const lista = Object.keys(cnt).sort((a, b) => a.localeCompare(b, 'es'));
+    let html = `<option value="">Creador RQ: Todos (${lista.length})</option>`;
+    lista.forEach(nom => {
+      html += `<option value="${_esc(nom)}">${_esc(nom)} (${cnt[nom]})</option>`;
+    });
+    if (_creadorRqSel && !cnt[_creadorRqSel]) {
+      html += `<option value="${_esc(_creadorRqSel)}">${_esc(_creadorRqSel)} (0)</option>`;
+    }
+    sel.innerHTML = html;
+    sel.value = _creadorRqSel;
+  }
+
   function _filtrarListaRqClient(arr) {
-    if (_estadoActivo === 'aduana' || _rqEstadoFiltro === 'todas') return arr;
+    if (_estadoActivo === 'aduana') return arr;
+    const creadUp = String(_creadorRqSel || '').trim().toUpperCase();
     return arr.filter(x => {
+      if (creadUp) {
+        const cRow = String(x.creador_rq || '').trim().toUpperCase();
+        if (cRow !== creadUp) return false;
+      }
+      if (_rqEstadoFiltro === 'todas') return true;
       const tieneOc = Boolean(x.tiene_oc || (x.nro_oc_doc && x.nro_oc_doc !== 'SIN OC'));
       const est = String(x.estado_cab || '').toUpperCase();
       const estRq = String(x.estado_rq_cod || x.estado_cab || '').toUpperCase();
@@ -677,10 +705,13 @@
             </select>
           </div>
           <div class="lg:col-span-2">
-            <select id="oc-sel-tipo" class="w-full border border-slate-300 text-xs rounded-lg px-2 py-1.5 bg-white text-slate-700">
-              <option value="todos">Tipo: Todos (IMP + LOC)</option>
-              <option value="importacion">Solo Importacion (FOR)</option>
-              <option value="local">Solo Local (LOC)</option>
+            <select id="oc-sel-creador" class="w-full border border-emerald-200 text-xs rounded-lg px-2 py-1.5 bg-emerald-50/40 text-emerald-950 font-semibold" title="Filtrar por la persona que creó la Requisición (RQ)">
+              <option value="">Creador RQ: Todos</option>
+            </select>
+            <select id="oc-sel-tipo" class="hidden" aria-hidden="true">
+              <option value="todos">Todos</option>
+              <option value="importacion">Importacion</option>
+              <option value="local">Local</option>
             </select>
           </div>
           <div class="lg:col-span-1">
@@ -790,6 +821,11 @@
       _diasVentana = Number(e.target.value || 365);
       cargarOrdenesCompra(true);
     });
+    document.getElementById('oc-sel-creador').addEventListener('change', (e) => {
+      _creadorRqSel = e.target.value || '';
+      _paginaActual = 1;
+      renderTablaOC();
+    });
     document.getElementById('oc-sel-tipo').addEventListener('change', (e) => {
       _tipoActivo = e.target.value || 'todos';
       _actualizarBotonesOC();
@@ -820,11 +856,14 @@
       _areaConsultaSel = '';
       _busqueda = '';
       _rqEstadoFiltro = 'todas';
+      _creadorRqSel = '';
       _sortCol = '';
       _soloRepuestos = true;
       _soloConPedidos = false;
       document.getElementById('oc-inp-buscar').value = '';
       document.getElementById('oc-sel-tipo').value = 'todos';
+      const selCr = document.getElementById('oc-sel-creador');
+      if (selCr) selCr.value = '';
       document.getElementById('oc-sel-via').value = '';
       document.getElementById('oc-sel-alm').value = '';
       document.getElementById('oc-sel-area').value = '';
@@ -925,6 +964,7 @@
       _lastData = data;
       _paginaActual = 1;
       _poblarAlmacenesOC(data.filtros?.almacenes || []);
+      _poblarCreadoresRqOC(data.ordenes || []);
       _renderKPIsOC(data);
       _renderChipsConsultaOC(data.resumen_consulta || []);
       renderTablaOC();
