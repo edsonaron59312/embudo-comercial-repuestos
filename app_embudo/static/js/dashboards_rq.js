@@ -19,7 +19,7 @@
   let _ocSkuTab = 'todos'; // 'todos' | 'for' | 'loc' | 'dhl'
   let _ocSkuSearch = '';
   let _ocSkuSort = { col: 'usd', dir: 'desc' };
-  let _trDashState = { dias: 180, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
+  let _trDashState = { dias: 365, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
   let _trFlowMode = 'heatmap'; // 'heatmap' | 'ranking' | 'sankey'
   let _trLastData = null;
   let _trSkuSearch = '';
@@ -934,8 +934,8 @@
           <span class="bi-flbl">Ventana</span>
           <select id="trd-dias" class="bi-sel">
             <option value="90">Últimos 90d</option>
-            <option value="180" selected>Últimos 6m</option>
-            <option value="365">Último año (365d)</option>
+            <option value="180">Últimos 6m</option>
+            <option value="365" selected>Último año (12 meses)</option>
             <option value="730">Histórico 2 años</option>
           </select>
           <select id="trd-uneg" class="bi-sel"><option value="">Sede: Todas</option></select>
@@ -1075,8 +1075,8 @@
 
     document.getElementById('trd-refresh').addEventListener('click', () => cargarDashTR(true));
     document.getElementById('trd-reset').addEventListener('click', () => {
-      _trDashState = { dias: 180, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
-      document.getElementById('trd-dias').value = '180';
+      _trDashState = { dias: 365, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
+      document.getElementById('trd-dias').value = '365';
       document.getElementById('trd-uneg').value = '';
       document.getElementById('trd-cc').value = '';
       document.getElementById('trd-creador').value = '';
@@ -1157,8 +1157,9 @@
       cMes.setOption({
         tooltip: _baseTooltip(),
         legend: { top: 0, textStyle: { color: tc.text, fontSize: 11 } },
-        grid: { left: 42, right: 48, top: 34, bottom: 28 },
-        xAxis: { type: 'category', data: sm.map(x => x.mes), axisLabel: { color: tc.muted, fontSize: 10.5 }, axisLine: { lineStyle: { color: tc.grid } } },
+        grid: { left: 42, right: 48, top: 34, bottom: sm.length > 12 ? 48 : 28 },
+        dataZoom: sm.length > 12 ? [{ type: 'slider', height: 16, bottom: 4 }] : [],
+        xAxis: { type: 'category', data: sm.map(x => x.mes), axisLabel: { color: tc.muted, fontSize: 10 }, axisLine: { lineStyle: { color: tc.grid } } },
         yAxis: [
           { type: 'value', name: 'NTs', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
           { type: 'value', name: 'Und.', splitLine: { show: false }, axisLabel: { color: tc.muted, fontSize: 10 } },

@@ -1115,7 +1115,7 @@ def _cruzar_ventas_mensuales_skus(skus_list: list[str], n_meses: int = 6) -> tup
 
 @tr_dash_router.get("/dashboard-analitico")
 def api_dashboard_analitico_transito(
-    dias_ventana: int = Query(180, ge=30, le=1095),
+    dias_ventana: int = Query(365, ge=30, le=1095),
     solo_repuestos: int = Query(1, ge=0, le=1),
     unidad_negocio: str = "",
     cc_desc: str = "",
