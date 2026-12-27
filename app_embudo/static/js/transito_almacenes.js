@@ -20,9 +20,19 @@
   let _busqueda = '';
   let _soloRepuestos = true;
   let _incluirDirectas = false;
+  let _creadorRqSel = '';
+  let _rqEstadoFiltro = 'todas'; // 'todas' | 'en_camino' | 'demoradas' | 'parcial' | 'recibidos' | 'PR' | 'RV' | 'AP' | 'CO' | 'CE' | 'RE'
+  let _prioFiltro = '';
+  let _unegFiltro = '';
+  let _paginaActual = 1;
+  let _porPagina = 25;
+  let _sortCol = '';
+  let _sortDir = 'desc';
   let _vistaModo = 'items'; // 'items' | 'documentos' | 'rutas'
   let _debounceTimer = null;
   let _abortCtrl = null;
+  let _trPdfBlobUrl = '';
+  let _trPdfFname = 'Requisicion.pdf';
 
   function _esc(s) {
     return String(s == null ? '' : s)
@@ -59,43 +69,297 @@
   function _badgeEstadoTransito(it) {
     const sem = String(it.semaforo || 'normal');
     const lbl = _esc(it.estado_transito || 'EN TRANSITO');
+    let main = '';
     if (sem === 'recibido') {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+      main = `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    } else if (sem === 'demorado') {
+      main = `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-rose-50 text-rose-700 border-rose-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    } else if (sem === 'rq_aprobada') {
+      main = `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-purple-50 text-purple-800 border-purple-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    } else if (sem === 'alerta' || sem === 'parcial') {
+      main = `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-amber-50 text-amber-800 border-amber-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    } else {
+      main = `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-sky-50 text-sky-800 border-sky-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
     }
-    if (sem === 'demorado') {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-rose-50 text-rose-700 border-rose-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    const rqEst = String(it.estado_rq_lbl || '').trim();
+    if (rqEst && !lbl.toUpperCase().includes(rqEst.toUpperCase())) {
+      const rqCls = (rqEst === 'Completada' || rqEst === 'Cerrada') ? 'text-emerald-700'
+        : (rqEst === 'Aprobada' ? 'text-indigo-700' : (rqEst === 'Rechazada' ? 'text-rose-700' : 'text-amber-700'));
+      return `<div class="flex flex-col items-center gap-0.5">${main}<span class="text-[9.5px] font-semibold ${rqCls}">RQ: ${_esc(rqEst)}</span></div>`;
     }
-    if (sem === 'rq_aprobada') {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-purple-50 text-purple-800 border-purple-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+    return main;
+  }
+
+  function _revocarPdfBlobTr() {
+    if (_trPdfBlobUrl) {
+      try { URL.revokeObjectURL(_trPdfBlobUrl); } catch (_) {}
+      _trPdfBlobUrl = '';
     }
-    if (sem === 'alerta' || sem === 'parcial') {
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-amber-50 text-amber-800 border-amber-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+  }
+
+  function _asegurarModalVisorPdfTr() {
+    if (document.getElementById('modal-visor-pdf-tr')) return;
+    const modal = document.createElement('div');
+    modal.id = 'modal-visor-pdf-tr';
+    modal.className = 'hidden';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.68);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:12px;';
+    modal.className = 'hidden';
+    modal.innerHTML = `
+      <div class="oc-pdf-sheet" role="dialog" aria-modal="true" aria-labelledby="mtrpdf-titulo">
+        <div class="oc-pdf-header">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-400/35 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5 text-indigo-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+            </div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2 py-0.5 rounded-md bg-sky-500/25 border border-sky-300/35 text-sky-100 text-[10px] font-extrabold uppercase tracking-wider">REQUISICIÓN (RQ) · SPRING ERP</span>
+                <span class="text-[10px] text-slate-300">ESC para cerrar</span>
+              </div>
+              <h3 id="mtrpdf-titulo" class="text-sm sm:text-base font-extrabold tracking-tight text-white truncate mt-0.5">Requisición</h3>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="mtrpdf-btn-tab" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition">Abrir pestaña</button>
+            <button type="button" id="mtrpdf-btn-descargar" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-extrabold text-white transition shadow">Descargar PDF</button>
+            <button type="button" id="mtrpdf-cerrar" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-extrabold text-white transition shadow">Cerrar &times;</button>
+          </div>
+        </div>
+        <div id="mtrpdf-contenedor" class="oc-pdf-body"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const cerrar = () => {
+      modal.classList.add('hidden');
+      const cont = document.getElementById('mtrpdf-contenedor');
+      if (cont) cont.innerHTML = '';
+      _revocarPdfBlobTr();
+    };
+    document.getElementById('mtrpdf-cerrar').addEventListener('click', cerrar);
+    modal.addEventListener('click', (e) => { if (e.target === modal) cerrar(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modal.classList.contains('hidden')) cerrar();
+    });
+    document.getElementById('mtrpdf-btn-tab').addEventListener('click', () => {
+      if (_trPdfBlobUrl) window.open(_trPdfBlobUrl, '_blank', 'noopener');
+    });
+    document.getElementById('mtrpdf-btn-descargar').addEventListener('click', () => {
+      if (!_trPdfBlobUrl) return;
+      const a = document.createElement('a');
+      a.href = _trPdfBlobUrl;
+      a.download = _trPdfFname;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+  }
+
+  async function abrirVisorPdfRqTransito(rawRq, soloDescargar = false) {
+    const cleanId = String(rawRq || '').replace(/^RQ-/i, '').trim();
+    if (!cleanId) return;
+    const fname = `RQ_${cleanId}.pdf`;
+    const token = localStorage.getItem('tc_auth_token') || '';
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+    if (soloDescargar) {
+      try {
+        const res = await fetch(`/api/transito-almacenes/rq/${encodeURIComponent(cleanId)}/pdf?download=1`, { headers });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } catch (err) {
+        if (typeof window.mostrarToast === 'function') window.mostrarToast(`Error descargando PDF: ${err.message || err}`, 'err');
+      }
+      return;
     }
-    return `<span class="inline-flex items-center px-2 py-0.5 rounded-md border bg-sky-50 text-sky-800 border-sky-200 text-[10px] font-bold whitespace-nowrap">${lbl}</span>`;
+
+    _asegurarModalVisorPdfTr();
+    _revocarPdfBlobTr();
+    _trPdfFname = fname;
+    const modal = document.getElementById('modal-visor-pdf-tr');
+    const tit = document.getElementById('mtrpdf-titulo');
+    const cont = document.getElementById('mtrpdf-contenedor');
+    modal.classList.remove('hidden');
+    tit.textContent = `Requisición de Traslado N° ${cleanId}`;
+    cont.innerHTML = `<div class="flex flex-col items-center gap-3 p-8 text-center">
+      <div class="w-10 h-10 rounded-full border-4 border-sky-200 border-t-sky-700 animate-spin"></div>
+      <div class="text-sm font-bold text-slate-800">Generando PDF oficial desde Spring ERP...</div>
+      <div class="text-xs text-slate-500">RQ-${_esc(cleanId)}</div>
+    </div>`;
+    try {
+      const res = await fetch(`/api/transito-almacenes/rq/${encodeURIComponent(cleanId)}/pdf`, { headers });
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try { const j = await res.json(); if (j.detail) msg = j.detail; } catch (_) {}
+        throw new Error(msg);
+      }
+      const pdfBlob = new Blob([await res.blob()], { type: 'application/pdf' });
+      _trPdfBlobUrl = URL.createObjectURL(pdfBlob);
+      cont.innerHTML = `<iframe src="${_trPdfBlobUrl}#toolbar=1&navpanes=0&view=FitH" title="PDF RQ-${_esc(cleanId)}"></iframe>`;
+    } catch (err) {
+      cont.innerHTML = `<div class="p-8 text-center space-y-2 max-w-md bg-white rounded-xl border border-rose-200 shadow-sm">
+        <div class="text-sm font-extrabold text-rose-700">No se pudo cargar el PDF de la RQ</div>
+        <div class="text-xs text-slate-600">${_esc(err.message || err)}</div>
+        <button type="button" id="mtrpdf-retry" class="mt-2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Reintentar</button>
+      </div>`;
+      const rt = document.getElementById('mtrpdf-retry');
+      if (rt) rt.addEventListener('click', () => abrirVisorPdfRqTransito(cleanId, false));
+    }
+  }
+
+  function _sortIcon(col) {
+    if (_sortCol !== col) return '<span class="ml-0.5 opacity-35 text-[9px]">↕</span>';
+    return _sortDir === 'asc'
+      ? '<span class="ml-0.5 text-sky-300 text-[9px]">▲</span>'
+      : '<span class="ml-0.5 text-sky-300 text-[9px]">▼</span>';
+  }
+
+  function _aplicarSortLista(arr, getters) {
+    if (!_sortCol || !getters[_sortCol]) return arr;
+    const fn = getters[_sortCol];
+    const dir = _sortDir === 'asc' ? 1 : -1;
+    return arr.slice().sort((a, b) => {
+      const va = fn(a), vb = fn(b);
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va || '').localeCompare(String(vb || ''), 'es', { numeric: true }) * dir;
+    });
+  }
+
+  function _bindSortHeaders(thead) {
+    if (!thead) return;
+    thead.querySelectorAll('[data-tr-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const col = th.getAttribute('data-tr-sort');
+        if (_sortCol === col) _sortDir = _sortDir === 'asc' ? 'desc' : 'asc';
+        else { _sortCol = col; _sortDir = 'desc'; }
+        _paginaActual = 1;
+        renderTablaTransito();
+      });
+    });
+  }
+
+  function _filtrarListaTrClient(arr) {
+    const crUp = String(_creadorRqSel || '').trim().toUpperCase();
+    const unUp = String(_unegFiltro || '').trim().toUpperCase();
+    return (arr || []).filter(x => {
+      if (crUp) {
+        const cRow = String(x.creador_rq || '').trim().toUpperCase();
+        const uRow = String(x.usuario_despacho || '').trim().toUpperCase();
+        if (cRow !== crUp && uRow !== crUp) return false;
+      }
+      if (_prioFiltro && String(x.prioridad_cod || '') !== _prioFiltro) return false;
+      if (unUp && String(x.unidad_negocio || '').trim().toUpperCase() !== unUp) return false;
+      if (_rqEstadoFiltro === 'todas') return true;
+      const sem = String(x.semaforo || '').toLowerCase();
+      const estRq = String(x.estado_rq_cod || '').toUpperCase();
+      if (_rqEstadoFiltro === 'demoradas') return !x.es_recibido && sem === 'demorado';
+      if (_rqEstadoFiltro === 'en_camino') return !x.es_recibido && x.etapa === 'TRANSITO';
+      if (_rqEstadoFiltro === 'parcial') return sem === 'parcial';
+      if (_rqEstadoFiltro === 'recibidos') return Boolean(x.es_recibido);
+      if (['PR', 'RV', 'AP', 'CO', 'CE', 'RE', 'AN'].includes(_rqEstadoFiltro)) return estRq === _rqEstadoFiltro;
+      return true;
+    });
+  }
+
+  function _paginarLista(arr) {
+    const total = arr.length;
+    const totalPags = Math.max(1, Math.ceil(total / _porPagina));
+    if (_paginaActual > totalPags) _paginaActual = totalPags;
+    if (_paginaActual < 1) _paginaActual = 1;
+    const ini = (_paginaActual - 1) * _porPagina;
+    const fin = Math.min(total, ini + _porPagina);
+    return { slice: arr.slice(ini, fin), total, totalPags, ini, fin };
+  }
+
+  function _renderPaginacion(total, totalPags, ini, fin, etiqueta) {
+    const foot = document.getElementById('tr-footer-info');
+    const pagBox = document.getElementById('tr-paginacion');
+    if (foot) {
+      foot.textContent = total
+        ? `Mostrando ${(ini + 1).toLocaleString('en-US')}–${fin.toLocaleString('en-US')} de ${total.toLocaleString('en-US')} ${etiqueta}`
+        : `0 ${etiqueta}`;
+    }
+    if (!pagBox) return;
+    if (!total) { pagBox.innerHTML = ''; return; }
+    const btnCls = (dis, act) => act
+      ? 'px-2 py-0.5 rounded border border-brand-teal bg-brand-teal text-white font-bold'
+      : (dis ? 'px-2 py-0.5 rounded border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+        : 'px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer');
+    let pStart = Math.max(1, _paginaActual - 2);
+    let pEnd = Math.min(totalPags, pStart + 4);
+    if (pEnd - pStart + 1 < 5) pStart = Math.max(1, pEnd - 4);
+    let pagsHtml = '';
+    for (let p = pStart; p <= pEnd; p++) {
+      pagsHtml += `<button type="button" data-tr-pag="${p}" class="${btnCls(false, p === _paginaActual)}">${p}</button>`;
+    }
+    pagBox.innerHTML = `
+      <select id="tr-sel-pag-size" class="border border-slate-300 rounded px-1.5 py-0.5 bg-white text-[11px] font-semibold text-slate-700 mr-1">
+        ${[25, 50, 100, 250].map(sz => `<option value="${sz}" ${_porPagina === sz ? 'selected' : ''}>${sz} / pag</option>`).join('')}
+      </select>
+      <button type="button" data-tr-pag="1" ${_paginaActual <= 1 ? 'disabled' : ''} class="${btnCls(_paginaActual <= 1, false)}">&laquo;</button>
+      <button type="button" data-tr-pag="${_paginaActual - 1}" ${_paginaActual <= 1 ? 'disabled' : ''} class="${btnCls(_paginaActual <= 1, false)}">Ant.</button>
+      ${pagsHtml}
+      <button type="button" data-tr-pag="${_paginaActual + 1}" ${_paginaActual >= totalPags ? 'disabled' : ''} class="${btnCls(_paginaActual >= totalPags, false)}">Sig.</button>
+      <button type="button" data-tr-pag="${totalPags}" ${_paginaActual >= totalPags ? 'disabled' : ''} class="${btnCls(_paginaActual >= totalPags, false)}">&raquo;</button>
+      <span class="ml-1 text-[10.5px] text-slate-500">Pag. ${_paginaActual}/${totalPags}</span>
+    `;
+    const selSz = document.getElementById('tr-sel-pag-size');
+    if (selSz) {
+      selSz.addEventListener('change', (e) => {
+        _porPagina = Number(e.target.value || 25);
+        _paginaActual = 1;
+        renderTablaTransito();
+      });
+    }
+    pagBox.querySelectorAll('[data-tr-pag]').forEach(b => {
+      b.addEventListener('click', () => {
+        if (b.disabled) return;
+        const p = Number(b.getAttribute('data-tr-pag') || 1);
+        if (p >= 1 && p <= totalPags && p !== _paginaActual) {
+          _paginaActual = p;
+          renderTablaTransito();
+        }
+      });
+    });
+  }
+
+  function _renderRqBadgePdf(rawRq) {
+    const clean = String(rawRq || '').replace(/^RQ-/i, '').trim();
+    if (!clean || !/^[A-Za-z0-9]{4,15}$/.test(clean)) return '';
+    return `<button type="button" data-tr-rq-pdf="${_esc(clean)}" class="tr-rq-pdf-btn inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-indigo-300 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-800 text-[9.5px] font-bold transition" title="Ver PDF oficial de Requisición RQ-${_esc(clean)}">RQ-${_esc(clean)} <span class="text-[8.5px] font-extrabold opacity-80">PDF</span></button>`;
   }
 
   function _asegurarModalDocTransferencia() {
     if (document.getElementById('modal-doc-transferencia')) return;
     const modal = document.createElement('div');
     modal.id = 'modal-doc-transferencia';
-    modal.className = 'hidden fixed inset-0 z-[120] bg-slate-950/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5';
+    modal.className = 'hidden fixed inset-0 bg-slate-950/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5';
+    modal.style.zIndex = '9985';
     modal.innerHTML = `
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
-        <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-3">
+      <div class="oc-det-sheet" role="dialog" aria-modal="true">
+        <div class="oc-det-header">
           <div>
             <div class="flex items-center gap-2">
               <span id="mtr-badge-tipo" class="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/30 text-sky-200 text-[10px] font-bold uppercase tracking-wider">SPRING ERP</span>
-              <h3 id="mtr-titulo" class="text-sm sm:text-base font-extrabold tracking-tight">Detalle de Transferencia</h3>
+              <h3 id="mtr-titulo" class="text-sm sm:text-base font-extrabold tracking-tight text-white">Detalle de Transferencia</h3>
             </div>
-            <p id="mtr-subtitulo" class="text-[11px] text-slate-300 mt-0.5">-</p>
+            <p id="mtr-subtitulo" class="text-[11px] text-sky-100/90 mt-0.5">-</p>
           </div>
-          <div class="flex items-center gap-2">
-            <button type="button" id="mtr-btn-print" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition">Imprimir</button>
-            <button type="button" id="mtr-btn-cerrar" class="px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-xs font-bold text-white transition">Cerrar &times;</button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="mtr-btn-pdf-rq" class="hidden px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition">Ver PDF RQ</button>
+            <button type="button" id="mtr-btn-print" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition">Imprimir</button>
+            <button type="button" id="mtr-btn-cerrar" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white transition">Cerrar &times;</button>
           </div>
         </div>
 
-        <div id="mtr-body" class="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+        <div id="mtr-body" class="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs flex-1">
           <div class="py-10 text-center text-slate-400">Consultando documento en Spring ERP...</div>
         </div>
       </div>
@@ -105,6 +369,12 @@
     document.getElementById('mtr-btn-cerrar').addEventListener('click', () => modal.classList.add('hidden'));
     modal.addEventListener('click', (e) => {
       if (e.target === modal) modal.classList.add('hidden');
+    });
+    document.addEventListener('keydown', (e) => {
+      const pdfM = document.getElementById('modal-visor-pdf-tr');
+      if (e.key === 'Escape' && !modal.classList.contains('hidden') && (!pdfM || pdfM.classList.contains('hidden'))) {
+        modal.classList.add('hidden');
+      }
     });
     document.getElementById('mtr-btn-print').addEventListener('click', () => window.print());
   }
@@ -166,9 +436,23 @@
       }
 
       const rqClean = String(c.requisicion_ref || '').replace(/^RQ-/i, '').trim();
+      const btnPdfRq = document.getElementById('mtr-btn-pdf-rq');
+      if (btnPdfRq) {
+        if (rqClean && /^[A-Za-z0-9]{4,15}$/.test(rqClean)) {
+          btnPdfRq.classList.remove('hidden');
+          btnPdfRq.textContent = `Ver PDF RQ-${rqClean}`;
+          btnPdfRq.onclick = () => abrirVisorPdfRqTransito(rqClean, false);
+        } else {
+          btnPdfRq.classList.add('hidden');
+          btnPdfRq.onclick = null;
+        }
+      }
       const rqLinkHtml = (c.tipo_doc !== 'RQ' && rqClean)
-        ? `<button type="button" id="mtr-open-rq" data-rq="${_esc(rqClean)}" class="font-mono font-bold text-indigo-700 hover:underline">RQ-${_esc(rqClean)}</button>`
-        : `<span class="font-mono font-semibold text-slate-700">${_esc(c.requisicion_ref || '-')}</span>`;
+        ? `<span class="inline-flex items-center gap-1.5 flex-wrap">
+             <button type="button" id="mtr-open-rq" data-rq="${_esc(rqClean)}" class="font-mono font-bold text-indigo-700 hover:underline">RQ-${_esc(rqClean)}</button>
+             ${_renderRqBadgePdf(rqClean)}
+           </span>`
+        : (rqClean ? _renderRqBadgePdf(rqClean) : `<span class="font-mono font-semibold text-slate-700">-</span>`);
 
       body.innerHTML = `
         <!-- Flujo Visual Origen -> Intermedio -> Destino -->
@@ -277,6 +561,9 @@
       if (btnOpenRq) {
         btnOpenRq.addEventListener('click', () => abrirModalDocumentoTransferencia('RQ', btnOpenRq.getAttribute('data-rq')));
       }
+      body.querySelectorAll('.tr-rq-pdf-btn').forEach(b => {
+        b.addEventListener('click', () => abrirVisorPdfRqTransito(b.getAttribute('data-tr-rq-pdf'), false));
+      });
       body.querySelectorAll('.mtr-sku-btn').forEach(b => {
         b.addEventListener('click', () => {
           const sku = b.getAttribute('data-mtr-sku');
@@ -319,49 +606,49 @@
           <button type="button" id="tr-btn-refrescar" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">
             Actualizar en Vivo
           </button>
-          <button type="button" id="tr-btn-excel" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 text-xs font-bold transition shadow-xs">
+          <button type="button" id="tr-btn-excel" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 text-xs font-bold transition shadow-xs" title="Descargar Excel respetando todos los filtros activos">
             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
-            <span>Excel Transferencias (.xlsx)</span>
+            <span id="tr-btn-excel-lbl">Excel Tránsito (.xlsx)</span>
           </button>
         </div>
       </div>
 
-      <!-- KPIs Ejecutivos -->
-      <div id="tr-kpis-grid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-7 gap-3">
-        <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <p id="tr-lbl-kpi-docs" class="text-[10.5px] font-bold uppercase tracking-wide text-slate-500">Transferencias (NT)</p>
+      <!-- KPIs Pasteles ERP -->
+      <div id="tr-kpis-grid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-7 gap-2.5">
+        <div class="oc-kpi-card oc-kpi-slate">
+          <p id="tr-lbl-kpi-docs" class="text-[10px] font-bold uppercase tracking-wide text-slate-600">Transferencias (NT)</p>
           <p id="tr-kpi-docs" class="text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">-</p>
-          <p class="text-[11px] text-slate-400">Documentos activos</p>
+          <p class="text-[10.5px] text-slate-500">Documentos activos</p>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <p id="tr-lbl-kpi-und" class="text-[10.5px] font-bold uppercase tracking-wide text-slate-500">Unidades en Camino</p>
-          <p id="tr-kpi-und" class="text-xl font-extrabold text-brand-teal mt-0.5 tabular-nums">-</p>
-          <p id="tr-kpi-env" class="text-[11px] text-slate-500">Enviadas: -</p>
+        <div class="oc-kpi-card oc-kpi-teal">
+          <p id="tr-lbl-kpi-und" class="text-[10px] font-bold uppercase tracking-wide text-teal-800">Unidades en Camino</p>
+          <p id="tr-kpi-und" class="text-xl font-extrabold text-teal-900 mt-0.5 tabular-nums">-</p>
+          <p id="tr-kpi-env" class="text-[10.5px] text-teal-700/80">Enviadas: -</p>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <p class="text-[10.5px] font-bold uppercase tracking-wide text-slate-500">Codigos / SKUs</p>
-          <p id="tr-kpi-skus" class="text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">-</p>
-          <p id="tr-kpi-lineas" class="text-[11px] text-slate-500">- lineas detalle</p>
+        <div class="oc-kpi-card oc-kpi-sky">
+          <p class="text-[10px] font-bold uppercase tracking-wide text-sky-800">Codigos / SKUs</p>
+          <p id="tr-kpi-skus" class="text-xl font-extrabold text-sky-900 mt-0.5 tabular-nums">-</p>
+          <p id="tr-kpi-lineas" class="text-[10.5px] text-sky-800/80">- lineas detalle</p>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <p class="text-[10.5px] font-bold uppercase tracking-wide text-slate-500">Rutas Activas</p>
-          <p id="tr-kpi-rutas" class="text-xl font-extrabold text-indigo-700 mt-0.5 tabular-nums">-</p>
-          <p class="text-[11px] text-slate-500">Origen &rarr; Destino</p>
+        <div class="oc-kpi-card oc-kpi-indigo">
+          <p class="text-[10px] font-bold uppercase tracking-wide text-indigo-800">Rutas Activas</p>
+          <p id="tr-kpi-rutas" class="text-xl font-extrabold text-indigo-900 mt-0.5 tabular-nums">-</p>
+          <p class="text-[10.5px] text-indigo-700/80">Origen &rarr; Destino</p>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <p class="text-[10.5px] font-bold uppercase tracking-wide text-slate-500">Demoradas (&gt;7 dias)</p>
-          <p id="tr-kpi-dem" class="text-xl font-extrabold text-rose-700 mt-0.5 tabular-nums">-</p>
-          <p class="text-[11px] text-slate-500">Requieren seguimiento</p>
+        <div id="tr-card-dem" class="cursor-pointer oc-kpi-card oc-kpi-rose" title="Clic para filtrar solo demoradas">
+          <p class="text-[10px] font-bold uppercase tracking-wide text-rose-800">Demoradas (&gt;7 dias)</p>
+          <p id="tr-kpi-dem" class="text-xl font-extrabold text-rose-800 mt-0.5 tabular-nums">-</p>
+          <p class="text-[10.5px] text-rose-700/80">Clic para filtrar</p>
         </div>
-        <div id="tr-card-rq" class="cursor-pointer bg-purple-50/60 hover:bg-purple-50 rounded-xl border border-purple-200 p-3.5 shadow-xs transition" title="Clic para ver Requisiciones de transferencia aprobadas pendientes de despachar">
-          <p class="text-[10.5px] font-bold uppercase tracking-wide text-purple-800">RQ por Despachar</p>
-          <p id="tr-kpi-rq" class="text-xl font-extrabold text-purple-800 mt-0.5 tabular-nums">-</p>
-          <p id="tr-kpi-rq-und" class="text-[11px] text-purple-700">- und. solicitadas</p>
+        <div id="tr-card-rq" class="cursor-pointer oc-kpi-card oc-kpi-amber" title="Clic para ver Requisiciones de transferencia pendientes de despachar">
+          <p class="text-[10px] font-bold uppercase tracking-wide text-amber-800">RQ por Despachar</p>
+          <p id="tr-kpi-rq" class="text-xl font-extrabold text-amber-900 mt-0.5 tabular-nums">-</p>
+          <p id="tr-kpi-rq-und" class="text-[10.5px] text-amber-800/80">- und. solicitadas</p>
         </div>
-        <div id="tr-card-valor" class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-          <p class="text-[10.5px] font-bold uppercase tracking-wide text-slate-500">Costo Valorizado</p>
-          <p id="tr-kpi-usd" class="text-xl font-extrabold text-emerald-700 mt-0.5 tabular-nums">-</p>
-          <p class="text-[11px] text-slate-500">Valorizado USD</p>
+        <div id="tr-card-valor" class="oc-kpi-card oc-kpi-emerald">
+          <p class="text-[10px] font-bold uppercase tracking-wide text-emerald-800">Costo Valorizado</p>
+          <p id="tr-kpi-usd" class="text-lg font-extrabold text-emerald-900 mt-0.5 tabular-nums">-</p>
+          <p class="text-[10.5px] text-emerald-800/80">Valorizado USD</p>
         </div>
       </div>
 
@@ -404,21 +691,57 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
-          <div class="lg:col-span-5 relative">
-            <input id="tr-inp-buscar" type="search" autocomplete="off" placeholder="Buscar por Codigo Repuesto, descripcion, Nro Parte, Guia (T001...), NT, RQ o almacen..." class="w-full border border-slate-300 text-xs rounded-lg px-3 py-2 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500" />
+        <!-- Pildoras de Status Spring ERP -->
+        <div class="flex flex-wrap items-center justify-between gap-2 py-1.5 border-y border-slate-100">
+          <div id="tr-status-pills" class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[10px] font-bold uppercase text-slate-400 mr-0.5">Status:</span>
+            <button type="button" data-tr-st="todas" class="tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-800 text-white">Todos</button>
+            <button type="button" data-tr-st="demoradas" class="tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-rose-50 text-rose-800 border border-rose-200">Demoradas</button>
+            <button type="button" data-tr-st="parcial" class="tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Parcial</button>
+            <button type="button" data-tr-st="en_camino" class="tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">En Camino</button>
+            <button type="button" data-tr-st="PR" class="tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">En Preparación</button>
+            <button type="button" data-tr-st="RV" class="tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">Revisada</button>
+            <button type="button" data-tr-st="AP" class="tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">Aprobada</button>
+            <button type="button" data-tr-st="CO" class="tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">Completada</button>
+            <button type="button" data-tr-st="CE" class="tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">Cerrada</button>
+            <button type="button" data-tr-st="recibidos" class="tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">Recibidos</button>
           </div>
-          <div class="lg:col-span-3">
-            <select id="tr-sel-origen" class="w-full border border-slate-300 text-xs rounded-lg px-2.5 py-2 bg-white text-slate-700">
-              <option value="">Desde: Todos los almacenes de salida</option>
+          <span id="tr-filtro-resumen" class="text-[11px] text-slate-500 font-medium"></span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+          <div class="lg:col-span-3 relative">
+            <input id="tr-inp-buscar" type="search" autocomplete="off" placeholder="Buscar NT, Guia, RQ, SKU, Nro Parte, Asesor, Aprobador, Sede..." class="w-full border border-slate-300 text-xs rounded-lg px-2.5 py-1.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500" />
+          </div>
+          <div class="lg:col-span-2">
+            <select id="tr-sel-creador" class="w-full border border-emerald-200 text-xs rounded-lg px-2 py-1.5 bg-emerald-50/40 text-emerald-950 font-semibold" title="Filtrar por asesor / persona que creó la RQ">
+              <option value="">Asesor / Creador RQ: Todos</option>
+            </select>
+          </div>
+          <div class="lg:col-span-1">
+            <select id="tr-sel-prio" class="w-full border border-slate-300 text-xs rounded-lg px-1.5 py-1.5 bg-white text-slate-700 font-semibold" title="Filtrar por prioridad">
+              <option value="">Prioridad</option>
+              <option value="3">Muy Urgente</option>
+              <option value="2">Urgente</option>
+              <option value="1">Normal</option>
+            </select>
+          </div>
+          <div class="lg:col-span-1">
+            <select id="tr-sel-uneg" class="w-full border border-slate-300 text-xs rounded-lg px-1.5 py-1.5 bg-white text-slate-700 font-semibold" title="Filtrar por Unidad de Negocio / Sede">
+              <option value="">Sede</option>
+            </select>
+          </div>
+          <div class="lg:col-span-2">
+            <select id="tr-sel-origen" class="w-full border border-slate-300 text-xs rounded-lg px-2 py-1.5 bg-white text-slate-700">
+              <option value="">Desde: Todos</option>
             </select>
           </div>
           <div class="lg:col-span-1 flex items-center justify-center">
-            <button type="button" id="tr-btn-swap" title="Invertir Almacen de Salida y Destino" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-600">&harr;</button>
+            <button type="button" id="tr-btn-swap" title="Invertir Almacen de Salida y Destino" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-600">&harr;</button>
           </div>
-          <div class="lg:col-span-3">
-            <select id="tr-sel-destino" class="w-full border border-slate-300 text-xs rounded-lg px-2.5 py-2 bg-white text-slate-700">
-              <option value="">Hacia: Todos los almacenes de llegada</option>
+          <div class="lg:col-span-2">
+            <select id="tr-sel-destino" class="w-full border border-slate-300 text-xs rounded-lg px-2 py-1.5 bg-white text-slate-700">
+              <option value="">Hacia: Todos</option>
             </select>
           </div>
         </div>
@@ -437,9 +760,10 @@
             </tbody>
           </table>
         </div>
-        <div class="px-4 py-2.5 border-t border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div class="px-4 py-2 border-t border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
           <span id="tr-footer-info">-</span>
-          <span>Clic en cualquier <strong>NT / RQ</strong> para ver su guia completa, o en cualquier <strong>codigo de repuesto</strong> para ver su Stock Multialmacen</span>
+          <div id="tr-paginacion" class="flex flex-wrap items-center gap-1.5"></div>
+          <span class="text-slate-400">Clic en <strong>PDF</strong> para ver la Requisición oficial, o en <strong>NT / SKU</strong> para el detalle</span>
         </div>
       </div>
     `;
@@ -451,8 +775,41 @@
     document.getElementById('tr-btn-excel').addEventListener('click', exportarTransitoAlmacenesExcel);
     document.getElementById('tr-card-rq').addEventListener('click', () => {
       _estadoActivo = (_estadoActivo === 'rq_pendientes') ? 'en_transito' : 'rq_pendientes';
+      _paginaActual = 1;
       _actualizarEstilosBotones();
       cargarTransitoAlmacenes(true);
+    });
+    document.getElementById('tr-card-dem').addEventListener('click', () => {
+      _rqEstadoFiltro = (_rqEstadoFiltro === 'demoradas') ? 'todas' : 'demoradas';
+      _paginaActual = 1;
+      _actualizarEstilosBotones();
+      renderTablaTransito();
+    });
+    panel.querySelectorAll('.tr-st-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        _rqEstadoFiltro = btn.getAttribute('data-tr-st') || 'todas';
+        _paginaActual = 1;
+        _actualizarEstilosBotones();
+        renderTablaTransito();
+      });
+    });
+    document.getElementById('tr-sel-creador').addEventListener('change', (e) => {
+      _creadorRqSel = e.target.value || '';
+      _paginaActual = 1;
+      _actualizarEstilosBotones();
+      renderTablaTransito();
+    });
+    document.getElementById('tr-sel-prio').addEventListener('change', (e) => {
+      _prioFiltro = e.target.value || '';
+      _paginaActual = 1;
+      _actualizarEstilosBotones();
+      renderTablaTransito();
+    });
+    document.getElementById('tr-sel-uneg').addEventListener('change', (e) => {
+      _unegFiltro = e.target.value || '';
+      _paginaActual = 1;
+      _actualizarEstilosBotones();
+      renderTablaTransito();
     });
     document.getElementById('tr-chk-solo-rep').addEventListener('change', (e) => {
       _soloRepuestos = Boolean(e.target.checked);
@@ -491,8 +848,17 @@
       _estadoActivo = 'en_transito';
       _soloRepuestos = true;
       _incluirDirectas = false;
+      _creadorRqSel = '';
+      _rqEstadoFiltro = 'todas';
+      _prioFiltro = '';
+      _unegFiltro = '';
+      _sortCol = '';
+      _paginaActual = 1;
       const inp = document.getElementById('tr-inp-buscar');
       if (inp) inp.value = '';
+      ['tr-sel-creador', 'tr-sel-prio', 'tr-sel-uneg'].forEach(id => {
+        const el = document.getElementById(id); if (el) el.value = '';
+      });
       const chkRep = document.getElementById('tr-chk-solo-rep');
       if (chkRep) chkRep.checked = true;
       const chkDir = document.getElementById('tr-chk-directas');
@@ -550,6 +916,25 @@
       }
     }
 
+    document.querySelectorAll('#panel-transito-almacenes .tr-st-btn').forEach(btn => {
+      const k = btn.getAttribute('data-tr-st');
+      const base = k === 'demoradas' ? 'bg-rose-50 text-rose-800 border border-rose-200'
+        : (k === 'parcial' ? 'bg-amber-50 text-amber-800 border border-amber-200'
+        : (k === 'AP' ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+        : (k === 'CO' || k === 'recibidos' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+        : (k === 'en_camino' || k === 'RV' ? 'bg-sky-50 text-sky-800 border border-sky-200' : 'bg-slate-100 text-slate-700 border border-slate-200'))));
+      btn.className = k === _rqEstadoFiltro
+        ? 'tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-800 text-white'
+        : `tr-st-btn px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${base}`;
+    });
+
+    const exLbl = document.getElementById('tr-btn-excel-lbl');
+    if (exLbl) {
+      const baseLbl = _estadoActivo === 'rq_pendientes' ? 'Excel Requisiciones (.xlsx)' : 'Excel Tránsito (.xlsx)';
+      const filtrado = (_rqEstadoFiltro !== 'todas') || Boolean(_creadorRqSel) || Boolean(_prioFiltro) || Boolean(_unegFiltro) || Boolean(_origenSel) || Boolean(_destinoSel) || Boolean(_busqueda);
+      exLbl.textContent = filtrado ? `${baseLbl.replace(' (.xlsx)', '')} (filtrado)` : baseLbl;
+    }
+
     const modos = [
       ['tr-modo-items', 'items'],
       ['tr-modo-docs', 'documentos'],
@@ -596,8 +981,10 @@
         throw new Error(data.detail || `HTTP ${res.status}`);
       }
       _lastData = data;
+      _paginaActual = 1;
       _poblarSelectoresAlmacenes(data.filtros || {});
       _renderKPIsTransito(data);
+      _actualizarEstilosBotones();
       _renderChipsRutas(data.rutas || []);
       renderTablaTransito();
     } catch (err) {
@@ -625,7 +1012,7 @@
     }
 
     if (sD) {
-      let htmlD = '<option value="">Hacia: Todos los almacenes de llegada</option>';
+      let htmlD = '<option value="">Hacia: Todos</option>';
       dests.forEach(d => {
         htmlD += `<option value="${_esc(d.codigo)}">${_esc(d.codigo)} &mdash; ${_esc(d.descripcion)}</option>`;
       });
@@ -634,6 +1021,34 @@
       }
       sD.innerHTML = htmlD;
       sD.value = _destinoSel;
+    }
+
+    const sC = document.getElementById('tr-sel-creador');
+    if (sC) {
+      const creads = filtros.creadores || [];
+      let htmlC = `<option value="">Asesor / Creador RQ: Todos (${creads.length})</option>`;
+      creads.forEach(c => {
+        htmlC += `<option value="${_esc(c.nombre)}">${_esc(c.nombre)} (${c.docs})</option>`;
+      });
+      if (_creadorRqSel && !creads.some(c => c.nombre === _creadorRqSel)) {
+        htmlC += `<option value="${_esc(_creadorRqSel)}">${_esc(_creadorRqSel)} (0)</option>`;
+      }
+      sC.innerHTML = htmlC;
+      sC.value = _creadorRqSel;
+    }
+
+    const sU = document.getElementById('tr-sel-uneg');
+    if (sU) {
+      const unis = filtros.unidades || [];
+      let htmlU = '<option value="">Sede: Todas</option>';
+      unis.forEach(u => {
+        htmlU += `<option value="${_esc(u.codigo)}">${_esc(u.codigo)} (${u.docs})</option>`;
+      });
+      if (_unegFiltro && !unis.some(u => u.codigo === _unegFiltro)) {
+        htmlU += `<option value="${_esc(_unegFiltro)}">${_esc(_unegFiltro)}</option>`;
+      }
+      sU.innerHTML = htmlU;
+      sU.value = _unegFiltro;
     }
   }
 
@@ -743,7 +1158,9 @@
 
     // 1. VISTA RESUMEN POR RUTA (ORIGEN -> DESTINO)
     if (_vistaModo === 'rutas') {
-      const rutas = _lastData.rutas || [];
+      const rutasAll = _lastData.rutas || [];
+      const pgR = _paginarLista(rutasAll);
+      const rutas = pgR.slice;
       thead.innerHTML = `
         <tr>
           <th class="px-3">Almacen de Salida (Origen)</th>
@@ -760,7 +1177,7 @@
       `;
       if (!rutas.length) {
         tbody.innerHTML = `<tr><td colspan="${verCostos ? 10 : 9}" class="px-4 py-10 text-center text-slate-400">Sin rutas para los filtros seleccionados.</td></tr>`;
-        if (foot) foot.textContent = '0 rutas';
+        _renderPaginacion(0, 1, 0, 0, 'rutas');
         return;
       }
       tbody.innerHTML = rutas.map(rt => `
@@ -793,37 +1210,53 @@
           _origenSel = b.getAttribute('data-ver-orig') || '';
           _destinoSel = b.getAttribute('data-ver-dest') || '';
           _vistaModo = 'items';
+          _paginaActual = 1;
           _actualizarEstilosBotones();
           cargarTransitoAlmacenes(true);
         });
       });
 
-      if (foot) foot.textContent = `Mostrando ${rutas.length} rutas de transferencia entre almacenes`;
+      _renderPaginacion(pgR.total, pgR.totalPags, pgR.ini, pgR.fin, 'rutas');
       return;
     }
 
     // 2. VISTA AGRUPADA POR GUIA / DOCUMENTO (NT / RQ)
     if (_vistaModo === 'documentos') {
-      const docs = _lastData.documentos || [];
+      let docsAll = _filtrarListaTrClient(_lastData.documentos || []);
+      docsAll = _aplicarSortLista(docsAll, {
+        doc: d => d.doc_label || '',
+        fecha: d => d.fecha_salida || '',
+        dias: d => Number(d.dias_transito || 0),
+        skus: d => Number(d.skus_unicos || 0),
+        env: d => Number(d.unidades_enviadas || 0),
+        rec: d => Number(d.unidades_recibidas || 0),
+        pend: d => Number(d.unidades_en_transito || 0),
+        val: d => Number(d.valor_usd || 0),
+        est: d => d.estado_transito || '',
+      });
+      const resEl = document.getElementById('tr-filtro-resumen');
+      if (resEl) resEl.textContent = `${docsAll.length.toLocaleString('en-US')} docs filtrados`;
+      const pg = _paginarLista(docsAll);
+      const docs = pg.slice;
       thead.innerHTML = `
         <tr>
-          <th class="px-3">${esRQ ? 'Requisicion (RQ)' : 'Transferencia / Guia'}</th>
-          <th class="px-2.5">Fecha / Dias</th>
-          <th class="px-3">Almacen Salida (Origen)</th>
-          <th class="px-3">Almacen Llegada (Destino)</th>
-          <th class="px-2 text-right">SKUs</th>
-          <th class="px-2 text-right">${esRQ ? 'Solicitado' : 'Enviado'}</th>
-          <th class="px-2 text-right">${esRQ ? 'Atendido' : 'Recibido'}</th>
-          <th class="px-2.5 text-right">${esRQ ? 'Pendiente' : 'En Camino'}</th>
-          ${verCostos ? '<th class="px-2.5 text-right">Valorizado USD</th>' : ''}
-          <th class="px-2.5 text-center">Estado</th>
-          <th class="px-2.5">Ref / Observacion</th>
-          <th class="px-2.5 text-center">Ficha</th>
+          <th data-tr-sort="doc" class="oc-th-sort px-3 whitespace-nowrap">${esRQ ? 'Requisición (RQ)' : 'Transferencia / Guía'}${_sortIcon('doc')}</th>
+          <th data-tr-sort="fecha" class="oc-th-sort px-2.5 whitespace-nowrap">Fecha / Días${_sortIcon('fecha')}</th>
+          <th class="px-3">Origen &rarr; Destino</th>
+          <th class="px-2.5">Asesor / Trazabilidad RQ</th>
+          <th data-tr-sort="skus" class="oc-th-sort px-2 text-right whitespace-nowrap">SKUs${_sortIcon('skus')}</th>
+          <th data-tr-sort="env" class="oc-th-sort px-2 text-right whitespace-nowrap">${esRQ ? 'Solic.' : 'Env.'}${_sortIcon('env')}</th>
+          <th data-tr-sort="rec" class="oc-th-sort px-2 text-right whitespace-nowrap">${esRQ ? 'Atend.' : 'Rec.'}${_sortIcon('rec')}</th>
+          <th data-tr-sort="pend" class="oc-th-sort px-2.5 text-right whitespace-nowrap">${esRQ ? 'Pend.' : 'Camino'}${_sortIcon('pend')}</th>
+          ${verCostos ? `<th data-tr-sort="val" class="oc-th-sort px-2.5 text-right whitespace-nowrap">Valor USD${_sortIcon('val')}</th>` : ''}
+          <th data-tr-sort="est" class="oc-th-sort px-2.5 text-center whitespace-nowrap">Estado${_sortIcon('est')}</th>
+          <th class="px-2.5">RQ PDF / Obs.</th>
         </tr>
       `;
+      _bindSortHeaders(thead);
       if (!docs.length) {
-        tbody.innerHTML = `<tr><td colspan="${verCostos ? 12 : 11}" class="px-4 py-12 text-center text-slate-400">Sin documentos para los filtros seleccionados.</td></tr>`;
-        if (foot) foot.textContent = '0 documentos';
+        tbody.innerHTML = `<tr><td colspan="${verCostos ? 11 : 10}" class="px-4 py-12 text-center text-slate-400">Sin documentos para los filtros seleccionados.</td></tr>`;
+        _renderPaginacion(0, 1, 0, 0, 'documentos');
         return;
       }
 
@@ -831,25 +1264,37 @@
         const diasCls = (!dc.es_recibido && dc.dias_transito > 7)
           ? 'text-rose-700 font-bold'
           : ((!dc.es_recibido && dc.dias_transito >= 3) ? 'text-amber-700 font-bold' : 'text-slate-500');
+        const rqClean = String(dc.nro_rq_raw || dc.requisicion_ref || '').replace(/^RQ-/i, '').trim();
+        const prioBadge = dc.prioridad_cod === '3'
+          ? '<span class="px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-bold">Muy Urgente</span>'
+          : (dc.prioridad_cod === '2' ? '<span class="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold">Urgente</span>' : '');
         return `
           <tr class="hover:bg-sky-50/60 transition">
             <td class="px-3 whitespace-nowrap">
-              <button type="button" data-doc-open="${_esc(dc.tipo_doc)}|${_esc(dc.nro_transferencia)}" class="tr-doc-link font-mono font-bold text-brand-dark hover:text-brand-teal hover:underline">${_esc(dc.doc_label)}</button>
-              ${dc.guia_remision ? `<div class="font-mono text-[10.5px] font-semibold text-sky-800">Guia: ${_esc(dc.guia_remision)}</div>` : ''}
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-doc-open="${_esc(dc.tipo_doc)}|${_esc(dc.nro_transferencia)}" class="tr-doc-link font-mono font-bold text-brand-dark hover:text-brand-teal hover:underline">${_esc(dc.doc_label)}</button>
+                ${esRQ && rqClean ? `<button type="button" data-tr-rq-pdf="${_esc(rqClean)}" class="tr-rq-pdf-btn px-1.5 py-0.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 text-[9px] font-extrabold transition" title="Ver PDF de RQ">PDF</button>` : ''}
+              </div>
+              ${dc.guia_remision ? `<div class="font-mono text-[10px] font-semibold text-sky-800">Guía: ${_esc(dc.guia_remision)}</div>` : ''}
               ${dc.nro_ingreso_destino ? `<div class="font-mono text-[10px] text-emerald-700">TII: NT-${_esc(dc.nro_ingreso_destino)}</div>` : ''}
+              <div class="flex items-center gap-1 mt-0.5">${prioBadge}${dc.unidad_negocio ? `<span class="text-[9px] text-slate-500 font-semibold">${_esc(dc.unidad_negocio)}</span>` : ''}</div>
             </td>
             <td class="px-2.5 whitespace-nowrap tabular-nums">
               <div class="text-slate-700 font-medium">${_esc(dc.fecha_salida)}</div>
-              <div class="text-[10.5px] ${diasCls}">${dc.es_recibido ? (dc.fecha_recepcion ? `Recib.: ${_esc(dc.fecha_recepcion)}` : `Completado (${dc.dias_transito}d)`) : `${dc.dias_transito} dia(s)`}</div>
+              <div class="text-[10.5px] ${diasCls}">${dc.es_recibido ? (dc.fecha_recepcion ? `Recib.: ${_esc(dc.fecha_recepcion)}` : `Completado (${dc.dias_transito}d)`) : `${dc.dias_transito} día(s)`}</div>
             </td>
             <td class="px-3 whitespace-nowrap">
-              <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono font-bold text-slate-800 text-[11px]">${_esc(dc.almacen_origen_cod)}</span>
-              <div class="text-[11px] text-slate-600 truncate max-w-[170px]">${_esc(dc.almacen_origen)}</div>
+              <div class="flex items-center gap-1">
+                <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono font-bold text-slate-800 text-[10.5px]">${_esc(dc.almacen_origen_cod)}</span>
+                <span class="text-sky-600 font-bold">&rarr;</span>
+                <span class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 font-mono font-bold text-brand-dark text-[10.5px]">${_esc(dc.almacen_destino_cod)}</span>
+              </div>
+              <div class="text-[10px] text-slate-500 truncate max-w-[200px]" title="${_esc(dc.almacen_origen)} → ${_esc(dc.almacen_destino)}">${_esc(dc.almacen_destino)}</div>
             </td>
-            <td class="px-3 whitespace-nowrap">
-              <span class="text-sky-600 font-bold">&rarr;</span>
-              <span class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 font-mono font-bold text-brand-dark text-[11px]">${_esc(dc.almacen_destino_cod)}</span>
-              <div class="text-[11px] text-slate-700 font-medium truncate max-w-[170px]">${_esc(dc.almacen_destino)}</div>
+            <td class="px-2.5 max-w-[225px] text-[10px] leading-tight">
+              ${dc.creador_rq ? `<div class="truncate text-slate-800 font-semibold" title="Asesor / Creador RQ: ${_esc(dc.creador_rq)}"><strong>RQ:</strong> ${_esc(dc.creador_rq)}</div>` : (dc.usuario_despacho ? `<div class="truncate text-slate-600"><strong>Desp:</strong> ${_esc(dc.usuario_despacho)}</div>` : '')}
+              ${dc.aprobador_rq ? `<div class="truncate text-emerald-700 font-semibold" title="Aprobador RQ: ${_esc(dc.aprobador_rq)}"><strong>Apr:</strong> ${_esc(dc.aprobador_rq)}</div>` : ''}
+              ${dc.clasificacion_desc ? `<div class="truncate text-sky-800">${_esc(dc.clasificacion_desc)}</div>` : ''}
             </td>
             <td class="px-2 text-right tabular-nums font-bold text-slate-800">${_fmtCant(dc.skus_unicos)}</td>
             <td class="px-2 text-right tabular-nums text-slate-700">${_fmtCant(dc.unidades_enviadas)}</td>
@@ -857,12 +1302,9 @@
             <td class="px-2.5 text-right tabular-nums font-extrabold ${dc.unidades_en_transito > 0 ? 'text-brand-teal' : 'text-slate-400'}">${_fmtCant(dc.unidades_en_transito)}</td>
             ${verCostos ? `<td class="px-2.5 text-right tabular-nums font-semibold text-emerald-700 whitespace-nowrap">${_fmtUsd(dc.valor_usd || 0)}</td>` : ''}
             <td class="px-2.5 text-center whitespace-nowrap">${_badgeEstadoTransito(dc)}</td>
-            <td class="px-2.5 max-w-[200px]">
-              ${dc.requisicion_ref && dc.tipo_doc !== 'RQ' ? `<div class="font-mono text-[10.5px] font-semibold text-indigo-700">${_esc(dc.requisicion_ref)}</div>` : ''}
-              <div class="text-[10.5px] text-slate-500 truncate" title="${_esc(dc.comentario)}">${_esc(dc.comentario || dc.usuario_despacho || '-')}</div>
-            </td>
-            <td class="px-2.5 text-center">
-              <button type="button" data-doc-open="${_esc(dc.tipo_doc)}|${_esc(dc.nro_transferencia)}" class="tr-doc-link px-2 py-1 rounded-md border border-sky-200 bg-sky-50 hover:bg-brand-teal hover:text-white text-brand-dark text-[11px] font-bold transition">Detalle</button>
+            <td class="px-2.5 max-w-[205px]">
+              ${!esRQ && rqClean ? `<div class="mb-0.5">${_renderRqBadgePdf(rqClean)}</div>` : ''}
+              <div class="text-[10px] text-slate-500 truncate" title="${_esc(dc.comentario)}">${_esc(dc.comentario || '-')}</div>
             </td>
           </tr>
         `;
@@ -874,34 +1316,51 @@
           abrirModalDocumentoTransferencia(td, nr);
         });
       });
-
-      if (foot) foot.textContent = `Mostrando ${docs.length.toLocaleString('en-US')} documentos de transferencia`;
+      tbody.querySelectorAll('.tr-rq-pdf-btn').forEach(b => {
+        b.addEventListener('click', () => abrirVisorPdfRqTransito(b.getAttribute('data-tr-rq-pdf'), false));
+      });
+      _renderPaginacion(pg.total, pg.totalPags, pg.ini, pg.fin, 'documentos');
       return;
     }
 
     // 3. VISTA DETALLE POR REPUESTO
-    const items = _lastData.items || [];
+    let itemsAll = _filtrarListaTrClient(_lastData.items || []);
+    itemsAll = _aplicarSortLista(itemsAll, {
+      doc: it => it.doc_label || '',
+      fecha: it => it.fecha_salida || '',
+      sku: it => it.codigo_repuesto || '',
+      env: it => Number(it.cantidad_enviada || 0),
+      rec: it => Number(it.cantidad_recibida || 0),
+      pend: it => Number(it.cantidad_en_transito || 0),
+      val: it => Number(it.valor_transito_usd || 0),
+      est: it => it.estado_transito || '',
+    });
+    const resEl = document.getElementById('tr-filtro-resumen');
+    if (resEl) resEl.textContent = `${itemsAll.length.toLocaleString('en-US')} líneas filtradas`;
+    const pg = _paginarLista(itemsAll);
+    const items = pg.slice;
     thead.innerHTML = `
       <tr>
-        <th class="px-2.5">${esRQ ? 'Requisicion (RQ)' : 'Transferencia / Guia'}</th>
-        <th class="px-2.5">${esRQ ? 'Fecha RQ / Espera' : 'Salida / Dias'}</th>
-        <th class="px-3">Salio de (Almacen Origen)</th>
-        <th class="px-3">Va hacia (Almacen Destino)</th>
-        <th class="px-3 min-w-[230px]">Codigo / Descripcion de Repuesto</th>
-        <th class="px-2 text-right">${esRQ ? 'Solicit.' : 'Enviado'}</th>
-        <th class="px-2 text-right">${esRQ ? 'Atend.' : 'Recibido'}</th>
-        <th class="px-2.5 text-right">${esRQ ? 'Por Desp.' : 'En Camino'}</th>
+        <th data-tr-sort="doc" class="oc-th-sort px-2.5 whitespace-nowrap">${esRQ ? 'Requisición (RQ)' : 'Transferencia / Guía'}${_sortIcon('doc')}</th>
+        <th data-tr-sort="fecha" class="oc-th-sort px-2.5 whitespace-nowrap">${esRQ ? 'Fecha RQ / Espera' : 'Salida / Días'}${_sortIcon('fecha')}</th>
+        <th class="px-3">Origen &rarr; Destino</th>
+        <th class="px-2.5">Asesor / Aprobador RQ</th>
+        <th data-tr-sort="sku" class="oc-th-sort px-3 min-w-[215px]">Código / Descripción Repuesto${_sortIcon('sku')}</th>
+        <th data-tr-sort="env" class="oc-th-sort px-2 text-right whitespace-nowrap">${esRQ ? 'Solic.' : 'Env.'}${_sortIcon('env')}</th>
+        <th data-tr-sort="rec" class="oc-th-sort px-2 text-right whitespace-nowrap">${esRQ ? 'Atend.' : 'Rec.'}${_sortIcon('rec')}</th>
+        <th data-tr-sort="pend" class="oc-th-sort px-2.5 text-right whitespace-nowrap">${esRQ ? 'Por Desp.' : 'Camino'}${_sortIcon('pend')}</th>
         ${esRQ ? '<th class="px-2 text-right" title="Stock disponible actual en el almacen de salida">Disp. Orig.</th>' : ''}
-        ${verCostos ? '<th class="px-2.5 text-right">Costo USD</th>' : ''}
-        <th class="px-2.5 text-center">Estado</th>
-        <th class="px-2.5">RQ / Motivo</th>
+        ${verCostos ? `<th data-tr-sort="val" class="oc-th-sort px-2.5 text-right whitespace-nowrap">Costo USD${_sortIcon('val')}</th>` : ''}
+        <th data-tr-sort="est" class="oc-th-sort px-2.5 text-center whitespace-nowrap">Estado${_sortIcon('est')}</th>
+        <th class="px-2.5">RQ PDF / Motivo</th>
       </tr>
     `;
+    _bindSortHeaders(thead);
 
     const totalCols = (verCostos ? 11 : 10) + (esRQ ? 1 : 0);
     if (!items.length) {
       tbody.innerHTML = `<tr><td colspan="${totalCols}" class="px-4 py-12 text-center text-slate-400">No hay registros de transferencia para los filtros seleccionados.</td></tr>`;
-      if (foot) foot.textContent = '0 registros';
+      _renderPaginacion(0, 1, 0, 0, 'líneas de repuestos');
       return;
     }
 
@@ -909,50 +1368,55 @@
       const diasCls = (!it.es_recibido && it.dias_transito > 7)
         ? 'text-rose-700 font-bold'
         : ((!it.es_recibido && it.dias_transito >= 3) ? 'text-amber-700 font-bold' : 'text-slate-500');
-      const rqClean = String(it.requisicion_ref || '').replace(/^RQ-/i, '').trim();
+      const rqClean = String(it.nro_rq_raw || it.requisicion_ref || '').replace(/^RQ-/i, '').trim();
+      const prioBadge = it.prioridad_cod === '3'
+        ? '<span class="px-1 py-0.2 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-bold">Muy Urg.</span>'
+        : (it.prioridad_cod === '2' ? '<span class="px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold">Urgente</span>' : '');
       return `
         <tr class="hover:bg-sky-50/60 transition">
           <td class="px-2.5 whitespace-nowrap">
-            <button type="button" data-doc-open="${_esc(it.tipo_doc)}|${_esc(it.nro_transferencia)}" title="Abrir detalle completo del documento" class="tr-doc-link font-mono font-bold text-slate-900 hover:text-brand-teal hover:underline text-left">${_esc(it.doc_label || (it.tipo_doc + '-' + it.nro_transferencia))}</button>
-            ${!esRQ ? (it.guia_remision ? `<div class="font-mono text-[10.5px] font-semibold text-sky-800">Guia: ${_esc(it.guia_remision)}</div>` : '<div class="text-[10px] text-slate-400">Sin guia</div>') : `<div class="text-[10px] text-purple-700 font-semibold">Solicita: ${_esc(it.usuario_despacho || '-')}</div>`}
-            ${it.nro_ingreso_destino ? `<div class="font-mono text-[10px] text-emerald-700">Ingreso: NT-${_esc(it.nro_ingreso_destino)}</div>` : ''}
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-doc-open="${_esc(it.tipo_doc)}|${_esc(it.nro_transferencia)}" class="tr-doc-link font-mono font-bold text-slate-900 hover:text-brand-teal hover:underline text-left">${_esc(it.doc_label || (it.tipo_doc + '-' + it.nro_transferencia))}</button>
+              ${esRQ && rqClean ? `<button type="button" data-tr-rq-pdf="${_esc(rqClean)}" class="tr-rq-pdf-btn px-1.5 py-0.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 text-[9px] font-extrabold transition" title="Ver PDF de RQ">PDF</button>` : ''}
+            </div>
+            ${!esRQ ? (it.guia_remision ? `<div class="font-mono text-[10px] font-semibold text-sky-800">Guía: ${_esc(it.guia_remision)}</div>` : '<div class="text-[10px] text-slate-400">Sin guía</div>') : ''}
+            ${it.nro_ingreso_destino ? `<div class="font-mono text-[10px] text-emerald-700">TII: NT-${_esc(it.nro_ingreso_destino)}</div>` : ''}
+            <div class="flex items-center gap-1 mt-0.5">${prioBadge}${it.unidad_negocio ? `<span class="text-[9px] text-slate-500 font-semibold">${_esc(it.unidad_negocio)}</span>` : ''}</div>
           </td>
           <td class="px-2.5 whitespace-nowrap tabular-nums">
             <div class="text-slate-700 font-medium">${_esc(it.fecha_salida)}</div>
-            <div class="text-[10.5px] ${diasCls}">${it.es_recibido ? (it.fecha_recepcion ? `Recib.: ${_esc(it.fecha_recepcion)} (${it.dias_transito}d)` : 'Completado') : `${it.dias_transito} dia(s) ${esRQ ? 'en espera' : 'en camino'}`}</div>
+            <div class="text-[10px] ${diasCls}">${it.es_recibido ? (it.fecha_recepcion ? `Recib.: ${_esc(it.fecha_recepcion)} (${it.dias_transito}d)` : 'Completado') : `${it.dias_transito}d ${esRQ ? 'espera' : 'camino'}`}</div>
           </td>
           <td class="px-3 whitespace-nowrap">
-            <div class="inline-flex items-center gap-1">
-              <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono font-bold text-slate-800 text-[11px]">${_esc(it.almacen_origen_cod)}</span>
-            </div>
-            <div class="text-[11px] text-slate-600 truncate max-w-[175px]" title="${_esc(it.almacen_origen)}">${_esc(it.almacen_origen)}</div>
-          </td>
-          <td class="px-3 whitespace-nowrap">
-            <div class="inline-flex items-center gap-1">
+            <div class="flex items-center gap-1">
+              <span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono font-bold text-slate-800 text-[10.5px]">${_esc(it.almacen_origen_cod)}</span>
               <span class="text-sky-600 font-bold">&rarr;</span>
-              <span class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 font-mono font-bold text-brand-dark text-[11px]">${_esc(it.almacen_destino_cod)}</span>
+              <span class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 font-mono font-bold text-brand-dark text-[10.5px]">${_esc(it.almacen_destino_cod)}</span>
             </div>
-            <div class="text-[11px] text-slate-700 font-medium truncate max-w-[175px]" title="${_esc(it.almacen_destino)}">${_esc(it.almacen_destino)}</div>
+            <div class="text-[10px] text-slate-500 truncate max-w-[185px]" title="${_esc(it.almacen_origen)} → ${_esc(it.almacen_destino)}">${_esc(it.almacen_destino)}</div>
           </td>
-          <td class="px-3 max-w-[290px]">
+          <td class="px-2.5 max-w-[205px] text-[10px] leading-tight">
+            ${it.creador_rq ? `<div class="truncate text-slate-800 font-semibold" title="Asesor / Creador RQ: ${_esc(it.creador_rq)}"><strong>RQ:</strong> ${_esc(it.creador_rq)}</div>` : (it.usuario_despacho ? `<div class="truncate text-slate-600"><strong>Desp:</strong> ${_esc(it.usuario_despacho)}</div>` : '')}
+            ${it.aprobador_rq ? `<div class="truncate text-emerald-700 font-semibold" title="Aprobador RQ: ${_esc(it.aprobador_rq)}"><strong>Apr:</strong> ${_esc(it.aprobador_rq)}</div>` : ''}
+          </td>
+          <td class="px-3 max-w-[260px]">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <button type="button" data-sku-live="${_esc(it.codigo_repuesto)}" title="Ver Stock Multialmacen en vivo de este repuesto" class="tr-sku-link font-mono font-bold text-brand-dark hover:text-brand-teal hover:underline text-left">${_esc(it.codigo_repuesto)}</button>
-              <span class="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-500 font-semibold">${_esc(it.unidad)}</span>
-              ${it.linea ? `<span class="text-[10px] text-slate-400 truncate max-w-[120px]">${_esc(it.linea)}</span>` : ''}
+              <button type="button" data-sku-live="${_esc(it.codigo_repuesto)}" class="tr-sku-link font-mono font-bold text-brand-dark hover:text-brand-teal hover:underline text-left">${_esc(it.codigo_repuesto)}</button>
+              <span class="text-[10px] px-1 rounded bg-slate-100 text-slate-500 font-semibold">${_esc(it.unidad)}</span>
             </div>
-            <div class="text-[11px] text-slate-600 truncate" title="${_esc(it.descripcion_repuesto)}">${_esc(it.descripcion_repuesto)}</div>
+            <div class="text-[10.5px] text-slate-600 truncate" title="${_esc(it.descripcion_repuesto)}">${_esc(it.descripcion_repuesto)}</div>
           </td>
           <td class="px-2 text-right tabular-nums text-slate-700 font-medium">${_fmtCant(it.cantidad_enviada)}</td>
           <td class="px-2 text-right tabular-nums ${it.cantidad_recibida > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-400'}">${_fmtCant(it.cantidad_recibida)}</td>
           <td class="px-2.5 text-right tabular-nums">
-            <span class="inline-block min-w-[44px] px-1.5 py-0.5 rounded ${it.cantidad_en_transito > 0 ? 'bg-sky-50 text-brand-dark border border-sky-200 font-extrabold' : 'text-slate-400'}">${_fmtCant(it.cantidad_en_transito)}</span>
+            <span class="inline-block min-w-[40px] px-1.5 py-0.5 rounded ${it.cantidad_en_transito > 0 ? 'bg-sky-50 text-brand-dark border border-sky-200 font-extrabold' : 'text-slate-400'}">${_fmtCant(it.cantidad_en_transito)}</span>
           </td>
           ${esRQ ? `<td class="px-2 text-right tabular-nums font-semibold ${(it.stock_origen_disp || 0) >= it.cantidad_en_transito ? 'text-emerald-700' : 'text-rose-600'}">${_fmtCant(it.stock_origen_disp || 0)}</td>` : ''}
           ${verCostos ? `<td class="px-2.5 text-right tabular-nums font-semibold text-slate-800 whitespace-nowrap">${_fmtUsd(it.valor_transito_usd || 0)}</td>` : ''}
           <td class="px-2.5 text-center whitespace-nowrap">${_badgeEstadoTransito(it)}</td>
-          <td class="px-2.5 max-w-[210px]">
-            ${!esRQ && rqClean ? `<button type="button" data-doc-open="RQ|${_esc(rqClean)}" class="tr-doc-link block font-mono text-[10.5px] font-semibold text-indigo-700 hover:underline">${_esc(it.requisicion_ref)}</button>` : ''}
-            <div class="text-[10.5px] text-slate-500 truncate" title="${_esc(it.comentario)}">${_esc(it.comentario || it.usuario_despacho || '-')}</div>
+          <td class="px-2.5 max-w-[205px]">
+            ${!esRQ && rqClean ? `<div class="mb-0.5">${_renderRqBadgePdf(rqClean)}</div>` : ''}
+            <div class="text-[10px] text-slate-500 truncate" title="${_esc(it.comentario)}">${_esc(it.comentario || '-')}</div>
           </td>
         </tr>
       `;
@@ -961,28 +1425,39 @@
     tbody.querySelectorAll('.tr-sku-link').forEach(b => {
       b.addEventListener('click', () => {
         const sku = b.getAttribute('data-sku-live');
-        if (sku && typeof window.abrirConsultaItem === 'function') {
-          window.abrirConsultaItem(sku);
-        }
+        if (sku && typeof window.abrirConsultaItem === 'function') window.abrirConsultaItem(sku);
       });
     });
-
     tbody.querySelectorAll('.tr-doc-link').forEach(b => {
       b.addEventListener('click', () => {
         const [td, nr] = (b.getAttribute('data-doc-open') || '').split('|');
         abrirModalDocumentoTransferencia(td, nr);
       });
     });
+    tbody.querySelectorAll('.tr-rq-pdf-btn').forEach(b => {
+      b.addEventListener('click', () => abrirVisorPdfRqTransito(b.getAttribute('data-tr-rq-pdf'), false));
+    });
 
-    if (foot) {
-      foot.textContent = `Mostrando ${items.length.toLocaleString('en-US')} lineas de repuestos (${(_lastData.kpis?.total_transferencias || 0).toLocaleString('en-US')} documentos)`;
-    }
+    _renderPaginacion(pg.total, pg.totalPags, pg.ini, pg.fin, 'líneas de repuestos');
   }
 
   async function exportarTransitoAlmacenesExcel() {
     const qs = _construirQueryParams();
+    if (_creadorRqSel) qs.set('creador_rq', _creadorRqSel);
+    if (_rqEstadoFiltro && _rqEstadoFiltro !== 'todas') qs.set('rq_estado', _rqEstadoFiltro);
+    if (_prioFiltro) qs.set('prioridad', _prioFiltro);
+    if (_unegFiltro) qs.set('unidad_negocio', _unegFiltro);
+
+    const esRQ = _estadoActivo === 'rq_pendientes';
+    const filtrosAct = [];
+    if (_rqEstadoFiltro !== 'todas') filtrosAct.push(`Status: ${_rqEstadoFiltro}`);
+    if (_creadorRqSel) filtrosAct.push(`Asesor: ${_creadorRqSel.split(',')[0]}`);
+    if (_prioFiltro) filtrosAct.push(_prioFiltro === '3' ? 'Muy Urg.' : (_prioFiltro === '2' ? 'Urgente' : 'Normal'));
+    if (_unegFiltro) filtrosAct.push(_unegFiltro);
+    const tagTxt = filtrosAct.length ? ` (${filtrosAct.join(' · ')})` : '';
+
     if (typeof window.mostrarToast === 'function') {
-      window.mostrarToast('Generando Excel de Transferencias entre Almacenes (3 hojas)...', 'info');
+      window.mostrarToast(`Generando Excel de ${esRQ ? 'Requisiciones de Traslado' : 'Tránsito de Almacenes'}${tagTxt}...`, 'info');
     }
     try {
       const token = localStorage.getItem('tc_auth_token') || '';
@@ -999,7 +1474,7 @@
       }
       const disp = res.headers.get('Content-Disposition') || '';
       const mFn = disp.match(/filename\*?=(?:UTF-8''|"?)([^";]+)/i);
-      const fileName = (mFn && mFn[1]) ? decodeURIComponent(mFn[1].replace(/"/g, '').trim()) : 'Transferencias_Entre_Almacenes.xlsx';
+      const fileName = (mFn && mFn[1]) ? decodeURIComponent(mFn[1].replace(/"/g, '').trim()) : (esRQ ? 'Requisiciones_Traslado.xlsx' : 'Transito_Almacenes.xlsx');
 
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -1011,11 +1486,11 @@
       a.remove();
       URL.revokeObjectURL(url);
       if (typeof window.mostrarToast === 'function') {
-        window.mostrarToast('Excel de Transferencias entre Almacenes descargado.', 'ok');
+        window.mostrarToast(`Excel descargado: ${fileName}`, 'ok');
       }
     } catch (err) {
-      if (typeof window.mostrarToast === 'function') window.mostrarToast('Error exportando Transferencias: ' + (err.message || err), 'err');
-      else alert('Error exportando Transferencias: ' + (err.message || err));
+      if (typeof window.mostrarToast === 'function') window.mostrarToast('Error exportando Excel: ' + (err.message || err), 'err');
+      else alert('Error exportando Excel: ' + (err.message || err));
     }
   }
 

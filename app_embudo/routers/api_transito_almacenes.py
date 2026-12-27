@@ -3,7 +3,7 @@ import re
 import time
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from app_embudo.core.security import DataScope, get_data_scope, require_roles
 from app_embudo.integrations.spring_erp import open_spring_connection
@@ -34,6 +34,23 @@ ALMACENES_HERR_INSUMOS_SET = {
 
 LINEAS_NO_REPUESTOS_SET = {
     "03", "04", "05", "07", "08", "09", "10", "11", "12", "13", "14", "18", "22", "MCNA",
+}
+
+ESTADO_RQ_MAP = {
+    "PR": "En Preparación",
+    "RV": "Revisada",
+    "RE": "Rechazada",
+    "AP": "Aprobada",
+    "CO": "Completada",
+    "CE": "Cerrada",
+    "AN": "Anulada",
+    "CA": "Anulada",
+}
+
+PRIORIDAD_MAP = {
+    "3": "Muy Urgente",
+    "2": "Urgente",
+    "1": "Normal",
 }
 
 
@@ -163,7 +180,15 @@ def _consultar_requisiciones_pendientes_spring(
             ISNULL(rd.CantidadPedida, 0) AS CantidadPedida,
             ISNULL(rd.CantidadRecibida, 0) AS CantidadAtendida,
             ISNULL(m.PrecioUnitarioDolares, 0) AS CostoMastUSD,
-            ISNULL(st_orig.StockOrigDisp, 0) AS StockOrigenDisp
+            ISNULL(st_orig.StockOrigDisp, 0) AS StockOrigenDisp,
+            LTRIM(RTRIM(ISNULL(p_prep.NombreCompleto, rc.UltimoUsuario))) AS CreadorRQ,
+            LTRIM(RTRIM(ISNULL(p_rev.NombreCompleto, ''))) AS RevisorRQ,
+            LTRIM(RTRIM(ISNULL(p_apr.NombreCompleto, ''))) AS AprobadorRQ,
+            rc.FechaRevision,
+            LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, '1'))) AS PrioCod,
+            LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNeg,
+            LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(rc.CentroCosto, '')))) AS CCDesc,
+            LTRIM(RTRIM(ISNULL(cro.DescripcionLocal, ISNULL(rc.Clasificacion, '')))) AS ClasifDesc
         FROM WH_Requisiciones rc WITH (NOLOCK)
         INNER JOIN WH_RequisicionDetalle rd WITH (NOLOCK)
             ON rd.CompaniaSocio = rc.CompaniaSocio
@@ -172,6 +197,16 @@ def _consultar_requisiciones_pendientes_spring(
             ON ao.AlmacenCodigo = rc.AlmacenCodigo
         LEFT JOIN WH_AlmacenMast ad WITH (NOLOCK)
             ON ad.AlmacenCodigo = rc.DireccionDestino
+        LEFT JOIN PersonaMast p_prep WITH (NOLOCK)
+            ON p_prep.Persona = rc.PreparadaPor
+        LEFT JOIN PersonaMast p_rev WITH (NOLOCK)
+            ON p_rev.Persona = rc.RevisadaPor
+        LEFT JOIN PersonaMast p_apr WITH (NOLOCK)
+            ON p_apr.Persona = rc.AprobadaPor
+        LEFT JOIN AC_CostCenterMst cc_m WITH (NOLOCK)
+            ON cc_m.CostCenter = COALESCE(NULLIF(rc.DefaultPrime, ''), rc.CentroCosto)
+        LEFT JOIN WH_ClasificacionRequOrden cro WITH (NOLOCK)
+            ON cro.Clasificacion = rc.Clasificacion AND cro.RequisicionOrdenCompraFlag = 'R'
         LEFT JOIN WH_ItemMast m WITH (NOLOCK)
             ON m.Item = rd.Item
         LEFT JOIN WH_ClaseLinea cl WITH (NOLOCK)
@@ -222,6 +257,16 @@ def _consultar_requisiciones_pendientes_spring(
         cant_pend = round(max(0.0, cant_ped - cant_ate), 2)
         costo_u = round(_to_float(r[23]), 2)
         stock_orig_disp = round(_to_float(r[24]), 2)
+        creador_rq = _clean_str(r[25]) or usuario
+        revisor_rq = _clean_str(r[26])
+        aprobador_rq = _clean_str(r[27])
+        f_rev_dt = _fmt_dt(r[28])
+        prio_cod = _clean_str(r[29]) or "1"
+        unid_neg = _clean_str(r[30]).upper()
+        cc_desc = _clean_str(r[31])
+        clasif_desc = _clean_str(r[32])
+        prio_lbl = PRIORIDAD_MAP.get(prio_cod, "Normal")
+        est_rq_lbl = ESTADO_RQ_MAP.get(est_cab, est_cab or "Activa")
 
         if cant_pend <= 0:
             continue
@@ -255,8 +300,8 @@ def _consultar_requisiciones_pendientes_spring(
         ref_doc = f"RQ-{nro_rq}"
         if q_f:
             haystack = (
-                f"{nro_rq} {ref_doc} {clasif} {orig_cod} {orig_desc} {dest_cod} {dest_desc} "
-                f"{sku} {desc_rep} {nro_parte} {linea_desc} {comentario} {usuario}"
+                f"{nro_rq} {ref_doc} {clasif} {clasif_desc} {orig_cod} {orig_desc} {dest_cod} {dest_desc} "
+                f"{sku} {desc_rep} {nro_parte} {linea_desc} {comentario} {usuario} {creador_rq} {aprobador_rq} {revisor_rq} {unid_neg} {cc_desc} {prio_lbl}"
             ).lower()
             if q_f not in haystack:
                 continue
@@ -266,10 +311,12 @@ def _consultar_requisiciones_pendientes_spring(
             "transaccion_cod": clasif,
             "tipo_doc": "RQ",
             "nro_transferencia": nro_rq,
+            "nro_rq_raw": nro_rq,
             "doc_label": f"RQ-{nro_rq}",
             "fecha_salida": f_prep_dt,
             "fecha_dia": f_prep_d,
             "fecha_aprobacion": f_aprob_dt,
+            "fecha_revision": f_rev_dt,
             "dias_transito": dias_esp,
             "almacen_origen_cod": orig_cod,
             "almacen_origen": orig_desc,
@@ -285,6 +332,16 @@ def _consultar_requisiciones_pendientes_spring(
             "usuario_recepcion": "",
             "recibido_por": "",
             "usuario_despacho": usuario,
+            "creador_rq": creador_rq,
+            "revisor_rq": revisor_rq,
+            "aprobador_rq": aprobador_rq,
+            "prioridad_cod": prio_cod,
+            "prioridad_lbl": prio_lbl,
+            "unidad_negocio": unid_neg,
+            "centro_costo_desc": cc_desc,
+            "clasificacion_desc": clasif_desc,
+            "estado_rq_cod": est_cab,
+            "estado_rq_lbl": est_rq_lbl,
             "comentario": comentario,
             "secuencia": sec,
             "codigo_repuesto": sku,
@@ -482,7 +539,18 @@ def _consultar_transito_spring(
                     ISNULL(d.MontoTotalDolares, 0) AS CostoTotalUSD,
                     ISNULL(m.PrecioUnitarioDolares, 0) AS CostoMastUSD,
                     h_in.FechaDocumento AS FechaRecepcion,
-                    LTRIM(RTRIM(ISNULL(h_in.UltimoUsuario, ''))) AS UsuarioRecepcion
+                    LTRIM(RTRIM(ISNULL(h_in.UltimoUsuario, ''))) AS UsuarioRecepcion,
+                    LTRIM(RTRIM(ISNULL(rc.RequisicionNumero, ''))) AS NroRQRaw,
+                    LTRIM(RTRIM(ISNULL(rc.Estado, ''))) AS EstadoRQ,
+                    rc.FechaAprobacion AS FechaAprobRQ,
+                    rc.FechaRevision AS FechaRevRQ,
+                    LTRIM(RTRIM(ISNULL(p_prep.NombreCompleto, ISNULL(rc.UltimoUsuario, '')))) AS CreadorRQ,
+                    LTRIM(RTRIM(ISNULL(p_rev.NombreCompleto, ''))) AS RevisorRQ,
+                    LTRIM(RTRIM(ISNULL(p_apr.NombreCompleto, ''))) AS AprobadorRQ,
+                    LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, ''))) AS PrioCod,
+                    LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNeg,
+                    LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(rc.CentroCosto, '')))) AS CCDesc,
+                    LTRIM(RTRIM(ISNULL(cro.DescripcionLocal, ISNULL(rc.Clasificacion, '')))) AS ClasifDesc
                 FROM WH_TransaccionHeader h WITH (NOLOCK)
                 INNER JOIN WH_TransaccionDetalle d WITH (NOLOCK)
                     ON d.CompaniaSocio = h.CompaniaSocio
@@ -496,6 +564,21 @@ def _consultar_transito_spring(
                              THEN h.AlmacenTraslado
                              ELSE h.TransferenciaAlmacenCodigo END
                     )
+                LEFT JOIN WH_Requisiciones rc WITH (NOLOCK)
+                    ON rc.CompaniaSocio = h.CompaniaSocio
+                   AND LTRIM(RTRIM(ISNULL(h.ReferenciaTipoDocumento, ''))) = 'RQ'
+                   AND LTRIM(RTRIM(ISNULL(h.ReferenciaNumeroDocumento, ''))) <> ''
+                   AND rc.RequisicionNumero = h.ReferenciaNumeroDocumento
+                LEFT JOIN PersonaMast p_prep WITH (NOLOCK)
+                    ON p_prep.Persona = rc.PreparadaPor
+                LEFT JOIN PersonaMast p_rev WITH (NOLOCK)
+                    ON p_rev.Persona = rc.RevisadaPor
+                LEFT JOIN PersonaMast p_apr WITH (NOLOCK)
+                    ON p_apr.Persona = rc.AprobadaPor
+                LEFT JOIN AC_CostCenterMst cc_m WITH (NOLOCK)
+                    ON cc_m.CostCenter = COALESCE(NULLIF(rc.DefaultPrime, ''), rc.CentroCosto)
+                LEFT JOIN WH_ClasificacionRequOrden cro WITH (NOLOCK)
+                    ON cro.Clasificacion = rc.Clasificacion AND cro.RequisicionOrdenCompraFlag = 'R'
                 LEFT JOIN WH_ItemMast m WITH (NOLOCK)
                     ON m.Item = d.Item
                 LEFT JOIN WH_ClaseLinea cl WITH (NOLOCK)
@@ -569,6 +652,19 @@ def _consultar_transito_spring(
 
                 fecha_rec = _fmt_dt(r[34]) if trans_cod != "TRA" else fecha_dt
                 usuario_rec = _clean_str(r[35])
+                nro_rq_raw = _clean_str(r[36]) if len(r) > 36 else ""
+                est_rq_cod = _clean_str(r[37]).upper() if len(r) > 37 else ""
+                f_apr_rq = _fmt_dt(r[38]) if len(r) > 38 else ""
+                f_rev_rq = _fmt_dt(r[39]) if len(r) > 39 else ""
+                creador_rq = _clean_str(r[40]) if len(r) > 40 else ""
+                revisor_rq = _clean_str(r[41]) if len(r) > 41 else ""
+                aprobador_rq = _clean_str(r[42]) if len(r) > 42 else ""
+                prio_cod = _clean_str(r[43]) if len(r) > 43 else ""
+                unid_neg = _clean_str(r[44]).upper() if len(r) > 44 else ""
+                cc_desc = _clean_str(r[45]) if len(r) > 45 else ""
+                clasif_desc = _clean_str(r[46]) if len(r) > 46 else ""
+                est_rq_lbl = ESTADO_RQ_MAP.get(est_rq_cod, est_rq_cod) if est_rq_cod else ""
+                prio_lbl = PRIORIDAD_MAP.get(prio_cod, "Normal") if prio_cod else ""
 
                 es_no_rep = _es_no_repuesto_transferencia(orig_cod, dest_cod, linea_cod, linea)
                 if solo_rep_b and es_no_rep:
@@ -599,11 +695,14 @@ def _consultar_transito_spring(
                     semaforo = "normal"
 
                 ref_doc = f"{ref_tipo}-{ref_nro}" if (ref_tipo and ref_nro) else (ref_nro or "")
+                if not nro_rq_raw and ref_tipo.upper() == "RQ" and ref_nro:
+                    nro_rq_raw = ref_nro
 
                 if q_f:
                     haystack = (
-                        f"{nro_tr} {guia} {ref_doc} {orig_cod} {orig_desc} {dest_cod} {dest_desc} "
-                        f"{sku} {desc_rep} {nro_parte} {linea} {comentario} {usuario} {usuario_rec} {recibido_por} {nro_tii}"
+                        f"{nro_tr} {guia} {ref_doc} {nro_rq_raw} {orig_cod} {orig_desc} {dest_cod} {dest_desc} "
+                        f"{sku} {desc_rep} {nro_parte} {linea} {comentario} {usuario} {usuario_rec} {recibido_por} {nro_tii} "
+                        f"{creador_rq} {aprobador_rq} {revisor_rq} {unid_neg} {cc_desc} {clasif_desc} {prio_lbl}"
                     ).lower()
                     if q_f not in haystack:
                         continue
@@ -613,10 +712,12 @@ def _consultar_transito_spring(
                     "transaccion_cod": trans_cod,
                     "tipo_doc": tipo_doc,
                     "nro_transferencia": nro_tr,
+                    "nro_rq_raw": nro_rq_raw,
                     "doc_label": f"{tipo_doc}-{nro_tr}",
                     "fecha_salida": fecha_dt,
                     "fecha_dia": fecha_d,
-                    "fecha_aprobacion": "",
+                    "fecha_aprobacion": f_apr_rq,
+                    "fecha_revision": f_rev_rq,
                     "dias_transito": dias_tr,
                     "almacen_origen_cod": orig_cod,
                     "almacen_origen": orig_desc,
@@ -632,6 +733,16 @@ def _consultar_transito_spring(
                     "usuario_recepcion": usuario_rec,
                     "recibido_por": recibido_por,
                     "usuario_despacho": usuario,
+                    "creador_rq": creador_rq,
+                    "revisor_rq": revisor_rq,
+                    "aprobador_rq": aprobador_rq,
+                    "prioridad_cod": prio_cod,
+                    "prioridad_lbl": prio_lbl,
+                    "unidad_negocio": unid_neg,
+                    "centro_costo_desc": cc_desc,
+                    "clasificacion_desc": clasif_desc,
+                    "estado_rq_cod": est_rq_cod,
+                    "estado_rq_lbl": est_rq_lbl,
                     "comentario": comentario,
                     "secuencia": sec,
                     "codigo_repuesto": sku,
@@ -649,7 +760,7 @@ def _consultar_transito_spring(
                     "es_recibido": es_recibido,
                     "es_rq_pendiente": False,
                     "es_no_repuesto": es_no_rep,
-                    "estado_cabecera": "PR",
+                    "estado_cabecera": est_rq_cod or "PR",
                     "estado_transito": estado_lbl,
                     "semaforo": semaforo,
                 }
@@ -735,8 +846,11 @@ def _consultar_transito_spring(
                 "transaccion_cod": it["transaccion_cod"],
                 "tipo_doc": it["tipo_doc"],
                 "nro_transferencia": it["nro_transferencia"],
+                "nro_rq_raw": it.get("nro_rq_raw", ""),
                 "doc_label": it["doc_label"],
                 "fecha_salida": it["fecha_salida"],
+                "fecha_aprobacion": it.get("fecha_aprobacion", ""),
+                "fecha_revision": it.get("fecha_revision", ""),
                 "dias_transito": it["dias_transito"],
                 "almacen_origen_cod": it["almacen_origen_cod"],
                 "almacen_origen": it["almacen_origen"],
@@ -750,6 +864,17 @@ def _consultar_transito_spring(
                 "usuario_despacho": it["usuario_despacho"],
                 "usuario_recepcion": it["usuario_recepcion"],
                 "recibido_por": it["recibido_por"],
+                "creador_rq": it.get("creador_rq", ""),
+                "revisor_rq": it.get("revisor_rq", ""),
+                "aprobador_rq": it.get("aprobador_rq", ""),
+                "prioridad_cod": it.get("prioridad_cod", ""),
+                "prioridad_lbl": it.get("prioridad_lbl", ""),
+                "unidad_negocio": it.get("unidad_negocio", ""),
+                "centro_costo_desc": it.get("centro_costo_desc", ""),
+                "clasificacion_desc": it.get("clasificacion_desc", ""),
+                "estado_rq_cod": it.get("estado_rq_cod", ""),
+                "estado_rq_lbl": it.get("estado_rq_lbl", ""),
+                "estado_cabecera": it.get("estado_cabecera", ""),
                 "comentario": it["comentario"],
                 "es_recibido": it["es_recibido"],
                 "es_rq_pendiente": it["es_rq_pendiente"],
@@ -828,6 +953,16 @@ def _consultar_transito_spring(
     if ver_costos:
         kpis["valor_transito_usd"] = val_transito_usd
 
+    creadores_cnt = {}
+    unidades_cnt = {}
+    for d_c in documentos:
+        cr_n = _clean_str(d_c.get("creador_rq"))
+        if cr_n:
+            creadores_cnt[cr_n] = creadores_cnt.get(cr_n, 0) + 1
+        un_n = _clean_str(d_c.get("unidad_negocio")).upper()
+        if un_n:
+            unidades_cnt[un_n] = unidades_cnt.get(un_n, 0) + 1
+
     filtros_disponibles = {
         "origenes": [
             {"codigo": k, "descripcion": v}
@@ -836,6 +971,14 @@ def _consultar_transito_spring(
         "destinos": [
             {"codigo": k, "descripcion": v}
             for k, v in sorted(almacenes_destino_map.items(), key=lambda kv: kv[0])
+        ],
+        "creadores": [
+            {"nombre": k, "docs": v}
+            for k, v in sorted(creadores_cnt.items(), key=lambda kv: kv[0])
+        ],
+        "unidades": [
+            {"codigo": k, "docs": v}
+            for k, v in sorted(unidades_cnt.items(), key=lambda kv: kv[0])
         ],
     }
 
@@ -855,6 +998,248 @@ def _consultar_transito_spring(
     }
 
 
+def _recalcular_resumen_transito(items: list, *, est_norm: str, ver_costos: bool, rq_kpis_extra: dict):
+    umbral_demora = 5 if est_norm == "rq_pendientes" else 7
+    docs_unicos = {it["doc_label"] for it in items}
+    skus_unicos = {it["codigo_repuesto"] for it in items if it.get("codigo_repuesto")}
+    und_transito = round(sum(float(it.get("cantidad_en_transito") or 0.0) for it in items), 2)
+    und_enviadas = round(sum(float(it.get("cantidad_enviada") or 0.0) for it in items), 2)
+    und_recibidas = round(sum(float(it.get("cantidad_recibida") or 0.0) for it in items), 2)
+    docs_demorados = {
+        it["doc_label"]
+        for it in items
+        if (not it.get("es_recibido")) and int(it.get("dias_transito") or 0) > umbral_demora
+    }
+    val_transito_usd = (
+        round(sum(float(it.get("valor_transito_usd") or 0.0) for it in items), 2)
+        if ver_costos
+        else 0.0
+    )
+
+    rutas_acc = {}
+    docs_acc = {}
+    asesores_acc = {}
+
+    for it in items:
+        rk = (it["almacen_origen_cod"], it["almacen_destino_cod"])
+        if rk not in rutas_acc:
+            rutas_acc[rk] = {
+                "origen_cod": it["almacen_origen_cod"],
+                "origen_desc": it["almacen_origen"],
+                "destino_cod": it["almacen_destino_cod"],
+                "destino_desc": it["almacen_destino"],
+                "docs_set": set(),
+                "docs_dem_set": set(),
+                "skus_set": set(),
+                "lineas": 0,
+                "unidades_enviadas": 0.0,
+                "unidades_recibidas": 0.0,
+                "unidades_en_transito": 0.0,
+                "valor_usd": 0.0,
+                "max_dias": 0,
+                "sum_dias": 0,
+            }
+        b = rutas_acc[rk]
+        b["docs_set"].add(it["doc_label"])
+        if (not it.get("es_recibido")) and int(it.get("dias_transito") or 0) > umbral_demora:
+            b["docs_dem_set"].add(it["doc_label"])
+        if it.get("codigo_repuesto"):
+            b["skus_set"].add(it["codigo_repuesto"])
+        b["lineas"] += 1
+        b["unidades_enviadas"] += float(it.get("cantidad_enviada") or 0.0)
+        b["unidades_recibidas"] += float(it.get("cantidad_recibida") or 0.0)
+        b["unidades_en_transito"] += float(it.get("cantidad_en_transito") or 0.0)
+        b["sum_dias"] += int(it.get("dias_transito") or 0)
+        if ver_costos:
+            b["valor_usd"] += float(it.get("valor_transito_usd") or 0.0)
+        if int(it.get("dias_transito") or 0) > b["max_dias"]:
+            b["max_dias"] = int(it.get("dias_transito") or 0)
+
+        dk = (it["tipo_doc"], it["nro_transferencia"])
+        if dk not in docs_acc:
+            docs_acc[dk] = {
+                "etapa": it["etapa"],
+                "transaccion_cod": it["transaccion_cod"],
+                "tipo_doc": it["tipo_doc"],
+                "nro_transferencia": it["nro_transferencia"],
+                "nro_rq_raw": it.get("nro_rq_raw", ""),
+                "doc_label": it["doc_label"],
+                "fecha_salida": it["fecha_salida"],
+                "fecha_aprobacion": it.get("fecha_aprobacion", ""),
+                "fecha_revision": it.get("fecha_revision", ""),
+                "dias_transito": int(it.get("dias_transito") or 0),
+                "almacen_origen_cod": it["almacen_origen_cod"],
+                "almacen_origen": it["almacen_origen"],
+                "almacen_intermedio": it["almacen_intermedio"],
+                "almacen_destino_cod": it["almacen_destino_cod"],
+                "almacen_destino": it["almacen_destino"],
+                "guia_remision": it["guia_remision"],
+                "requisicion_ref": it["requisicion_ref"],
+                "nro_ingreso_destino": it["nro_ingreso_destino"],
+                "fecha_recepcion": it["fecha_recepcion"],
+                "usuario_despacho": it["usuario_despacho"],
+                "usuario_recepcion": it["usuario_recepcion"],
+                "recibido_por": it["recibido_por"],
+                "creador_rq": it.get("creador_rq", ""),
+                "revisor_rq": it.get("revisor_rq", ""),
+                "aprobador_rq": it.get("aprobador_rq", ""),
+                "prioridad_cod": it.get("prioridad_cod", ""),
+                "prioridad_lbl": it.get("prioridad_lbl", ""),
+                "unidad_negocio": it.get("unidad_negocio", ""),
+                "centro_costo_desc": it.get("centro_costo_desc", ""),
+                "clasificacion_desc": it.get("clasificacion_desc", ""),
+                "estado_rq_cod": it.get("estado_rq_cod", ""),
+                "estado_rq_lbl": it.get("estado_rq_lbl", ""),
+                "estado_cabecera": it.get("estado_cabecera", ""),
+                "comentario": it["comentario"],
+                "es_recibido": bool(it.get("es_recibido")),
+                "es_rq_pendiente": bool(it.get("es_rq_pendiente")),
+                "estado_transito": it["estado_transito"],
+                "semaforo": it["semaforo"],
+                "skus_set": set(),
+                "lineas": 0,
+                "unidades_enviadas": 0.0,
+                "unidades_recibidas": 0.0,
+                "unidades_en_transito": 0.0,
+                "valor_usd": 0.0,
+            }
+        d_obj = docs_acc[dk]
+        if it.get("codigo_repuesto"):
+            d_obj["skus_set"].add(it["codigo_repuesto"])
+        d_obj["lineas"] += 1
+        d_obj["unidades_enviadas"] += float(it.get("cantidad_enviada") or 0.0)
+        d_obj["unidades_recibidas"] += float(it.get("cantidad_recibida") or 0.0)
+        d_obj["unidades_en_transito"] += float(it.get("cantidad_en_transito") or 0.0)
+        if ver_costos:
+            d_obj["valor_usd"] += float(it.get("valor_transito_usd") or 0.0)
+        if it["semaforo"] == "demorado":
+            d_obj["semaforo"] = "demorado"
+            d_obj["estado_transito"] = it["estado_transito"]
+        elif it["semaforo"] == "parcial" and d_obj["semaforo"] != "demorado":
+            d_obj["semaforo"] = "parcial"
+            d_obj["estado_transito"] = "RECEPCION PARCIAL"
+
+        ak = _clean_str(it.get("creador_rq")) or _clean_str(it.get("usuario_despacho")) or "SIN ASIGNAR"
+        if ak not in asesores_acc:
+            asesores_acc[ak] = {
+                "asesor": ak,
+                "unidad_negocio": _clean_str(it.get("unidad_negocio")),
+                "docs_set": set(),
+                "docs_dem_set": set(),
+                "skus_set": set(),
+                "lineas": 0,
+                "unidades_enviadas": 0.0,
+                "unidades_recibidas": 0.0,
+                "unidades_en_transito": 0.0,
+                "valor_usd": 0.0,
+            }
+        a_o = asesores_acc[ak]
+        a_o["docs_set"].add(it["doc_label"])
+        if (not it.get("es_recibido")) and int(it.get("dias_transito") or 0) > umbral_demora:
+            a_o["docs_dem_set"].add(it["doc_label"])
+        if it.get("codigo_repuesto"):
+            a_o["skus_set"].add(it["codigo_repuesto"])
+        a_o["lineas"] += 1
+        a_o["unidades_enviadas"] += float(it.get("cantidad_enviada") or 0.0)
+        a_o["unidades_recibidas"] += float(it.get("cantidad_recibida") or 0.0)
+        a_o["unidades_en_transito"] += float(it.get("cantidad_en_transito") or 0.0)
+        if ver_costos:
+            a_o["valor_usd"] += float(it.get("valor_transito_usd") or 0.0)
+
+    rutas = []
+    for b in rutas_acc.values():
+        r_obj = {
+            "origen_cod": b["origen_cod"],
+            "origen_desc": b["origen_desc"],
+            "destino_cod": b["destino_cod"],
+            "destino_desc": b["destino_desc"],
+            "guias_docs": len(b["docs_set"]),
+            "docs_demorados": len(b["docs_dem_set"]),
+            "skus_unicos": len(b["skus_set"]),
+            "lineas": b["lineas"],
+            "unidades_enviadas": round(b["unidades_enviadas"], 2),
+            "unidades_recibidas": round(b["unidades_recibidas"], 2),
+            "unidades_en_transito": round(b["unidades_en_transito"], 2),
+            "max_dias_transito": b["max_dias"],
+            "prom_dias_transito": round(b["sum_dias"] / b["lineas"], 1) if b["lineas"] > 0 else 0.0,
+        }
+        if ver_costos:
+            r_obj["valor_usd"] = round(b["valor_usd"], 2)
+        rutas.append(r_obj)
+    rutas.sort(key=lambda x: (-x["guias_docs"], -x["unidades_en_transito"], -x["unidades_enviadas"]))
+
+    documentos = []
+    for d_obj in docs_acc.values():
+        skus_s = d_obj.pop("skus_set")
+        val_d = round(d_obj.pop("valor_usd"), 2)
+        d_obj["skus_unicos"] = len(skus_s)
+        d_obj["unidades_enviadas"] = round(d_obj["unidades_enviadas"], 2)
+        d_obj["unidades_recibidas"] = round(d_obj["unidades_recibidas"], 2)
+        d_obj["unidades_en_transito"] = round(d_obj["unidades_en_transito"], 2)
+        if ver_costos:
+            d_obj["valor_usd"] = val_d
+        documentos.append(d_obj)
+
+    asesores = []
+    for a_o in asesores_acc.values():
+        asesores.append({
+            "asesor": a_o["asesor"],
+            "unidad_negocio": a_o["unidad_negocio"],
+            "docs_cnt": len(a_o["docs_set"]),
+            "docs_demorados": len(a_o["docs_dem_set"]),
+            "skus_unicos": len(a_o["skus_set"]),
+            "lineas": a_o["lineas"],
+            "unidades_enviadas": round(a_o["unidades_enviadas"], 2),
+            "unidades_recibidas": round(a_o["unidades_recibidas"], 2),
+            "unidades_en_transito": round(a_o["unidades_en_transito"], 2),
+            "valor_usd": round(a_o["valor_usd"], 2),
+        })
+    asesores.sort(key=lambda x: (-x["docs_cnt"], -x["unidades_en_transito"], x["asesor"]))
+
+    kpis = {
+        "total_transferencias": len(docs_unicos),
+        "total_lineas": len(items),
+        "skus_unicos": len(skus_unicos),
+        "unidades_en_transito": und_transito,
+        "unidades_enviadas": und_enviadas,
+        "unidades_recibidas": und_recibidas,
+        "transferencias_demoradas_7d": len(docs_demorados),
+        "rutas_activas": len(rutas),
+        "rq_pendientes_docs": rq_kpis_extra.get("rq_pendientes_docs", 0),
+        "rq_pendientes_und": rq_kpis_extra.get("rq_pendientes_und", 0.0),
+    }
+    if ver_costos:
+        kpis["valor_transito_usd"] = val_transito_usd
+    return documentos, rutas, asesores, kpis
+
+
+def _match_filtros_transito_client(row: dict, *, creador_f: str, rq_est_norm: str, prio_f: str, uneg_f: str) -> bool:
+    if creador_f:
+        cr = _clean_str(row.get("creador_rq")).upper()
+        ud = _clean_str(row.get("usuario_despacho")).upper()
+        if cr != creador_f and ud != creador_f:
+            return False
+    if prio_f and _clean_str(row.get("prioridad_cod")) != prio_f:
+        return False
+    if uneg_f and _clean_str(row.get("unidad_negocio")).upper() != uneg_f:
+        return False
+    if rq_est_norm in ("", "todas", "todos"):
+        return True
+    sem = _clean_str(row.get("semaforo")).lower()
+    est_rq_c = _clean_str(row.get("estado_rq_cod") or "").upper()
+    if rq_est_norm == "demoradas":
+        return (not row.get("es_recibido")) and sem == "demorado"
+    if rq_est_norm == "en_camino":
+        return (not row.get("es_recibido")) and row.get("etapa") == "TRANSITO"
+    if rq_est_norm == "parcial":
+        return sem == "parcial"
+    if rq_est_norm == "recibidos":
+        return bool(row.get("es_recibido"))
+    if rq_est_norm in ("PR", "RV", "RE", "AP", "CO", "CE", "AN"):
+        return est_rq_c == rq_est_norm
+    return True
+
+
 @router.get("/listado")
 def api_listar_transito_almacenes(
     estado: str = Query("en_transito", description="en_transito | rq_pendientes | recibidos | todos"),
@@ -872,6 +1257,7 @@ def api_listar_transito_almacenes(
             dias_ventana=dias_ventana,
             almacen_origen=almacen_origen,
             almacen_destino=almacen_destino,
+            zona_filtro=_resolver_zona_jefe_scope(scope),
             q=q,
             solo_repuestos=bool(solo_repuestos),
             incluir_directas=bool(incluir_directas),
@@ -884,6 +1270,173 @@ def api_listar_transito_almacenes(
             status_code=503,
             detail=f"No se pudo consultar transferencias en transito en Spring ERP: {exc}",
         )
+
+
+@router.get("/rq/{nro_rq}/pdf")
+def api_pdf_requisicion_transito(
+    nro_rq: str,
+    download: int = Query(0, ge=0, le=1),
+    scope: DataScope = Depends(get_data_scope),
+):
+    """Genera el PDF oficial estilo Spring ERP de una Requisicion (RQ) vinculada a transferencias entre almacenes."""
+    from app_embudo.routers.oc_pdf_builder import generar_pdf_orden_compra
+
+    doc_key = _clean_str(nro_rq)
+    if doc_key.upper().startswith("RQ-"):
+        doc_key = doc_key[3:].strip()
+    if not doc_key or not re.fullmatch(r"[A-Za-z0-9]{1,15}", doc_key):
+        raise HTTPException(status_code=400, detail="Numero de Requisicion invalido")
+
+    ver_costos = bool(getattr(scope, "ver_costos", False))
+    zona_jefe = _resolver_zona_jefe_scope(scope)
+    conn = open_spring_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT TOP 1
+                LTRIM(RTRIM(rc.CompaniaSocio)) AS CompSocio,
+                LTRIM(RTRIM(rc.RequisicionNumero)) AS NroRQ,
+                LTRIM(RTRIM(ISNULL(rc.Estado, ''))) AS Estado,
+                LTRIM(RTRIM(ISNULL(rc.AlmacenCodigo, ''))) AS OrigCod,
+                LTRIM(RTRIM(ISNULL(ao.DescripcionLocal, rc.AlmacenCodigo))) AS OrigDesc,
+                LTRIM(RTRIM(ISNULL(ao.AlmacenRegion, ''))) AS RegOrig,
+                LTRIM(RTRIM(ISNULL(rc.DireccionDestino, ''))) AS DestCod,
+                LTRIM(RTRIM(ISNULL(ad.DescripcionLocal, rc.DireccionDestino))) AS DestDesc,
+                LTRIM(RTRIM(ISNULL(ad.AlmacenRegion, ''))) AS RegDest,
+                rc.FechaPreparacion,
+                rc.FechaRequerida,
+                rc.FechaAprobacion,
+                rc.FechaRevision,
+                LTRIM(RTRIM(ISNULL(p_prep.NombreCompleto, rc.UltimoUsuario))) AS CreadorRQ,
+                LTRIM(RTRIM(ISNULL(p_rev.NombreCompleto, ''))) AS RevisorRQ,
+                LTRIM(RTRIM(ISNULL(p_apr.NombreCompleto, ''))) AS AprobadorRQ,
+                LTRIM(RTRIM(ISNULL(rc.Comentarios, ''))) AS Obs,
+                LTRIM(RTRIM(ISNULL(cm.DescripcionLarga, 'TRACTO CAMIONES USA S.A.C.'))) AS EmpNom,
+                LTRIM(RTRIM(ISNULL(cro.DescripcionLocal, ISNULL(rc.Clasificacion, '')))) AS ClasifDesc,
+                LTRIM(RTRIM(ISNULL(rc.ClasificacionCompras, ''))) AS ClasifComp,
+                LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, '1'))) AS PrioCod,
+                LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNeg,
+                LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(rc.CentroCosto, '')))) AS CCDesc,
+                LTRIM(RTRIM(ISNULL(rc.ComprasAlmacenFlag, 'A'))) AS CAFlag,
+                LTRIM(RTRIM(ISNULL(rc.NumeroOrden, ''))) AS NroOC
+            FROM WH_Requisiciones rc WITH (NOLOCK)
+            LEFT JOIN CompaniaMast cm WITH (NOLOCK) ON cm.CompaniaCodigo = LEFT(rc.CompaniaSocio, 6)
+            LEFT JOIN WH_AlmacenMast ao WITH (NOLOCK) ON ao.AlmacenCodigo = rc.AlmacenCodigo
+            LEFT JOIN WH_AlmacenMast ad WITH (NOLOCK) ON ad.AlmacenCodigo = rc.DireccionDestino
+            LEFT JOIN WH_ClasificacionRequOrden cro WITH (NOLOCK)
+                ON cro.Clasificacion = rc.Clasificacion AND cro.RequisicionOrdenCompraFlag = 'R'
+            LEFT JOIN AC_CostCenterMst cc_m WITH (NOLOCK)
+                ON cc_m.CostCenter = COALESCE(NULLIF(rc.DefaultPrime, ''), rc.CentroCosto)
+            LEFT JOIN PersonaMast p_prep WITH (NOLOCK) ON p_prep.Persona = rc.PreparadaPor
+            LEFT JOIN PersonaMast p_rev WITH (NOLOCK) ON p_rev.Persona = rc.RevisadaPor
+            LEFT JOIN PersonaMast p_apr WITH (NOLOCK) ON p_apr.Persona = rc.AprobadaPor
+            WHERE LTRIM(RTRIM(rc.RequisicionNumero)) = ?
+               OR LTRIM(RTRIM(rc.RequisicionNumero)) = RIGHT('0000000000' + ?, 10)
+            """,
+            (doc_key, doc_key),
+        )
+        cr = cur.fetchone()
+        if not cr:
+            raise HTTPException(status_code=404, detail=f"Requisicion RQ-{doc_key} no encontrada en Spring ERP")
+
+        orig_cod = _clean_str(cr[3])
+        orig_desc = _clean_str(cr[4])
+        dest_cod = _clean_str(cr[6])
+        dest_desc = _clean_str(cr[7])
+        if zona_jefe in ("SUR", "NORTE"):
+            zo = _normalizar_zona_almacen(orig_cod, orig_desc, _clean_str(cr[5]))
+            zd = _normalizar_zona_almacen(dest_cod, dest_desc, _clean_str(cr[8]))
+            if zo != zona_jefe and zd != zona_jefe:
+                raise HTTPException(status_code=403, detail="Requisicion fuera del alcance de tu zona")
+
+        comp_socio = _clean_str(cr[0]) or "00000000"
+        nro_real = _clean_str(cr[1])
+        cur.execute(
+            """
+            SELECT
+                ISNULL(rd.Secuencia, 1),
+                LTRIM(RTRIM(ISNULL(rd.Item, ''))),
+                LTRIM(RTRIM(ISNULL(m.DescripcionLocal, rd.Descripcion))),
+                LTRIM(RTRIM(ISNULL(m.UnidadCodigo, rd.UnidadCodigo))),
+                LTRIM(RTRIM(ISNULL(m.NumeroDeParte, ''))),
+                ISNULL(rd.CantidadPedida, 0),
+                ISNULL(rd.CantidadRecibida, 0),
+                ISNULL(m.PrecioUnitarioDolares, 0)
+            FROM WH_RequisicionDetalle rd WITH (NOLOCK)
+            LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = rd.Item
+            WHERE rd.CompaniaSocio = ?
+              AND rd.RequisicionNumero = ?
+            ORDER BY rd.Secuencia ASC
+            """,
+            (comp_socio, nro_real),
+        )
+        lineas_pdf = []
+        for lr in cur.fetchall():
+            ped = round(_to_float(lr[5]), 2)
+            rec = round(_to_float(lr[6]), 2)
+            pu = round(_to_float(lr[7]), 2)
+            lineas_pdf.append({
+                "secuencia": int(_to_float(lr[0], 1)),
+                "codigo_repuesto": _clean_str(lr[1]),
+                "descripcion_repuesto": _clean_str(lr[2]),
+                "unidad": _clean_str(lr[3]) or "UND",
+                "numero_parte": _clean_str(lr[4]),
+                "cantidad_pedida": ped,
+                "cantidad_recibida": rec,
+                "cantidad_pendiente": round(max(0.0, ped - rec), 2),
+                "fecha_prometida": _fmt_date(cr[10]),
+                "requisicion_ref": nro_real,
+                "precio_unit_orig": pu,
+                "subtotal_orig": round(pu * ped, 2),
+            })
+
+        comp_fmt = f"{comp_socio[:6]}-{comp_socio[6:8]}" if len(comp_socio) >= 8 else "000000-00"
+        ca_flag = _clean_str(cr[23]).upper() or "A"
+        prio_cod = _clean_str(cr[20]) or "1"
+        dest_lbl = f"{dest_cod} - {dest_desc}" if (dest_cod and dest_desc and dest_desc != dest_cod) else (dest_cod or dest_desc)
+        doc_data = {
+            "es_rq": True,
+            "nro_rq_raw": nro_real,
+            "compania_cod": comp_fmt,
+            "numero_orden": f"RQ-{nro_real}",
+            "tipo_origen": "LOCAL",
+            "clasificacion_compras": "TIE" if ca_flag == "A" else (_clean_str(cr[19]).upper() or "LOC"),
+            "clasificacion_desc": _clean_str(cr[18]) or "Requerimiento Transferencia",
+            "prioridad_lbl": PRIORIDAD_MAP.get(prio_cod, "Normal"),
+            "unidad_negocio": _clean_str(cr[21]).upper() or "LIMA",
+            "centro_costo_desc": _clean_str(cr[22]) or dest_lbl or orig_desc,
+            "dirigido_a": "Almacén" if ca_flag == "A" else "Compras",
+            "almacen_cod": orig_cod,
+            "almacen": orig_desc,
+            "almacen_destino": dest_lbl,
+            "estado": _clean_str(cr[2]),
+            "oc_vinculada": _clean_str(cr[24]),
+            "fecha_emision": _fmt_date(cr[9]),
+            "fecha_prometida": _fmt_date(cr[10]),
+            "fecha_aprobacion": _fmt_date(cr[11]),
+            "fecha_revision": _fmt_date(cr[12]),
+            "creador_rq": _clean_str(cr[13]),
+            "revisor_rq": _clean_str(cr[14]),
+            "aprobador_rq": _clean_str(cr[15]),
+            "observaciones": re.sub(r"\s+", " ", _clean_str(cr[16])),
+            "empresa_nombre": _clean_str(cr[17]),
+            "lineas": lineas_pdf,
+        }
+    finally:
+        conn.close()
+
+    pdf_bytes = generar_pdf_orden_compra(doc_data, ver_costos=ver_costos)
+    disp = "attachment" if download else "inline"
+    fname = f"RQ_{nro_real}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disp}; filename="{fname}"',
+            "Access-Control-Expose-Headers": "Content-Disposition",
+        },
+    )
 
 
 @router.get("/documento/{tipo_doc}/{numero}")
@@ -1229,12 +1782,17 @@ def api_exportar_transito_almacenes_xlsx(
     dias_ventana: int = Query(180, ge=7, le=1500),
     almacen_origen: str = "",
     almacen_destino: str = "",
+    creador_rq: str = "",
+    rq_estado: str = Query("todas"),
+    prioridad: str = "",
+    unidad_negocio: str = "",
     q: str = "",
     solo_repuestos: int = Query(1, ge=0, le=1),
     incluir_directas: int = Query(0, ge=0, le=1),
     scope: DataScope = Depends(get_data_scope),
 ):
     import xlsxwriter
+    from xlsxwriter.utility import xl_col_to_name
     from app_embudo.domains.exportaciones.router import (
         _crear_formatos_corporativos,
         _escribir_cabecera_ejecutiva,
@@ -1243,6 +1801,16 @@ def api_exportar_transito_almacenes_xlsx(
     if not scope.exportar:
         raise HTTPException(status_code=403, detail="Sin permiso para exportar reportes")
 
+    est_norm = _clean_str(estado).lower() or "en_transito"
+    es_rq_tab = est_norm == "rq_pendientes"
+    creador_f = _clean_str(creador_rq).upper()
+    rq_est_raw = _clean_str(rq_estado)
+    rq_est_norm = rq_est_raw.lower() if rq_est_raw.lower() in ("", "todas", "todos", "demoradas", "en_camino", "parcial", "recibidos") else rq_est_raw.upper()
+    if rq_est_norm in ("", "todos"):
+        rq_est_norm = "todas"
+    prio_f = _clean_str(prioridad)
+    uneg_f = _clean_str(unidad_negocio).upper()
+
     ver_costos = bool(getattr(scope, "ver_costos", False))
     try:
         data = _consultar_transito_spring(
@@ -1250,6 +1818,7 @@ def api_exportar_transito_almacenes_xlsx(
             dias_ventana=dias_ventana,
             almacen_origen=almacen_origen,
             almacen_destino=almacen_destino,
+            zona_filtro=_resolver_zona_jefe_scope(scope),
             q=q,
             solo_repuestos=bool(solo_repuestos),
             incluir_directas=bool(incluir_directas),
@@ -1261,316 +1830,506 @@ def api_exportar_transito_almacenes_xlsx(
             detail=f"No se pudo consultar transferencias en transito en Spring ERP: {exc}",
         )
 
-    items = data["items"]
-    rutas = data["rutas"]
-    docs = data.get("documentos", [])
-    k = data["kpis"]
-
-    filtros_txt = [
-        f"Estado: {estado.upper()}",
-        f"Ventana: ultimos {dias_ventana} dias",
-        f"Alcance: {'Solo Repuestos/Lub/Neu' if solo_repuestos else 'Todo (Incl. Herramientas/Insumos)'}",
+    items = [
+        it for it in data["items"]
+        if _match_filtros_transito_client(
+            it,
+            creador_f=creador_f,
+            rq_est_norm=rq_est_norm,
+            prio_f=prio_f,
+            uneg_f=uneg_f,
+        )
     ]
-    if incluir_directas and estado in ("recibidos", "todos"):
-        filtros_txt.append("Incluye Traslados Directos (TRA)")
+    rq_k_extra = {
+        "rq_pendientes_docs": data["kpis"].get("rq_pendientes_docs", 0),
+        "rq_pendientes_und": data["kpis"].get("rq_pendientes_und", 0.0),
+    }
+    docs, rutas, asesores, k = _recalcular_resumen_transito(
+        items,
+        est_norm=est_norm,
+        ver_costos=ver_costos,
+        rq_kpis_extra=rq_k_extra,
+    )
+
+    rq_est_labels = {
+        "todas": "TODOS",
+        "demoradas": "DEMORADAS",
+        "en_camino": "EN CAMINO",
+        "parcial": "PARCIAL",
+        "recibidos": "RECIBIDOS",
+        "PR": "EN PREPARACIÓN",
+        "RV": "REVISADA",
+        "AP": "APROBADA",
+        "CO": "COMPLETADA",
+        "CE": "CERRADA",
+        "RE": "RECHAZADA",
+        "AN": "ANULADA",
+    }
+    vista_lbl = "REQUISICIONES DE TRASLADO (RQ)" if es_rq_tab else est_norm.upper().replace("_", " ")
+    filtros_txt = [
+        f"Vista: {vista_lbl}",
+        f"Ventana: {dias_ventana}d",
+        f"Alcance: {'Solo Repuestos/Lub/Neu' if solo_repuestos else 'Todo (Incl. Herr./Insumos)'}",
+    ]
+    if incluir_directas and est_norm in ("recibidos", "todos"):
+        filtros_txt.append("Incluye Directas (TRA)")
+    if rq_est_norm != "todas":
+        filtros_txt.append(f"Status: {rq_est_labels.get(rq_est_norm, rq_est_norm)}")
+    if creador_f:
+        filtros_txt.append(f"Asesor/Creador RQ: {creador_f}")
+    if prio_f:
+        filtros_txt.append(f"Prioridad: {PRIORIDAD_MAP.get(prio_f, prio_f)}")
+    if uneg_f:
+        filtros_txt.append(f"Unid. Negocio: {uneg_f}")
     if almacen_origen.strip():
         filtros_txt.append(f"Origen: {almacen_origen.strip().upper()}")
     if almacen_destino.strip():
         filtros_txt.append(f"Destino: {almacen_destino.strip().upper()}")
     if q.strip():
-        filtros_txt.append(f"Buscar: {q.strip()}")
+        filtros_txt.append(f'Buscar: "{q.strip()}"')
     filtros_txt.append(f"Emitido: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
     meta_txt = "   •   ".join(filtros_txt)
 
+    titulo_banner = (
+        "Requisiciones de Traslado entre Almacenes (RQ)"
+        if es_rq_tab
+        else "Transferencias y Tránsito entre Almacenes (NT / RQ)"
+    )
     kpi_partes = [
-        f"Documentos: {k['total_transferencias']:,}",
-        f"Lineas Repuesto: {k['total_lineas']:,}",
-        f"SKUs Unicos: {k['skus_unicos']:,}",
-        f"Unidades Pendientes/Camino: {k['unidades_en_transito']:,.2f}",
+        f"{'Requisiciones' if es_rq_tab else 'Documentos'}: {k['total_transferencias']:,}",
+        f"Líneas: {k['total_lineas']:,}",
+        f"SKUs: {k['skus_unicos']:,}",
+        f"Und. {'por Despachar' if es_rq_tab else 'Pend./Camino'}: {k['unidades_en_transito']:,.2f}",
         f"Demoradas: {k['transferencias_demoradas_7d']:,}",
+        f"Rutas: {len(rutas):,}",
+        f"Asesores/Sol.: {len(asesores):,}",
     ]
     if ver_costos:
-        kpi_partes.append(f"Valorizado Costo USD: ${k.get('valor_transito_usd', 0.0):,.2f}")
-    kpi_txt = "RESUMEN TRANSFERENCIAS ENTRE ALMACENES   |   " + "   |   ".join(kpi_partes)
+        kpi_partes.append(f"Valorizado USD: ${k.get('valor_transito_usd', 0.0):,.2f}")
+    kpi_txt = ("RESUMEN REQUISICIONES DE TRASLADO   |   " if es_rq_tab else "RESUMEN TRANSFERENCIAS ENTRE ALMACENES   |   ") + "   |   ".join(kpi_partes)
 
     buf = io.BytesIO()
-    wb = xlsxwriter.Workbook(buf, {"constant_memory": True, "nan_inf_to_errors": True})
+    wb = xlsxwriter.Workbook(buf, {"constant_memory": False, "nan_inf_to_errors": True})
     fmts = _crear_formatos_corporativos(wb)
-    col_fmt_map = {
-        "str": fmts["col_txt"],
-        "ctr": fmts["col_ctr"],
-        "int": fmts["col_int"],
-        "usd": fmts["col_usd"],
-    }
+    f_ind = wb.add_format({"font_name": "Segoe UI", "font_size": 9, "bold": True, "font_color": "#3730A3", "bg_color": "#EEF2FF", "align": "center", "bottom": 1, "bottom_color": "#C7D2FE", "valign": "vcenter"})
+    f_teal = wb.add_format({"font_name": "Segoe UI", "font_size": 9, "bold": True, "font_color": "#115E59", "bg_color": "#F0FDFA", "align": "center", "bottom": 1, "bottom_color": "#99F6E4", "valign": "vcenter"})
+    f_muted = wb.add_format({"font_name": "Segoe UI", "font_size": 9, "bold": True, "font_color": "#475569", "bg_color": "#F1F5F9", "align": "center", "bottom": 1, "bottom_color": "#CBD5E1", "valign": "vcenter"})
+    f_mono = wb.add_format({"font_name": "Consolas", "font_size": 9, "bold": True, "font_color": "#0F172A", "align": "center", "bottom": 1, "bottom_color": "#E2E8F0", "valign": "vcenter"})
+    f_mono_z = wb.add_format({"font_name": "Consolas", "font_size": 9, "bold": True, "font_color": "#0F172A", "bg_color": "#F8FAFC", "align": "center", "bottom": 1, "bottom_color": "#E2E8F0", "valign": "vcenter"})
+    f_obs = wb.add_format({"font_name": "Segoe UI", "font_size": 8.5, "font_color": "#334155", "bottom": 1, "bottom_color": "#E2E8F0", "valign": "vcenter"})
+    f_obs_z = wb.add_format({"font_name": "Segoe UI", "font_size": 8.5, "font_color": "#334155", "bg_color": "#F8FAFC", "bottom": 1, "bottom_color": "#E2E8F0", "valign": "vcenter"})
 
-    # Hoja 1: Detalle por Linea de Repuesto
-    ws = wb.add_worksheet("Repuestos_En_Transito")
-    ws.set_tab_color("#074F69")
-    ws.hide_gridlines(0)
-    ws.set_landscape()
-    ws.fit_to_pages(1, 0)
-    ws.repeat_rows(0, 3)
+    def _fmt_st(val: str, sem: str = ""):
+        u = _clean_str(val).upper()
+        if not u or u == "-":
+            return f_muted
+        if sem == "recibido" or any(t in u for t in ("COMPLETAD", "RECIBID", "DIRECTO (TRA)")):
+            return fmts["st_pos"]
+        if any(t in u for t in ("CERRAD", "PREPARACI")):
+            return f_muted
+        if sem == "demorado" or any(t in u for t in ("DEMORAD", "RECHAZAD", "ANULAD", ">7", ">5", "MUY URGENTE")):
+            return fmts["st_crit"]
+        if sem in ("parcial", "alerta") or any(t in u for t in ("PARCIAL", "REVIS", "3-7", "URGENTE")):
+            return fmts["st_warn"]
+        if sem == "rq_aprobada" or "APROBAD" in u:
+            return f_ind
+        return fmts["st_info"]
 
+    def _fmt_cell(ctype: str, z: bool):
+        if ctype == "mono":
+            return f_mono_z if z else f_mono
+        if ctype == "obs":
+            return f_obs_z if z else f_obs
+        if ctype == "ctr":
+            return fmts["ctr_z"] if z else fmts["ctr"]
+        if ctype == "int":
+            return fmts["int_z"] if z else fmts["int"]
+        if ctype == "dec":
+            return fmts["dec_z"] if z else fmts["dec"]
+        if ctype == "usd":
+            return fmts["usd_z"] if z else fmts["usd"]
+        return fmts["txt_z"] if z else fmts["txt"]
+
+    def _init_ws(name: str, tab_color: str, cols_def: list, title: str, freeze_cols: int = 1):
+        ws_x = wb.add_worksheet(name[:31])
+        ws_x.set_tab_color(tab_color)
+        ws_x.set_landscape()
+        ws_x.set_zoom(85)
+        ws_x.fit_to_pages(1, 0)
+        ws_x.repeat_rows(0, 3)
+        ws_x.hide_gridlines(0)
+        _escribir_cabecera_ejecutiva(ws_x, len(cols_def), title, meta_txt, kpi_txt, fmts)
+        for ci, (cname, cwidth, ctype) in enumerate(cols_def):
+            ws_x.set_column(ci, ci, cwidth)
+            h_fmt = fmts["hdr_right"] if ctype in ("int", "dec", "usd") else (fmts["hdr_center"] if ctype in ("ctr", "mono", "st", "prio") else fmts["hdr_left"])
+            ws_x.write(3, ci, cname, h_fmt)
+        ws_x.set_row(3, 29)
+        ws_x.freeze_panes(4, freeze_cols)
+        return ws_x
+
+    # === HOJA 1: DETALLE POR ITEM ===
+    sh1_name = "Detalle_Items_RQ" if es_rq_tab else "Detalle_Repuestos_Transito"
     cols_det = [
-        ("Nro Transferencia / RQ", 19, "ctr"),
-        ("Guia Remision", 18, "ctr"),
-        ("Requisicion Ref", 16, "ctr"),
-        ("Fecha Salida / RQ", 18, "ctr"),
-        ("Dias en Transito", 15, "int"),
-        ("Estado Transito", 25, "ctr"),
-        ("Cod. Origen", 13, "ctr"),
-        ("Almacen Salida (Origen)", 28, "str"),
-        ("Cod. Destino", 13, "ctr"),
-        ("Almacen Llegada (Destino)", 28, "str"),
-        ("Codigo Repuesto", 18, "ctr"),
-        ("Descripcion Repuesto", 38, "str"),
-        ("Nro Parte", 16, "ctr"),
-        ("Linea", 18, "str"),
-        ("Unidad", 9, "ctr"),
-        ("Cant. Solicitada/Enviada", 16, "int"),
-        ("Cant. Atendida/Recibida", 16, "int"),
-        ("Cant. en Transito", 17, "int"),
+        ("Nro RQ (Requisición)" if es_rq_tab else "Documento (NT / RQ)", 18, "mono"),
+        ("Guía Remisión", 16, "mono"),
+        ("Nro RQ Ref", 15, "mono"),
+        ("Etapa", 12, "ctr"),
+        ("Status Tránsito / Despacho", 24, "st"),
+        ("Status RQ (Spring)", 16, "st"),
+        ("Prioridad", 14, "prio"),
+        ("Clasificación RQ", 24, "str"),
+        ("Unid. Negocio", 13, "ctr"),
+        ("Centro Costo", 22, "str"),
+        ("Fecha Salida / RQ", 17, "ctr"),
+        ("F. Aprob. RQ", 17, "ctr"),
+        ("Días", 9, "int"),
+        ("Cod. Origen", 12, "ctr"),
+        ("Almacén Salida (Origen)", 27, "str"),
+        ("Cod. Destino", 12, "ctr"),
+        ("Almacén Llegada (Destino)", 27, "str"),
+        ("SKU", 16, "mono"),
+        ("Nro Parte", 17, "str"),
+        ("Descripción Repuesto", 39, "str"),
+        ("Línea", 18, "str"),
+        ("Und", 7, "ctr"),
+        ("Solicit. / Enviada", 14, "dec"),
+        ("Atend. / Recibida", 14, "dec"),
+        ("Pend. / En Camino", 14, "dec"),
     ]
+    if es_rq_tab:
+        cols_det.append(("Disp. Origen", 12, "dec"))
     if ver_costos:
-        cols_det.extend([
-            ("Costo Unit. USD", 15, "usd"),
-            ("Valorizado USD", 18, "usd"),
-        ])
+        cols_det.extend([("Costo Unit. USD", 14, "usd"), ("Valorizado USD", 16, "usd")])
     cols_det.extend([
-        ("Etapa", 13, "ctr"),
-        ("Doc. Ingreso (TII)", 17, "ctr"),
-        ("Fecha Recepcion", 18, "ctr"),
-        ("Usuario Despacho/RQ", 17, "ctr"),
-        ("Usuario Recepcion", 17, "ctr"),
-        ("Observacion / Comentario", 38, "str"),
+        ("Doc. Ingreso TII", 15, "mono"),
+        ("F. Recepción", 17, "ctr"),
+        ("Asesor / Creador RQ", 28, "str"),
+        ("Aprobador RQ", 28, "str"),
+        ("Revisor RQ", 26, "str"),
+        ("Usuario Despacho", 18, "ctr"),
+        ("Usuario Recepción", 18, "ctr"),
+        ("Observaciones", 38, "obs"),
     ])
 
-    _escribir_cabecera_ejecutiva(
-        ws,
-        len(cols_det),
-        "Transferencias y Transito entre Almacenes — Spring ERP en Vivo",
-        meta_txt,
-        kpi_txt,
-        fmts,
-    )
-    for ci, (cname, cwidth, ctype) in enumerate(cols_det):
-        ws.set_column(ci, ci, cwidth, col_fmt_map[ctype])
-        h_fmt = fmts["hdr_right"] if ctype in ("int", "usd") else (fmts["hdr_center"] if ctype == "ctr" else fmts["hdr_left"])
-        ws.write(3, ci, cname, h_fmt)
-    ws.set_row(3, 25)
-
+    ws1 = _init_ws(sh1_name, "#074F69", cols_det, f"{titulo_banner} — Detalle por Repuesto", freeze_cols=2)
     r_idx = 4
-    for it in items:
-        row_vals = [
+    sum1 = {"Solicit. / Enviada": 0.0, "Atend. / Recibida": 0.0, "Pend. / En Camino": 0.0}
+    if ver_costos:
+        sum1["Valorizado USD"] = 0.0
+    for i_r, it in enumerate(items):
+        z = (i_r % 2 == 1)
+        c_env = float(it.get("cantidad_enviada") or 0.0)
+        c_rec = float(it.get("cantidad_recibida") or 0.0)
+        c_tr = float(it.get("cantidad_en_transito") or 0.0)
+        rv = [
             it.get("doc_label") or f"{it['tipo_doc']}-{it['nro_transferencia']}",
-            it["guia_remision"],
-            it["requisicion_ref"],
-            it["fecha_salida"],
-            int(it["dias_transito"]),
-            it["estado_transito"],
-            it["almacen_origen_cod"],
-            it["almacen_origen"],
-            it["almacen_destino_cod"],
-            it["almacen_destino"],
-            it["codigo_repuesto"],
-            it["descripcion_repuesto"],
-            it["numero_parte"],
-            it["linea"],
-            it["unidad"],
-            float(it["cantidad_enviada"]),
-            float(it["cantidad_recibida"]),
-            float(it["cantidad_en_transito"]),
+            it.get("guia_remision", ""),
+            it.get("requisicion_ref", ""),
+            it.get("etapa", ""),
+            it.get("estado_transito", ""),
+            it.get("estado_rq_lbl", "") or "-",
+            it.get("prioridad_lbl", ""),
+            it.get("clasificacion_desc", ""),
+            it.get("unidad_negocio", ""),
+            it.get("centro_costo_desc", ""),
+            it.get("fecha_salida", ""),
+            it.get("fecha_aprobacion", ""),
+            int(it.get("dias_transito") or 0),
+            it.get("almacen_origen_cod", ""),
+            it.get("almacen_origen", ""),
+            it.get("almacen_destino_cod", ""),
+            it.get("almacen_destino", ""),
+            it.get("codigo_repuesto", ""),
+            it.get("numero_parte", ""),
+            it.get("descripcion_repuesto", ""),
+            it.get("linea", ""),
+            it.get("unidad", ""),
+            c_env, c_rec, c_tr,
         ]
+        sum1["Solicit. / Enviada"] += c_env
+        sum1["Atend. / Recibida"] += c_rec
+        sum1["Pend. / En Camino"] += c_tr
+        if es_rq_tab:
+            rv.append(float(it.get("stock_origen_disp") or 0.0))
         if ver_costos:
-            row_vals.extend([
-                float(it.get("costo_unit_usd") or 0.0),
-                float(it.get("valor_transito_usd") or 0.0),
-            ])
-        row_vals.extend([
-            it.get("etapa", "TRANSITO"),
-            it["nro_ingreso_destino"],
-            it["fecha_recepcion"],
-            it["usuario_despacho"],
+            cu = float(it.get("costo_unit_usd") or 0.0)
+            vt = float(it.get("valor_transito_usd") or 0.0)
+            rv.extend([cu, vt])
+            sum1["Valorizado USD"] += vt
+        rv.extend([
+            it.get("nro_ingreso_destino", ""),
+            it.get("fecha_recepcion", ""),
+            it.get("creador_rq", ""),
+            it.get("aprobador_rq", ""),
+            it.get("revisor_rq", ""),
+            it.get("usuario_despacho", ""),
             it.get("usuario_recepcion", ""),
-            it["comentario"],
+            it.get("comentario", ""),
         ])
-        ws.write_row(r_idx, 0, row_vals)
-        sem = it["semaforo"]
-        st_fmt = (
-            fmts["st_pos"] if sem == "recibido" else
-            fmts["st_crit"] if sem == "demorado" else
-            fmts["st_warn"] if sem in ("alerta", "parcial") else
-            fmts["st_info"]
-        )
-        ws.write(r_idx, 5, it["estado_transito"], st_fmt)
+        for ci, val in enumerate(rv):
+            ctype = cols_det[ci][2]
+            if ctype == "st":
+                f_use = _fmt_st(str(val), it.get("semaforo", "") if cols_det[ci][0].startswith("Status Tr") else "")
+            elif ctype == "prio":
+                f_use = _fmt_st(str(val)) if str(val) in ("Muy Urgente", "Urgente") else _fmt_cell("ctr", z)
+            elif ci == 3:
+                f_use = f_ind if val == "RQ" else (f_teal if val == "DIRECTO" else _fmt_cell("ctr", z))
+            else:
+                f_use = _fmt_cell(ctype, z)
+            ws1.write(r_idx, ci, val, f_use)
+        ws1.set_row(r_idx, 18.5)
         r_idx += 1
 
-    if not items:
-        ws.write(4, 0, "Sin registros de transferencia para los filtros seleccionados.", fmts["txt"])
-        r_idx = 5
+    if items:
+        for ci, (cname, _, ctype) in enumerate(cols_det):
+            if ci == 0:
+                ws1.write(r_idx, ci, "TOTAL", fmts["tot_txt"])
+            elif ci == 1:
+                ws1.write(r_idx, ci, f"{len(items):,} líneas", fmts["tot_txt"])
+            elif cname in sum1:
+                cl = xl_col_to_name(ci)
+                fmt_t = fmts["tot_usd"] if ctype == "usd" else fmts["tot_dec"]
+                ws1.write_formula(r_idx, ci, f"=SUM({cl}5:{cl}{r_idx})", fmt_t, round(sum1[cname], 2))
+            else:
+                ws1.write(r_idx, ci, "", fmts["tot_txt"])
+        ws1.set_row(r_idx, 22)
+    ws1.autofilter(3, 0, max(3, r_idx - 1), len(cols_det) - 1)
 
-    ws.freeze_panes(4, 0)
-    ws.autofilter(3, 0, max(3, r_idx - 1), len(cols_det) - 1)
-
-    # Hoja 2: Resumen por Guia / Documento (NT / RQ)
-    ws_d = wb.add_worksheet("Guias_y_Documentos")
-    ws_d.set_tab_color("#2563EB")
-    ws_d.hide_gridlines(0)
-    ws_d.set_landscape()
-    ws_d.fit_to_pages(1, 0)
-    ws_d.repeat_rows(0, 3)
-
+    # === HOJA 2: RESUMEN POR GUIA / DOCUMENTO ===
+    sh2_name = "Resumen_Requisiciones_RQ" if es_rq_tab else "Resumen_Guias_NT"
     cols_d = [
-        ("Documento", 18, "ctr"),
-        ("Guia Remision", 18, "ctr"),
-        ("Requisicion Ref", 16, "ctr"),
-        ("Fecha Salida / RQ", 18, "ctr"),
-        ("Dias", 10, "int"),
-        ("Estado", 24, "ctr"),
-        ("Almacen Origen", 26, "str"),
-        ("Almacen Destino", 26, "str"),
-        ("SKUs", 10, "int"),
-        ("Und. Enviadas", 15, "int"),
-        ("Und. Recibidas", 15, "int"),
-        ("Und. Pendientes", 16, "int"),
+        ("Documento", 17, "mono"),
+        ("Guía Remisión", 16, "mono"),
+        ("Nro RQ Ref", 15, "mono"),
+        ("Status Tránsito / Despacho", 24, "st"),
+        ("Status RQ (Spring)", 16, "st"),
+        ("Prioridad", 14, "prio"),
+        ("Clasificación RQ", 24, "str"),
+        ("Unid. Negocio", 13, "ctr"),
+        ("Centro Costo", 22, "str"),
+        ("Fecha Salida / RQ", 17, "ctr"),
+        ("F. Aprob. RQ", 17, "ctr"),
+        ("Días", 9, "int"),
+        ("Almacén Origen", 27, "str"),
+        ("Almacén Destino", 27, "str"),
+        ("SKUs", 9, "int"),
+        ("Líneas", 9, "int"),
+        ("Enviada / Solicit.", 14, "dec"),
+        ("Recibida / Atend.", 14, "dec"),
+        ("Pend. / Camino", 14, "dec"),
     ]
     if ver_costos:
-        cols_d.append(("Valorizado USD", 18, "usd"))
+        cols_d.append(("Valorizado USD", 16, "usd"))
     cols_d.extend([
-        ("Doc. Ingreso TII", 16, "ctr"),
-        ("Fecha Recepcion", 18, "ctr"),
-        ("Usuario", 16, "ctr"),
-        ("Comentario", 34, "str"),
+        ("Doc. Ingreso TII", 15, "mono"),
+        ("F. Recepción", 17, "ctr"),
+        ("Asesor / Creador RQ", 28, "str"),
+        ("Aprobador RQ", 28, "str"),
+        ("Usuario Despacho", 18, "ctr"),
+        ("Observaciones", 36, "obs"),
     ])
 
-    _escribir_cabecera_ejecutiva(
-        ws_d,
-        len(cols_d),
-        "Resumen por Guia / Nota de Transferencia (NT / RQ)",
-        meta_txt,
-        kpi_txt,
-        fmts,
-    )
-    for ci, (cname, cwidth, ctype) in enumerate(cols_d):
-        ws_d.set_column(ci, ci, cwidth, col_fmt_map[ctype])
-        h_fmt = fmts["hdr_right"] if ctype in ("int", "usd") else (fmts["hdr_center"] if ctype == "ctr" else fmts["hdr_left"])
-        ws_d.write(3, ci, cname, h_fmt)
-    ws_d.set_row(3, 25)
-
+    ws2 = _init_ws(sh2_name, "#2563EB", cols_d, f"{titulo_banner} — Resumen por Documento", freeze_cols=1)
     rd_idx = 4
-    for dc in docs:
+    sum2 = {"SKUs": 0, "Líneas": 0, "Enviada / Solicit.": 0.0, "Recibida / Atend.": 0.0, "Pend. / Camino": 0.0}
+    if ver_costos:
+        sum2["Valorizado USD"] = 0.0
+    for i_r, dc in enumerate(docs):
+        z = (i_r % 2 == 1)
         dv = [
-            dc["doc_label"],
-            dc["guia_remision"],
-            dc["requisicion_ref"],
-            dc["fecha_salida"],
-            int(dc["dias_transito"]),
-            dc["estado_transito"],
+            dc["doc_label"], dc["guia_remision"], dc["requisicion_ref"],
+            dc["estado_transito"], dc.get("estado_rq_lbl", "") or "-",
+            dc.get("prioridad_lbl", ""), dc.get("clasificacion_desc", ""),
+            dc.get("unidad_negocio", ""), dc.get("centro_costo_desc", ""),
+            dc["fecha_salida"], dc.get("fecha_aprobacion", ""), int(dc["dias_transito"]),
             f"{dc['almacen_origen_cod']} - {dc['almacen_origen']}",
             f"{dc['almacen_destino_cod']} - {dc['almacen_destino']}",
-            int(dc["skus_unicos"]),
-            float(dc["unidades_enviadas"]),
-            float(dc["unidades_recibidas"]),
-            float(dc["unidades_en_transito"]),
+            int(dc["skus_unicos"]), int(dc["lineas"]),
+            float(dc["unidades_enviadas"]), float(dc["unidades_recibidas"]), float(dc["unidades_en_transito"]),
         ]
+        sum2["SKUs"] += int(dc["skus_unicos"])
+        sum2["Líneas"] += int(dc["lineas"])
+        sum2["Enviada / Solicit."] += float(dc["unidades_enviadas"])
+        sum2["Recibida / Atend."] += float(dc["unidades_recibidas"])
+        sum2["Pend. / Camino"] += float(dc["unidades_en_transito"])
         if ver_costos:
-            dv.append(float(dc.get("valor_usd") or 0.0))
+            v_d = float(dc.get("valor_usd") or 0.0)
+            dv.append(v_d)
+            sum2["Valorizado USD"] += v_d
         dv.extend([
-            dc["nro_ingreso_destino"],
-            dc["fecha_recepcion"],
-            dc["usuario_despacho"],
-            dc["comentario"],
+            dc["nro_ingreso_destino"], dc["fecha_recepcion"],
+            dc.get("creador_rq", ""), dc.get("aprobador_rq", ""),
+            dc["usuario_despacho"], dc["comentario"],
         ])
-        ws_d.write_row(rd_idx, 0, dv)
+        for ci, val in enumerate(dv):
+            ctype = cols_d[ci][2]
+            if ctype == "st":
+                f_use = _fmt_st(str(val), dc.get("semaforo", "") if ci == 3 else "")
+            elif ctype == "prio":
+                f_use = _fmt_st(str(val)) if str(val) in ("Muy Urgente", "Urgente") else _fmt_cell("ctr", z)
+            else:
+                f_use = _fmt_cell(ctype, z)
+            ws2.write(rd_idx, ci, val, f_use)
+        ws2.set_row(rd_idx, 18.5)
         rd_idx += 1
 
-    ws_d.freeze_panes(4, 0)
-    ws_d.autofilter(3, 0, max(3, rd_idx - 1), len(cols_d) - 1)
+    if docs:
+        for ci, (cname, _, ctype) in enumerate(cols_d):
+            if ci == 0:
+                ws2.write(rd_idx, ci, "TOTAL", fmts["tot_txt"])
+            elif ci == 1:
+                ws2.write(rd_idx, ci, f"{len(docs):,} docs", fmts["tot_txt"])
+            elif cname in sum2:
+                cl = xl_col_to_name(ci)
+                fmt_t = fmts["tot_usd"] if ctype == "usd" else (fmts["tot_int"] if ctype == "int" else fmts["tot_dec"])
+                ws2.write_formula(rd_idx, ci, f"=SUM({cl}5:{cl}{rd_idx})", fmt_t, round(sum2[cname], 2))
+            else:
+                ws2.write(rd_idx, ci, "", fmts["tot_txt"])
+        ws2.set_row(rd_idx, 22)
+    ws2.autofilter(3, 0, max(3, rd_idx - 1), len(cols_d) - 1)
 
-    # Hoja 3: Resumen por Ruta (Almacen Origen -> Almacen Destino)
-    ws_r = wb.add_worksheet("Resumen_Rutas_Almacen")
-    ws_r.set_tab_color("#0D9488")
-    ws_r.hide_gridlines(0)
-    ws_r.set_landscape()
-    ws_r.fit_to_pages(1, 0)
-    ws_r.repeat_rows(0, 3)
-
+    # === HOJA 3: RESUMEN POR RUTA ===
     cols_r = [
-        ("Cod. Origen", 14, "ctr"),
-        ("Almacen Salida (Origen)", 30, "str"),
-        ("Cod. Destino", 14, "ctr"),
-        ("Almacen Llegada (Destino)", 30, "str"),
-        ("Documentos (NT/RQ)", 18, "int"),
-        ("Demorados", 12, "int"),
-        ("SKUs Unicos", 14, "int"),
-        ("Lineas Items", 14, "int"),
-        ("Unidades Enviadas", 18, "int"),
-        ("Unidades Pend./Camino", 20, "int"),
-        ("Prom. Dias", 13, "int"),
-        ("Max. Dias", 13, "int"),
+        ("Cod. Origen", 13, "mono"),
+        ("Almacén Salida (Origen)", 29, "str"),
+        ("Cod. Destino", 13, "mono"),
+        ("Almacén Llegada (Destino)", 29, "str"),
+        ("Docs (NT/RQ)", 14, "int"),
+        ("Demorados", 11, "int"),
+        ("SKUs", 10, "int"),
+        ("Líneas", 10, "int"),
+        ("Und. Enviadas", 14, "dec"),
+        ("Und. Recibidas", 14, "dec"),
+        ("Und. Pend./Camino", 16, "dec"),
+        ("Prom. Días", 11, "dec"),
+        ("Máx. Días", 11, "int"),
     ]
     if ver_costos:
-        cols_r.append(("Valorizado Costo USD", 20, "usd"))
-
-    _escribir_cabecera_ejecutiva(
-        ws_r,
-        len(cols_r),
-        "Resumen de Rutas de Transferencia (Almacen Salida -> Almacen Destino)",
-        meta_txt,
-        kpi_txt,
-        fmts,
-    )
-    for ci, (cname, cwidth, ctype) in enumerate(cols_r):
-        ws_r.set_column(ci, ci, cwidth, col_fmt_map[ctype])
-        h_fmt = fmts["hdr_right"] if ctype in ("int", "usd") else (fmts["hdr_center"] if ctype == "ctr" else fmts["hdr_left"])
-        ws_r.write(3, ci, cname, h_fmt)
-    ws_r.set_row(3, 25)
-
+        cols_r.append(("Valorizado USD", 17, "usd"))
+    ws3 = _init_ws("Resumen_Rutas_Almacen", "#0D9488", cols_r, f"{titulo_banner} — Resumen por Ruta", freeze_cols=2)
     rr_idx = 4
-    for rt in rutas:
+    sum3 = {"Docs (NT/RQ)": 0, "Demorados": 0, "SKUs": 0, "Líneas": 0, "Und. Enviadas": 0.0, "Und. Recibidas": 0.0, "Und. Pend./Camino": 0.0}
+    if ver_costos:
+        sum3["Valorizado USD"] = 0.0
+    for i_r, rt in enumerate(rutas):
+        z = (i_r % 2 == 1)
         rv = [
-            rt["origen_cod"],
-            rt["origen_desc"],
-            rt["destino_cod"],
-            rt["destino_desc"],
-            int(rt["guias_docs"]),
-            int(rt.get("docs_demorados", 0)),
-            int(rt["skus_unicos"]),
-            int(rt["lineas"]),
-            float(rt["unidades_enviadas"]),
-            float(rt["unidades_en_transito"]),
-            float(rt.get("prom_dias_transito", 0.0)),
-            int(rt["max_dias_transito"]),
+            rt["origen_cod"], rt["origen_desc"], rt["destino_cod"], rt["destino_desc"],
+            int(rt["guias_docs"]), int(rt.get("docs_demorados", 0)),
+            int(rt["skus_unicos"]), int(rt["lineas"]),
+            float(rt["unidades_enviadas"]), float(rt.get("unidades_recibidas", 0.0)), float(rt["unidades_en_transito"]),
+            float(rt.get("prom_dias_transito", 0.0)), int(rt["max_dias_transito"]),
         ]
+        sum3["Docs (NT/RQ)"] += int(rt["guias_docs"])
+        sum3["Demorados"] += int(rt.get("docs_demorados", 0))
+        sum3["SKUs"] += int(rt["skus_unicos"])
+        sum3["Líneas"] += int(rt["lineas"])
+        sum3["Und. Enviadas"] += float(rt["unidades_enviadas"])
+        sum3["Und. Recibidas"] += float(rt.get("unidades_recibidas", 0.0))
+        sum3["Und. Pend./Camino"] += float(rt["unidades_en_transito"])
         if ver_costos:
-            rv.append(float(rt.get("valor_usd") or 0.0))
-        ws_r.write_row(rr_idx, 0, rv)
+            v_r = float(rt.get("valor_usd") or 0.0)
+            rv.append(v_r)
+            sum3["Valorizado USD"] += v_r
+        for ci, val in enumerate(rv):
+            ws3.write(rr_idx, ci, val, _fmt_cell(cols_r[ci][2], z))
+        ws3.set_row(rr_idx, 18.5)
         rr_idx += 1
 
     if rutas:
-        ws_r.set_row(rr_idx, 22)
-        ws_r.write(rr_idx, 0, "TOTAL GENERAL", fmts["tot_txt"])
-        ws_r.write(rr_idx, 1, f"{len(rutas)} rutas activas", fmts["tot_txt"])
-        ws_r.write(rr_idx, 2, "", fmts["tot_txt"])
-        ws_r.write(rr_idx, 3, "", fmts["tot_txt"])
-        ws_r.write(rr_idx, 4, int(k["total_transferencias"]), fmts["tot_int"])
-        ws_r.write(rr_idx, 5, int(k["transferencias_demoradas_7d"]), fmts["tot_int"])
-        ws_r.write(rr_idx, 6, int(k["skus_unicos"]), fmts["tot_int"])
-        ws_r.write(rr_idx, 7, int(k["total_lineas"]), fmts["tot_int"])
-        ws_r.write(rr_idx, 8, float(k["unidades_enviadas"]), fmts["tot_dec"])
-        ws_r.write(rr_idx, 9, float(k["unidades_en_transito"]), fmts["tot_dec"])
-        ws_r.write(rr_idx, 10, "", fmts["tot_txt"])
-        ws_r.write(rr_idx, 11, max((x["max_dias_transito"] for x in rutas), default=0), fmts["tot_int"])
-        if ver_costos:
-            ws_r.write(rr_idx, 12, float(k.get("valor_transito_usd") or 0.0), fmts["tot_usd"])
-        rr_idx += 1
+        for ci, (cname, _, ctype) in enumerate(cols_r):
+            if ci == 0:
+                ws3.write(rr_idx, ci, "TOTAL", fmts["tot_txt"])
+            elif ci == 1:
+                ws3.write(rr_idx, ci, f"{len(rutas):,} rutas activas", fmts["tot_txt"])
+            elif cname in sum3:
+                cl = xl_col_to_name(ci)
+                fmt_t = fmts["tot_usd"] if ctype == "usd" else (fmts["tot_int"] if ctype == "int" else fmts["tot_dec"])
+                ws3.write_formula(rr_idx, ci, f"=SUM({cl}5:{cl}{rr_idx})", fmt_t, round(sum3[cname], 2))
+            elif cname == "Máx. Días":
+                ws3.write(rr_idx, ci, max((x["max_dias_transito"] for x in rutas), default=0), fmts["tot_int"])
+            else:
+                ws3.write(rr_idx, ci, "", fmts["tot_txt"])
+        ws3.set_row(rr_idx, 22)
+    ws3.autofilter(3, 0, max(3, rr_idx - 1), len(cols_r) - 1)
 
-    ws_r.freeze_panes(4, 0)
-    ws_r.autofilter(3, 0, max(3, rr_idx - 2 if rutas else 4), len(cols_r) - 1)
+    # === HOJA 4: RESUMEN POR ASESOR / CREADOR RQ ===
+    cols_a = [
+        ("Asesor / Creador RQ", 36, "str"),
+        ("Unid. Negocio", 14, "ctr"),
+        ("Docs (NT/RQ)", 14, "int"),
+        ("Demorados", 11, "int"),
+        ("SKUs", 10, "int"),
+        ("Líneas", 10, "int"),
+        ("Solicit. / Enviada", 15, "dec"),
+        ("Atend. / Recibida", 15, "dec"),
+        ("Pend. / Camino", 15, "dec"),
+    ]
+    if ver_costos:
+        cols_a.append(("Valorizado USD", 17, "usd"))
+    ws4 = _init_ws("Resumen_Por_Asesor", "#6366F1", cols_a, f"{titulo_banner} — Resumen por Asesor / Solicitante", freeze_cols=1)
+    ra_idx = 4
+    sum4 = {"Docs (NT/RQ)": 0, "Demorados": 0, "SKUs": 0, "Líneas": 0, "Solicit. / Enviada": 0.0, "Atend. / Recibida": 0.0, "Pend. / Camino": 0.0}
+    if ver_costos:
+        sum4["Valorizado USD"] = 0.0
+    for i_r, a in enumerate(asesores):
+        z = (i_r % 2 == 1)
+        av = [
+            a["asesor"], a["unidad_negocio"] or "-",
+            int(a["docs_cnt"]), int(a["docs_demorados"]),
+            int(a["skus_unicos"]), int(a["lineas"]),
+            float(a["unidades_enviadas"]), float(a["unidades_recibidas"]), float(a["unidades_en_transito"]),
+        ]
+        sum4["Docs (NT/RQ)"] += int(a["docs_cnt"])
+        sum4["Demorados"] += int(a["docs_demorados"])
+        sum4["SKUs"] += int(a["skus_unicos"])
+        sum4["Líneas"] += int(a["lineas"])
+        sum4["Solicit. / Enviada"] += float(a["unidades_enviadas"])
+        sum4["Atend. / Recibida"] += float(a["unidades_recibidas"])
+        sum4["Pend. / Camino"] += float(a["unidades_en_transito"])
+        if ver_costos:
+            av.append(float(a["valor_usd"]))
+            sum4["Valorizado USD"] += float(a["valor_usd"])
+        for ci, val in enumerate(av):
+            ws4.write(ra_idx, ci, val, _fmt_cell(cols_a[ci][2], z))
+        ws4.set_row(ra_idx, 18.5)
+        ra_idx += 1
+
+    if asesores:
+        for ci, (cname, _, ctype) in enumerate(cols_a):
+            if ci == 0:
+                ws4.write(ra_idx, ci, f"TOTAL ({len(asesores):,} asesores/sol.)", fmts["tot_txt"])
+            elif cname in sum4:
+                cl = xl_col_to_name(ci)
+                fmt_t = fmts["tot_usd"] if ctype == "usd" else (fmts["tot_int"] if ctype == "int" else fmts["tot_dec"])
+                ws4.write_formula(ra_idx, ci, f"=SUM({cl}5:{cl}{ra_idx})", fmt_t, round(sum4[cname], 2))
+            else:
+                ws4.write(ra_idx, ci, "", fmts["tot_txt"])
+        ws4.set_row(ra_idx, 22)
+    ws4.autofilter(3, 0, max(3, ra_idx - 1), len(cols_a) - 1)
 
     wb.close()
     buf.seek(0)
-    fname = f"Transferencias_Entre_Almacenes_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
+
+    def _slug_t(s: str, max_len: int = 16) -> str:
+        return re.sub(r"[^A-Za-z0-9]+", "_", _clean_str(s)).strip("_")[:max_len]
+
+    base_fn = "Requisiciones_Traslado" if es_rq_tab else "Transito_Almacenes"
+    tags = []
+    if rq_est_norm != "todas":
+        tags.append(_slug_t(rq_est_labels.get(rq_est_norm, rq_est_norm), 14))
+    if prio_f:
+        tags.append(_slug_t(PRIORIDAD_MAP.get(prio_f, prio_f), 12))
+    if uneg_f:
+        tags.append(_slug_t(uneg_f, 10))
+    if creador_f:
+        tags.append(_slug_t(creador_f.split(",")[0], 14))
+    if almacen_origen.strip():
+        tags.append(f"DE_{_slug_t(almacen_origen, 8)}")
+    if almacen_destino.strip():
+        tags.append(f"A_{_slug_t(almacen_destino, 8)}")
+    tag_s = ("_" + "_".join(t for t in tags if t)) if tags else ""
+    fname = f"{base_fn}{tag_s}_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
     return StreamingResponse(
         buf,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

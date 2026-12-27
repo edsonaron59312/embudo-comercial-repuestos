@@ -139,7 +139,13 @@ def _generar_pdf_requisicion_spring(doc_data: dict, *, ver_costos: bool = True) 
     unid_neg = _esc(doc_data.get("unidad_negocio") or "LIMA")
     flujo_cod = str(doc_data.get("clasificacion_compras") or "").upper().strip()
     oc_vinc = _esc(doc_data.get("oc_vinculada") or "")
-    flujo_txt = "FOR (Importación)" if (flujo_cod == "FOR" or str(doc_data.get("tipo_origen") or "").upper() == "IMPORTACION") else "LOC (Compra Local)"
+    alm_dest_lbl = _esc(doc_data.get("almacen_destino") or "")
+    if flujo_cod in ("TIE", "TRA") or str(doc_data.get("dirigido_a") or "").upper().startswith("ALMAC"):
+        flujo_txt = f"Destino: {alm_dest_lbl}" if alm_dest_lbl else "Traslado Almacén"
+    elif flujo_cod == "FOR" or str(doc_data.get("tipo_origen") or "").upper() == "IMPORTACION":
+        flujo_txt = "FOR (Importación)"
+    else:
+        flujo_txt = "LOC (Compra Local)"
 
     frame_blue = colors.HexColor("#1E3A8A")
     black = colors.HexColor("#111827")
