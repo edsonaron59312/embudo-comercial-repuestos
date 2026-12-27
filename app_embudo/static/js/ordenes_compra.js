@@ -616,6 +616,10 @@
         </div>
         <div class="flex flex-wrap items-center gap-2 no-print">
           <span id="oc-badge-latencia" class="text-[11px] font-medium text-slate-400"></span>
+          <button type="button" id="oc-btn-dash" class="bi-tab-btn" title="Abrir Dashboard Analítico Histórico (ECharts)">
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3v18h18M7 16l4-5 4 3 5-7"/></svg>
+            <span>Dashboard Analítico</span>
+          </button>
           <button type="button" id="oc-btn-refrescar" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">Actualizar en Vivo</button>
           <button type="button" id="oc-btn-excel" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 text-xs font-bold transition shadow-xs" title="Descargar Excel respetando todos los filtros activos">
             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
@@ -805,6 +809,8 @@
     `;
     mainContainer.appendChild(panel);
 
+    const btnDashOC = document.getElementById('oc-btn-dash');
+    if (btnDashOC) btnDashOC.addEventListener('click', () => { if (typeof window.toggleDashboardOC === 'function') window.toggleDashboardOC(); });
     document.getElementById('oc-btn-refrescar').addEventListener('click', () => cargarOrdenesCompra(false, true));
     document.getElementById('oc-btn-excel').addEventListener('click', exportarOrdenesCompraExcel);
     document.getElementById('oc-card-ocs').addEventListener('click', () => {

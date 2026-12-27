@@ -40,6 +40,7 @@ from app_embudo.routers import api_admin, api_auth, api_pulso_bot, api_velocimet
 from app_embudo.routers.api_consulta_item import router as consulta_item_router
 from app_embudo.routers.api_ordenes_compra import router as ordenes_compra_router
 from app_embudo.routers.api_transito_almacenes import router as transito_almacenes_router
+from app_embudo.routers.api_dashboards_rq import oc_dash_router, tr_dash_router
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES_DIR = os.path.join(APP_DIR, "templates")
@@ -338,7 +339,9 @@ app.include_router(exportaciones_router)
 app.include_router(api_velocimetro.router)
 app.include_router(consulta_item_router)
 app.include_router(ordenes_compra_router)
+app.include_router(oc_dash_router)
 app.include_router(transito_almacenes_router)
+app.include_router(tr_dash_router)
 app.include_router(api_admin.router)
 app.include_router(api_auth.router)
 app.include_router(api_pulso_bot.router)

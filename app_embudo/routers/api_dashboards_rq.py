@@ -1,0 +1,1001 @@
+"""Endpoints analiticos (Dashboard Senior) para Requisiciones OC/Importaciones y Transito entre Almacenes."""
+from __future__ import annotations
+
+import re
+import time
+from collections import Counter, defaultdict
+from datetime import datetime
+from statistics import median
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app_embudo.core.security import DataScope, get_data_scope, require_roles
+from app_embudo.integrations.spring_erp import open_spring_connection
+from app_embudo.routers.api_ordenes_compra import (
+    _clasificar_area_consulta_oc,
+    _clasificar_area_rq_oc,
+    _clean_str,
+    _es_no_repuesto_oc,
+    _fmt_date,
+    _obtener_dep_map,
+    _to_float,
+)
+from app_embudo.routers.api_transito_almacenes import (
+    _es_no_repuesto_transferencia,
+    _normalizar_zona_almacen,
+    _resolver_zona_jefe_scope,
+)
+
+oc_dash_router = APIRouter(
+    prefix="/api/ordenes-compra",
+    tags=["Dashboard Analitico OC y RQ"],
+    dependencies=[
+        Depends(
+            require_roles(
+                "ADMIN_MAESTRO",
+                "GERENCIA_REPUESTOS",
+                "JEFE_ABASTECIMIENTO",
+                "JEFE_COMERCIAL",
+            )
+        )
+    ],
+)
+
+tr_dash_router = APIRouter(
+    prefix="/api/transito-almacenes",
+    tags=["Dashboard Analitico Transito Almacenes"],
+    dependencies=[
+        Depends(
+            require_roles(
+                "ADMIN_MAESTRO",
+                "GERENCIA_REPUESTOS",
+                "JEFE_ZONA",
+            )
+        )
+    ],
+)
+
+EST_SP_MAP = {
+    "PR": "En Preparación",
+    "RV": "Revisada",
+    "RE": "Rechazada",
+    "AP": "Aprobada",
+    "CO": "Completada",
+    "CE": "Cerrada",
+    "AN": "Anulada",
+    "CA": "Anulada",
+}
+
+PRIO_MAP = {"3": "Muy Urgente", "2": "Urgente", "1": "Normal"}
+
+_DASH_CACHE: dict[tuple, dict[str, Any]] = {}
+_CACHE_TTL_SEC = 120.0
+
+
+def _cache_get(key: tuple, forzar: bool = False):
+    if forzar:
+        return None
+    ent = _DASH_CACHE.get(key)
+    if ent and (time.monotonic() - ent["ts"]) < _CACHE_TTL_SEC:
+        return ent["data"]
+    return None
+
+
+def _cache_set(key: tuple, data: Any):
+    if len(_DASH_CACHE) >= 16:
+        oldest = min(_DASH_CACHE, key=lambda k: _DASH_CACHE[k]["ts"])
+        _DASH_CACHE.pop(oldest, None)
+    _DASH_CACHE[key] = {"ts": time.monotonic(), "data": data}
+
+
+def _cargar_raw_oc_rq_dashboard(dias_i: int, solo_rep: bool, forzar: bool = False) -> list[dict[str, Any]]:
+    ck = ("oc_rq_dash", dias_i, solo_rep)
+    cached = _cache_get(ck, forzar=forzar)
+    if cached is not None:
+        return cached
+
+    conn = open_spring_connection()
+    docs_out: list[dict[str, Any]] = []
+    try:
+        cur = conn.cursor()
+        dep_map = _obtener_dep_map(cur)
+        rep_filter = (
+            "AND ISNULL(rc.AlmacenCodigo, '') NOT IN ('UTILES','ALMBARINSU','ALMATOLINS','OBSOLETOS','OBSOLETOGB','OBSOLETOSH','ALMASDATE','SUMHIGER','SUMSUPTOLV','SUMTRACUSA','COMMODITIE')"
+            " AND ISNULL(rc.AlmacenCodigo, '') NOT LIKE 'HERR%'"
+            if solo_rep
+            else ""
+        )
+        sql = f"""
+            SELECT
+                LTRIM(RTRIM(rc.RequisicionNumero)) AS NroRQ,
+                LTRIM(RTRIM(ISNULL(rc.Estado, 'AP'))) AS EstadoRQ,
+                LTRIM(RTRIM(ISNULL(rc.ClasificacionCompras, ''))) AS ClasifComp,
+                LTRIM(RTRIM(ISNULL(rc.LocalForeignFlag, 'L'))) AS LF,
+                LTRIM(RTRIM(ISNULL(rc.NumeroOrden, ''))) AS NroOC,
+                LTRIM(RTRIM(ISNULL(oc.LocalForeignFlag, ''))) AS LFOC,
+                LTRIM(RTRIM(ISNULL(oc.Estado, ''))) AS EstadoOC,
+                rc.FechaPreparacion AS FechaRQ,
+                rc.FechaAprobacion AS FechaAprRQ,
+                oc.FechaPreparacion AS FechaOC,
+                COALESCE(oc.FechaPrometida, rc.FechaRequerida) AS FechaProm,
+                LTRIM(RTRIM(ISNULL(rc.AlmacenCodigo, ''))) AS AlmCod,
+                LTRIM(RTRIM(ISNULL(rc.Departamento, ''))) AS DeptoCod,
+                LTRIM(RTRIM(ISNULL(rc.CentroCosto, ''))) AS CCCod,
+                LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(rc.CentroCosto, '')))) AS CCDesc,
+                LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNeg,
+                LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, '1'))) AS PrioCod,
+                LTRIM(RTRIM(ISNULL(cro.DescripcionLocal, ISNULL(rc.Clasificacion, '')))) AS ClasifDesc,
+                LTRIM(RTRIM(ISNULL(p_prep.NombreCompleto, rc.UltimoUsuario))) AS CreadorRQ,
+                LTRIM(RTRIM(ISNULL(p_apr.NombreCompleto, ''))) AS AprobadorRQ,
+                LTRIM(RTRIM(ISNULL(p_comp.NombreCompleto, ''))) AS CompradorRQ,
+                LTRIM(RTRIM(ISNULL(p_oc.NombreCompleto, ISNULL(oc.UltimoUsuario, '')))) AS PreparadorOC,
+                LTRIM(RTRIM(ISNULL(rc.Comentarios, ''))) AS Obs,
+                ISNULL(ag.Lineas, 0) AS Lineas,
+                ISNULL(ag.UndPed, 0) AS UndPed,
+                ISNULL(ag.UndRec, 0) AS UndRec,
+                ISNULL(ag.ValUSD, 0) AS ValUSD,
+                ISNULL(ag.RepLineas, 0) AS RepLineas,
+                LTRIM(RTRIM(ISNULL(oc.MonedaCodigo, 'EX'))) AS MonedaOC,
+                ISNULL(oc.TipodeCambio, 3.5) AS TC,
+                ISNULL(oc.MontoTotal, 0) AS MontoOC,
+                CASE WHEN oc.NumeroOrden IS NOT NULL AND ISNULL(oc.Estado, '') NOT IN ('CO','CE','AN')
+                          AND oc.FechaPrometida IS NOT NULL AND oc.FechaPrometida < GETDATE()
+                     THEN DATEDIFF(DAY, oc.FechaPrometida, GETDATE())
+                     ELSE 0 END AS DiasAtrasoOC
+            FROM WH_Requisiciones rc WITH (NOLOCK)
+            LEFT JOIN WH_OrdenCompra oc WITH (NOLOCK)
+                ON oc.CompaniaSocio = rc.CompaniaSocio
+               AND ISNULL(rc.NumeroOrden, '') <> ''
+               AND oc.NumeroOrden = rc.NumeroOrden
+            LEFT JOIN PersonaMast p_prep WITH (NOLOCK) ON p_prep.Persona = rc.PreparadaPor
+            LEFT JOIN PersonaMast p_apr WITH (NOLOCK) ON p_apr.Persona = rc.AprobadaPor
+            LEFT JOIN PersonaMast p_comp WITH (NOLOCK) ON p_comp.Persona = rc.Comprador
+            LEFT JOIN PersonaMast p_oc WITH (NOLOCK) ON p_oc.Persona = oc.PreparadaPor
+            LEFT JOIN AC_CostCenterMst cc_m WITH (NOLOCK)
+                ON cc_m.CostCenter = COALESCE(NULLIF(rc.DefaultPrime, ''), rc.CentroCosto)
+            LEFT JOIN WH_ClasificacionRequOrden cro WITH (NOLOCK)
+                ON cro.Clasificacion = rc.Clasificacion AND cro.RequisicionOrdenCompraFlag = 'R'
+            OUTER APPLY (
+                SELECT
+                    COUNT(*) AS Lineas,
+                    SUM(ISNULL(rd.CantidadPedida, 0)) AS UndPed,
+                    SUM(ISNULL(rd.CantidadRecibida, 0)) AS UndRec,
+                    SUM(ISNULL(rd.CantidadPedida, 0) * ISNULL(m.PrecioUnitarioDolares, 0)) AS ValUSD,
+                    SUM(CASE WHEN ISNULL(m.Linea, '') NOT IN ('03','04','05','07','08','09','10','11','12','13','14','18','22','MCNA') THEN 1 ELSE 0 END) AS RepLineas
+                FROM WH_RequisicionDetalle rd WITH (NOLOCK)
+                LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = rd.Item
+                WHERE rd.CompaniaSocio = rc.CompaniaSocio
+                  AND rd.RequisicionNumero = rc.RequisicionNumero
+            ) ag
+            WHERE rc.CompaniaSocio IN ('00000000', '00000100', '00000200', '00000400')
+              AND rc.ComprasAlmacenFlag = 'C'
+              AND rc.FechaPreparacion >= DATEADD(DAY, -{dias_i}, GETDATE())
+              {rep_filter}
+            ORDER BY rc.FechaPreparacion DESC
+        """
+        cur.execute(sql)
+        rows = cur.fetchall()
+        now_d = datetime.now().date()
+        for r in rows:
+            lineas = int(_to_float(r[23], 0))
+            rep_lineas = int(_to_float(r[27], 0))
+            if solo_rep and lineas > 0 and rep_lineas == 0:
+                continue
+
+            nro_rq = _clean_str(r[0])
+            est_rq = _clean_str(r[1]).upper() or "AP"
+            clasif_comp = _clean_str(r[2]).upper()
+            lf_rq = _clean_str(r[3]).upper()
+            nro_oc = _clean_str(r[4])
+            lf_oc = _clean_str(r[5]).upper()
+            est_oc = _clean_str(r[6]).upper()
+            f_rq = _fmt_date(r[7])
+            f_apr = _fmt_date(r[8])
+            f_oc = _fmt_date(r[9])
+            alm_cod = _clean_str(r[11])
+            depto_c = _clean_str(r[12])
+            cc_c = _clean_str(r[13])
+            cc_desc = _clean_str(r[14]) or cc_c
+            unid_neg = _clean_str(r[15]).upper() or "SIN SEDE"
+            prio_cod = _clean_str(r[16]) or "1"
+            clasif_desc = _clean_str(r[17]) or "Sin Clasif."
+            creador = _clean_str(r[18]) or "SIN ASIGNAR"
+            aprobador = _clean_str(r[19])
+            comprador = _clean_str(r[20])
+            preparador_oc = _clean_str(r[21])
+            obs = re.sub(r"\s+", " ", _clean_str(r[22]))
+            und_ped = round(_to_float(r[24], 0.0), 2)
+            und_rec = round(_to_float(r[25], 0.0), 2)
+            val_ref_usd = _to_float(r[26], 0.0)
+            mon_oc = _clean_str(r[28]) or "EX"
+            tc = _to_float(r[29], 3.5) or 3.5
+            monto_oc = _to_float(r[30], 0.0)
+            dias_atraso = max(0, int(_to_float(r[31], 0)))
+
+            es_imp = (
+                clasif_comp == "FOR"
+                or nro_oc.upper().startswith("FOR")
+                or lf_oc == "F"
+                or lf_rq == "F"
+                or alm_cod.upper() in ("TRANSITO", "ADUANERO", "ALMTEMIMPO")
+            )
+            flujo = "IMPORTACION" if es_imp else "LOCAL"
+            tiene_oc = bool(nro_oc)
+
+            # Valor USD prioriza Monto OC convertido si existe; si no, valor ref. Maestro
+            if tiene_oc and monto_oc > 0:
+                val_usd = round(monto_oc / tc if mon_oc == "LO" else monto_oc, 2)
+            else:
+                val_usd = round(val_ref_usd, 2)
+
+            area_sol = _clasificar_area_rq_oc(
+                depto_c,
+                dep_map.get(depto_c, ""),
+                cc_c,
+                obs,
+                alm_cod,
+                preparador_oc=preparador_oc,
+                creador_rq=creador,
+                aprobador_rq=aprobador,
+                comprador_rq=comprador,
+            )
+            area_cons = _clasificar_area_consulta_oc(
+                comprador, preparador_oc, area_sol, flujo, aprobador_rq=aprobador, creador_rq=creador
+            )
+
+            lead_apr_oc = None
+            if f_oc and (f_apr or f_rq):
+                try:
+                    d0 = datetime.strptime((f_apr or f_rq)[:10], "%Y-%m-%d").date()
+                    d1 = datetime.strptime(f_oc[:10], "%Y-%m-%d").date()
+                    lead_apr_oc = max(0, (d1 - d0).days)
+                except Exception:
+                    lead_apr_oc = None
+
+            dias_sin_oc = 0
+            if (not tiene_oc) and est_rq == "AP" and (f_apr or f_rq):
+                try:
+                    d0 = datetime.strptime((f_apr or f_rq)[:10], "%Y-%m-%d").date()
+                    dias_sin_oc = max(0, (now_d - d0).days)
+                except Exception:
+                    dias_sin_oc = 0
+
+            mes = f_rq[:7] if len(f_rq) >= 7 else ""
+            docs_out.append({
+                "nro_rq": nro_rq,
+                "nro_oc": nro_oc,
+                "mes": mes,
+                "estado_rq": est_rq,
+                "estado_rq_lbl": EST_SP_MAP.get(est_rq, est_rq),
+                "estado_oc": est_oc,
+                "flujo": flujo,
+                "tiene_oc": tiene_oc,
+                "area_sol": area_sol,
+                "area_cons": area_cons,
+                "unid_neg": unid_neg,
+                "cc_desc": cc_desc,
+                "clasif_desc": clasif_desc,
+                "prio_cod": prio_cod,
+                "prio_lbl": PRIO_MAP.get(prio_cod, "Normal"),
+                "creador": creador,
+                "aprobador": aprobador,
+                "und_ped": und_ped,
+                "und_rec": und_rec,
+                "lineas": lineas,
+                "val_usd": val_usd,
+                "lead_apr_oc": lead_apr_oc,
+                "dias_atraso": dias_atraso,
+                "dias_sin_oc": dias_sin_oc,
+                "vencida": dias_atraso > 0,
+            })
+    finally:
+        conn.close()
+
+    _cache_set(ck, docs_out)
+    return docs_out
+
+
+@oc_dash_router.get("/dashboard-analitico")
+def api_dashboard_analitico_oc_rq(
+    dias_ventana: int = Query(365, ge=30, le=1095),
+    solo_repuestos: int = Query(1, ge=0, le=1),
+    flujo: str = Query("todos"),
+    area: str = "",
+    unidad_negocio: str = "",
+    creador_rq: str = "",
+    prioridad: str = "",
+    forzar: int = Query(0, ge=0, le=1),
+    scope: DataScope = Depends(get_data_scope),
+):
+    t0 = time.perf_counter()
+    ver_costos = bool(getattr(scope, "ver_costos", False))
+    try:
+        base_docs = _cargar_raw_oc_rq_dashboard(dias_ventana, bool(solo_repuestos), forzar=bool(forzar))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Error cargando dashboard analitico OC/RQ: {exc}")
+
+    # Opciones globales de filtros (sobre la ventana completa)
+    areas_opts = sorted({d["area_sol"] for d in base_docs if d["area_sol"]})
+    sedes_cnt = Counter(d["unid_neg"] for d in base_docs if d["unid_neg"])
+    cread_cnt = Counter(d["creador"] for d in base_docs if d["creador"])
+
+    fl_f = _clean_str(flujo).lower()
+    area_f = _clean_str(area).upper()
+    uneg_f = _clean_str(unidad_negocio).upper()
+    cr_f = _clean_str(creador_rq).upper()
+    pr_f = _clean_str(prioridad)
+
+    docs = [
+        d for d in base_docs
+        if (fl_f in ("", "todos") or (fl_f == "importacion" and d["flujo"] == "IMPORTACION") or (fl_f == "local" and d["flujo"] == "LOCAL"))
+        and (not area_f or d["area_sol"].upper() == area_f)
+        and (not uneg_f or d["unid_neg"].upper() == uneg_f)
+        and (not cr_f or d["creador"].upper() == cr_f)
+        and (not pr_f or d["prio_cod"] == pr_f)
+    ]
+
+    total_rq = len(docs)
+    rq_for = sum(1 for d in docs if d["flujo"] == "IMPORTACION")
+    rq_loc = total_rq - rq_for
+    rq_con_oc = sum(1 for d in docs if d["tiene_oc"])
+    rq_sin_oc_apr = sum(1 for d in docs if (not d["tiene_oc"]) and d["estado_rq"] == "AP")
+    rq_sin_oc_3d = sum(1 for d in docs if (not d["tiene_oc"]) and d["estado_rq"] == "AP" and d["dias_sin_oc"] > 3)
+    ocs_venc = sum(1 for d in docs if d["vencida"])
+    urgentes = sum(1 for d in docs if d["prio_cod"] in ("2", "3"))
+    muy_urg = sum(1 for d in docs if d["prio_cod"] == "3")
+    leads = [d["lead_apr_oc"] for d in docs if d["lead_apr_oc"] is not None]
+    lead_prom = round(sum(leads) / len(leads), 1) if leads else 0.0
+    lead_med = round(float(median(leads)), 1) if leads else 0.0
+    sla_3d = round(sum(1 for x in leads if x <= 3) * 100.0 / len(leads), 1) if leads else 0.0
+    val_tot = round(sum(d["val_usd"] for d in docs), 2) if ver_costos else 0.0
+    val_for = round(sum(d["val_usd"] for d in docs if d["flujo"] == "IMPORTACION"), 2) if ver_costos else 0.0
+    val_loc = round(sum(d["val_usd"] for d in docs if d["flujo"] == "LOCAL"), 2) if ver_costos else 0.0
+    conv_pct = round(rq_con_oc * 100.0 / total_rq, 1) if total_rq else 0.0
+
+    # 1. Serie mensual (FOR vs LOCAL + % conversion)
+    mes_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"for": 0, "loc": 0, "con_oc": 0, "usd": 0.0, "und": 0.0})
+    for d in docs:
+        if not d["mes"]:
+            continue
+        m = mes_acc[d["mes"]]
+        if d["flujo"] == "IMPORTACION":
+            m["for"] += 1
+        else:
+            m["loc"] += 1
+        if d["tiene_oc"]:
+            m["con_oc"] += 1
+        m["usd"] += d["val_usd"] if ver_costos else 0.0
+        m["und"] += d["und_ped"]
+    serie_mensual = []
+    for mk in sorted(mes_acc.keys()):
+        mv = mes_acc[mk]
+        tot_m = mv["for"] + mv["loc"]
+        serie_mensual.append({
+            "mes": mk,
+            "for_cnt": mv["for"],
+            "loc_cnt": mv["loc"],
+            "total": tot_m,
+            "conv_pct": round(mv["con_oc"] * 100.0 / tot_m, 1) if tot_m else 0.0,
+            "usd": round(mv["usd"], 2) if ver_costos else None,
+            "und": round(mv["und"], 1),
+        })
+
+    # 2. Embudo / Status Spring ERP
+    est_cnt: dict[str, dict[str, Any]] = defaultdict(lambda: {"cnt": 0, "usd": 0.0})
+    for d in docs:
+        ek = d["estado_rq"]
+        est_cnt[ek]["cnt"] += 1
+        est_cnt[ek]["usd"] += d["val_usd"] if ver_costos else 0.0
+    orden_est = [("PR", "En Preparación"), ("RV", "Revisada"), ("AP", "Aprobada"), ("CO", "Completada"), ("CE", "Cerrada"), ("RE", "Rechazada"), ("AN", "Anulada")]
+    estados_serie = [
+        {
+            "codigo": k,
+            "nombre": lbl,
+            "cnt": est_cnt[k]["cnt"],
+            "pct": round(est_cnt[k]["cnt"] * 100.0 / total_rq, 1) if total_rq else 0.0,
+            "usd": round(est_cnt[k]["usd"], 2) if ver_costos else None,
+        }
+        for k, lbl in orden_est
+        if est_cnt[k]["cnt"] > 0
+    ]
+
+    # 3. Top 12 Vendedores / Creadores RQ
+    cr_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"for": 0, "loc": 0, "con_oc": 0, "urg": 0, "leads": [], "usd": 0.0, "und": 0.0})
+    for d in docs:
+        a = cr_acc[d["creador"]]
+        if d["flujo"] == "IMPORTACION":
+            a["for"] += 1
+        else:
+            a["loc"] += 1
+        if d["tiene_oc"]:
+            a["con_oc"] += 1
+        if d["prio_cod"] in ("2", "3"):
+            a["urg"] += 1
+        if d["lead_apr_oc"] is not None:
+            a["leads"].append(d["lead_apr_oc"])
+        a["usd"] += d["val_usd"] if ver_costos else 0.0
+        a["und"] += d["und_ped"]
+    top_creadores = []
+    for nom, a in sorted(cr_acc.items(), key=lambda kv: -(kv[1]["for"] + kv[1]["loc"]))[:12]:
+        tot_c = a["for"] + a["loc"]
+        top_creadores.append({
+            "nombre": nom,
+            "for_cnt": a["for"],
+            "loc_cnt": a["loc"],
+            "total": tot_c,
+            "conv_pct": round(a["con_oc"] * 100.0 / tot_c, 1) if tot_c else 0.0,
+            "urg_pct": round(a["urg"] * 100.0 / tot_c, 1) if tot_c else 0.0,
+            "lead_prom": round(sum(a["leads"]) / len(a["leads"]), 1) if a["leads"] else 0.0,
+            "usd": round(a["usd"], 2) if ver_costos else None,
+        })
+
+    # 4. Participación por Área Solicitante + 5. Prioridad por Área
+    ar_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"cnt": 0, "for": 0, "loc": 0, "p3": 0, "p2": 0, "p1": 0, "usd": 0.0})
+    for d in docs:
+        a = ar_acc[d["area_sol"]]
+        a["cnt"] += 1
+        if d["flujo"] == "IMPORTACION":
+            a["for"] += 1
+        else:
+            a["loc"] += 1
+        if d["prio_cod"] == "3":
+            a["p3"] += 1
+        elif d["prio_cod"] == "2":
+            a["p2"] += 1
+        else:
+            a["p1"] += 1
+        a["usd"] += d["val_usd"] if ver_costos else 0.0
+    areas_serie = [
+        {
+            "area": k,
+            "total": v["cnt"],
+            "for_cnt": v["for"],
+            "loc_cnt": v["loc"],
+            "muy_urg": v["p3"],
+            "urgente": v["p2"],
+            "normal": v["p1"],
+            "usd": round(v["usd"], 2) if ver_costos else None,
+        }
+        for k, v in sorted(ar_acc.items(), key=lambda kv: -kv[1]["cnt"])
+    ]
+
+    # 6. Carga y Lead Time por Área Compradora (Consultar a)
+    co_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"cnt": 0, "con_oc": 0, "venc": 0, "leads": [], "usd": 0.0})
+    for d in docs:
+        c = co_acc[d["area_cons"]]
+        c["cnt"] += 1
+        if d["tiene_oc"]:
+            c["con_oc"] += 1
+        if d["vencida"]:
+            c["venc"] += 1
+        if d["lead_apr_oc"] is not None:
+            c["leads"].append(d["lead_apr_oc"])
+        c["usd"] += d["val_usd"] if ver_costos else 0.0
+    compradores_serie = [
+        {
+            "area": k,
+            "total": v["cnt"],
+            "con_oc": v["con_oc"],
+            "vencidas": v["venc"],
+            "lead_prom": round(sum(v["leads"]) / len(v["leads"]), 1) if v["leads"] else 0.0,
+            "usd": round(v["usd"], 2) if ver_costos else None,
+        }
+        for k, v in sorted(co_acc.items(), key=lambda kv: -kv[1]["cnt"])[:10]
+    ]
+
+    # Senior Analyst Auto-Insights
+    insights = []
+    if total_rq > 0:
+        if top_creadores:
+            tc0 = top_creadores[0]
+            pct0 = round(tc0["total"] * 100.0 / total_rq, 1)
+            insights.append(f"<strong>{tc0['nombre']}</strong> lidera las solicitudes con <strong>{tc0['total']:,} RQs ({pct0}%)</strong> ({tc0['urg_pct']}% urgentes).")
+        leads_for = [d["lead_apr_oc"] for d in docs if d["flujo"] == "IMPORTACION" and d["lead_apr_oc"] is not None]
+        leads_loc = [d["lead_apr_oc"] for d in docs if d["flujo"] == "LOCAL" and d["lead_apr_oc"] is not None]
+        if leads_for or leads_loc:
+            lf_p = round(sum(leads_for) / len(leads_for), 1) if leads_for else 0.0
+            ll_p = round(sum(leads_loc) / len(leads_loc), 1) if leads_loc else 0.0
+            insights.append(f"Lead time <strong>Aprob. → OC</strong>: Local <strong>{ll_p}d</strong> vs Importación (FOR) <strong>{lf_p}d</strong> (SLA ≤3d: <strong>{sla_3d}%</strong>).")
+        if rq_sin_oc_3d > 0:
+            insights.append(f"⚠️ Atención: <strong>{rq_sin_oc_3d:,} RQs aprobadas</strong> llevan más de <strong>3 días sin OC</strong> generada.")
+        if areas_serie:
+            ar_u = max(areas_serie, key=lambda x: ((x["muy_urg"] + x["urgente"]) / x["total"]) if x["total"] >= 10 else 0)
+            pct_u = round((ar_u["muy_urg"] + ar_u["urgente"]) * 100.0 / max(1, ar_u["total"]), 1)
+            if pct_u > 0:
+                insights.append(f"El área más reactiva es <strong>{ar_u['area']}</strong> con <strong>{pct_u}%</strong> de RQs urgentes / muy urgentes.")
+
+    return {
+        "ok": True,
+        "latency_ms": int((time.perf_counter() - t0) * 1000),
+        "ver_costos": ver_costos,
+        "dias_ventana": dias_ventana,
+        "kpis": {
+            "total_rq": total_rq,
+            "rq_for": rq_for,
+            "rq_loc": rq_loc,
+            "rq_con_oc": rq_con_oc,
+            "rq_sin_oc_apr": rq_sin_oc_apr,
+            "rq_sin_oc_3d": rq_sin_oc_3d,
+            "conv_pct": conv_pct,
+            "lead_prom": lead_prom,
+            "lead_med": lead_med,
+            "sla_3d_pct": sla_3d,
+            "urgentes_cnt": urgentes,
+            "muy_urg_cnt": muy_urg,
+            "urgentes_pct": round(urgentes * 100.0 / total_rq, 1) if total_rq else 0.0,
+            "ocs_vencidas": ocs_venc,
+            "valor_total_usd": val_tot if ver_costos else None,
+            "valor_for_usd": val_for if ver_costos else None,
+            "valor_loc_usd": val_loc if ver_costos else None,
+        },
+        "filtros": {
+            "areas": areas_opts,
+            "unidades": [{"codigo": k, "cnt": v} for k, v in sedes_cnt.most_common()],
+            "creadores": [{"nombre": k, "cnt": v} for k, v in sorted(cread_cnt.items())],
+        },
+        "serie_mensual": serie_mensual,
+        "estados": estados_serie,
+        "top_creadores": top_creadores,
+        "areas": areas_serie,
+        "compradores": compradores_serie,
+        "insights": insights,
+    }
+
+
+def _cargar_raw_transito_dashboard(dias_i: int, solo_rep: bool, forzar: bool = False) -> dict[str, Any]:
+    ck = ("tr_dash", dias_i, solo_rep)
+    cached = _cache_get(ck, forzar=forzar)
+    if cached is not None:
+        return cached
+
+    conn = open_spring_connection()
+    docs_out: list[dict[str, Any]] = []
+    skus_out: list[dict[str, Any]] = []
+    try:
+        cur = conn.cursor()
+        # 1. Transferencias NT (TIE + TRA) agrupadas por documento
+        sql_nt = f"""
+            SELECT
+                LTRIM(RTRIM(h.NumeroDocumento)) AS NroNT,
+                LTRIM(RTRIM(ISNULL(h.TransaccionCodigo, 'TIE'))) AS TransCod,
+                h.FechaDocumento AS FechaSal,
+                h_in.FechaDocumento AS FechaRec,
+                CASE
+                    WHEN h.TransaccionCodigo = 'TRA' THEN 0
+                    WHEN ISNULL(h.TransferenciaRecibidaFlag, 'N') = 'S' AND h_in.FechaDocumento IS NOT NULL
+                        THEN CASE WHEN DATEDIFF(DAY, h.FechaDocumento, h_in.FechaDocumento) < 0 THEN 0
+                                  ELSE DATEDIFF(DAY, h.FechaDocumento, h_in.FechaDocumento) END
+                    ELSE DATEDIFF(DAY, h.FechaDocumento, GETDATE())
+                END AS DiasTr,
+                CASE WHEN h.TransaccionCodigo = 'TRA' THEN 'S' ELSE LTRIM(RTRIM(ISNULL(h.TransferenciaRecibidaFlag, 'N'))) END AS RecFlag,
+                LTRIM(RTRIM(ISNULL(h.AlmacenCodigo, ''))) AS OrigCod,
+                LTRIM(RTRIM(ISNULL(ao.DescripcionLocal, h.AlmacenCodigo))) AS OrigDesc,
+                LTRIM(RTRIM(ISNULL(ao.AlmacenRegion, ''))) AS RegOrig,
+                CASE WHEN h.TransaccionCodigo = 'TRA' THEN LTRIM(RTRIM(ISNULL(h.AlmacenTraslado, '')))
+                     ELSE LTRIM(RTRIM(ISNULL(h.TransferenciaAlmacenCodigo, ''))) END AS DestCod,
+                LTRIM(RTRIM(ISNULL(ad.DescripcionLocal, CASE WHEN h.TransaccionCodigo = 'TRA' THEN h.AlmacenTraslado ELSE h.TransferenciaAlmacenCodigo END))) AS DestDesc,
+                LTRIM(RTRIM(ISNULL(ad.AlmacenRegion, ''))) AS RegDest,
+                LTRIM(RTRIM(ISNULL(p_prep.NombreCompleto, ISNULL(rc.UltimoUsuario, h.UltimoUsuario)))) AS Creador,
+                LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNeg,
+                LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, '1'))) AS PrioCod,
+                LTRIM(RTRIM(ISNULL(rc.Estado, ''))) AS EstRQ,
+                LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(rc.CentroCosto, '')))) AS CCDesc,
+                ISNULL(ag.UndEnv, 0) AS UndEnv,
+                ISNULL(ag.UndRec, 0) AS UndRec,
+                ISNULL(ag.ValUSD, 0) AS ValUSD,
+                ISNULL(ag.Lineas, 0) AS Lineas
+            FROM WH_TransaccionHeader h WITH (NOLOCK)
+            LEFT JOIN WH_AlmacenMast ao WITH (NOLOCK) ON ao.AlmacenCodigo = h.AlmacenCodigo
+            LEFT JOIN WH_AlmacenMast ad WITH (NOLOCK)
+                ON ad.AlmacenCodigo = CASE WHEN h.TransaccionCodigo = 'TRA' THEN h.AlmacenTraslado ELSE h.TransferenciaAlmacenCodigo END
+            LEFT JOIN WH_Requisiciones rc WITH (NOLOCK)
+                ON rc.CompaniaSocio = h.CompaniaSocio
+               AND LTRIM(RTRIM(ISNULL(h.ReferenciaTipoDocumento, ''))) = 'RQ'
+               AND LTRIM(RTRIM(ISNULL(h.ReferenciaNumeroDocumento, ''))) <> ''
+               AND rc.RequisicionNumero = h.ReferenciaNumeroDocumento
+            LEFT JOIN PersonaMast p_prep WITH (NOLOCK) ON p_prep.Persona = rc.PreparadaPor
+            LEFT JOIN AC_CostCenterMst cc_m WITH (NOLOCK)
+                ON cc_m.CostCenter = COALESCE(NULLIF(rc.DefaultPrime, ''), rc.CentroCosto)
+            OUTER APPLY (
+                SELECT TOP 1 tii.FechaDocumento
+                FROM WH_TransaccionHeader tii WITH (NOLOCK)
+                WHERE h.TransaccionCodigo = 'TIE'
+                  AND ISNULL(h.TransferenciaNumeroDocumento, '') <> ''
+                  AND tii.CompaniaSocio = h.CompaniaSocio
+                  AND tii.TipoDocumento = 'NT'
+                  AND tii.NumeroDocumento = h.TransferenciaNumeroDocumento
+                  AND tii.TransaccionCodigo = 'TII'
+            ) h_in
+            OUTER APPLY (
+                SELECT
+                    COUNT(*) AS Lineas,
+                    SUM(ISNULL(d.Cantidad, 0)) AS UndEnv,
+                    SUM(ISNULL(d.CantidadRecibida, 0)) AS UndRec,
+                    SUM(ISNULL(d.Cantidad, 0) * COALESCE(NULLIF(d.PrecioUnitarioDolares, 0), NULLIF(m.PrecioUnitarioDolares, 0), 0)) AS ValUSD
+                FROM WH_TransaccionDetalle d WITH (NOLOCK)
+                LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = d.Item
+                WHERE d.CompaniaSocio = h.CompaniaSocio
+                  AND d.TipoDocumento = h.TipoDocumento
+                  AND d.NumeroDocumento = h.NumeroDocumento
+                  {"AND ISNULL(m.Linea, '') NOT IN ('03','04','05','07','08','09','10','11','12','13','14','18','22','MCNA')" if solo_rep else ""}
+            ) ag
+            WHERE h.TransaccionCodigo = 'TIE'
+              AND ISNULL(h.TransferenciaAlmacenCodigo, '') <> ''
+              AND ISNULL(h.Estado, '') <> 'AN'
+              AND ISNULL(h.TransferenciaAnuladaFlag, 'N') <> 'S'
+              AND h.FechaDocumento >= DATEADD(DAY, -{dias_i}, GETDATE())
+        """
+        cur.execute(sql_nt)
+        for r in cur.fetchall():
+            lineas = int(_to_float(r[20], 0))
+            if solo_rep and lineas == 0:
+                continue
+            orig_cod = _clean_str(r[6])
+            dest_cod = _clean_str(r[9])
+            if solo_rep and _es_no_repuesto_transferencia(orig_cod, dest_cod, "", ""):
+                continue
+            f_sal = _fmt_date(r[2])
+            rec_b = _clean_str(r[5]).upper() == "S"
+            dias_t = max(0, int(_to_float(r[4], 0)))
+            und_env = round(_to_float(r[17], 0.0), 2)
+            und_rec = und_env if rec_b else round(_to_float(r[18], 0.0), 2)
+            und_pend = 0.0 if rec_b else round(max(0.0, und_env - und_rec), 2)
+            docs_out.append({
+                "tipo": "NT",
+                "mes": f_sal[:7] if len(f_sal) >= 7 else "",
+                "recibido": rec_b,
+                "demorada": (not rec_b) and dias_t > 7,
+                "dias": dias_t,
+                "orig_cod": orig_cod,
+                "orig_desc": _clean_str(r[7]) or orig_cod,
+                "reg_orig": _clean_str(r[8]),
+                "dest_cod": dest_cod,
+                "dest_desc": _clean_str(r[10]) or dest_cod,
+                "reg_dest": _clean_str(r[11]),
+                "creador": _clean_str(r[12]) or "SIN ASIGNAR",
+                "unid_neg": _clean_str(r[13]).upper() or "SIN SEDE",
+                "prio_cod": _clean_str(r[14]) or "1",
+                "est_rq": _clean_str(r[15]).upper(),
+                "cc_desc": _clean_str(r[16]) or "Sin Área/CC",
+                "und_env": und_env,
+                "und_rec": und_rec,
+                "und_pend": und_pend,
+                "usd": round(_to_float(r[19], 0.0), 2),
+                "lineas": lineas,
+            })
+
+        # 2. RQ pendientes de despacho (ComprasAlmacenFlag='A')
+        cur.execute(
+            f"""
+            SELECT
+                LTRIM(RTRIM(rc.RequisicionNumero)) AS NroRQ,
+                rc.FechaPreparacion,
+                DATEDIFF(DAY, rc.FechaPreparacion, GETDATE()) AS DiasEsp,
+                LTRIM(RTRIM(ISNULL(rc.AlmacenCodigo, ''))) AS OrigCod,
+                LTRIM(RTRIM(ISNULL(ao.DescripcionLocal, rc.AlmacenCodigo))) AS OrigDesc,
+                LTRIM(RTRIM(ISNULL(ao.AlmacenRegion, ''))) AS RegOrig,
+                LTRIM(RTRIM(ISNULL(rc.DireccionDestino, ''))) AS DestCod,
+                LTRIM(RTRIM(ISNULL(ad.DescripcionLocal, rc.DireccionDestino))) AS DestDesc,
+                LTRIM(RTRIM(ISNULL(ad.AlmacenRegion, ''))) AS RegDest,
+                LTRIM(RTRIM(ISNULL(p_prep.NombreCompleto, rc.UltimoUsuario))) AS Creador,
+                LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNeg,
+                LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, '1'))) AS PrioCod,
+                LTRIM(RTRIM(ISNULL(rc.Estado, 'AP'))) AS EstRQ,
+                LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(rc.CentroCosto, '')))) AS CCDesc,
+                SUM(ISNULL(rd.CantidadPedida, 0)) AS UndPed,
+                SUM(ISNULL(rd.CantidadRecibida, 0)) AS UndAte,
+                SUM((ISNULL(rd.CantidadPedida, 0) - ISNULL(rd.CantidadRecibida, 0)) * ISNULL(m.PrecioUnitarioDolares, 0)) AS ValUSD,
+                COUNT(*) AS Lineas
+            FROM WH_Requisiciones rc WITH (NOLOCK)
+            INNER JOIN WH_RequisicionDetalle rd WITH (NOLOCK)
+                ON rd.CompaniaSocio = rc.CompaniaSocio AND rd.RequisicionNumero = rc.RequisicionNumero
+            LEFT JOIN WH_AlmacenMast ao WITH (NOLOCK) ON ao.AlmacenCodigo = rc.AlmacenCodigo
+            LEFT JOIN WH_AlmacenMast ad WITH (NOLOCK) ON ad.AlmacenCodigo = rc.DireccionDestino
+            LEFT JOIN PersonaMast p_prep WITH (NOLOCK) ON p_prep.Persona = rc.PreparadaPor
+            LEFT JOIN AC_CostCenterMst cc_m WITH (NOLOCK)
+                ON cc_m.CostCenter = COALESCE(NULLIF(rc.DefaultPrime, ''), rc.CentroCosto)
+            LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = rd.Item
+            WHERE rc.ComprasAlmacenFlag = 'A'
+              AND ISNULL(rc.Estado, '') IN ('AP', 'RV', 'PR')
+              AND ISNULL(rd.Estado, '') NOT IN ('AN', 'CE', 'CO')
+              AND (ISNULL(rd.CantidadPedida, 0) - ISNULL(rd.CantidadRecibida, 0)) > 0
+              AND ISNULL(rc.DireccionDestino, '') <> ''
+              AND rc.FechaPreparacion >= DATEADD(DAY, -{min(dias_i, 365)}, GETDATE())
+              {"AND ISNULL(m.Linea, '') NOT IN ('03','04','05','07','08','09','10','11','12','13','14','18','22','MCNA')" if solo_rep else ""}
+            GROUP BY
+                rc.RequisicionNumero, rc.FechaPreparacion, rc.AlmacenCodigo, ao.DescripcionLocal, ao.AlmacenRegion,
+                rc.DireccionDestino, ad.DescripcionLocal, ad.AlmacenRegion, p_prep.NombreCompleto, rc.UltimoUsuario,
+                rc.UnidadNegocio, rc.PrioridadCodigo, rc.Estado, cc_m.LocalName, rc.CentroCosto
+            """
+        )
+        for r in cur.fetchall():
+            orig_cod = _clean_str(r[3])
+            dest_cod = _clean_str(r[6])
+            if solo_rep and _es_no_repuesto_transferencia(orig_cod, dest_cod, "", ""):
+                continue
+            f_rq = _fmt_date(r[1])
+            dias_e = max(0, int(_to_float(r[2], 0)))
+            und_ped = round(_to_float(r[14], 0.0), 2)
+            und_ate = round(_to_float(r[15], 0.0), 2)
+            und_pend = round(max(0.0, und_ped - und_ate), 2)
+            docs_out.append({
+                "tipo": "RQ_PEND",
+                "mes": f_rq[:7] if len(f_rq) >= 7 else "",
+                "recibido": False,
+                "demorada": dias_e > 5,
+                "dias": dias_e,
+                "orig_cod": orig_cod,
+                "orig_desc": _clean_str(r[4]) or orig_cod,
+                "reg_orig": _clean_str(r[5]),
+                "dest_cod": dest_cod,
+                "dest_desc": _clean_str(r[7]) or dest_cod,
+                "reg_dest": _clean_str(r[8]),
+                "creador": _clean_str(r[9]) or "SIN ASIGNAR",
+                "unid_neg": _clean_str(r[10]).upper() or "SIN SEDE",
+                "prio_cod": _clean_str(r[11]) or "1",
+                "est_rq": _clean_str(r[12]).upper(),
+                "cc_desc": _clean_str(r[13]) or "Sin Área/CC",
+                "und_env": und_ped,
+                "und_rec": und_ate,
+                "und_pend": und_pend,
+                "usd": round(_to_float(r[16], 0.0), 2),
+                "lineas": int(_to_float(r[17], 0)),
+            })
+
+        # 3. Top 12 SKUs mas transferidos en la ventana
+        cur.execute(
+            f"""
+            SELECT TOP 12
+                LTRIM(RTRIM(d.Item)) AS SKU,
+                LTRIM(RTRIM(MAX(ISNULL(m.DescripcionLocal, '')))) AS DescRep,
+                COUNT(DISTINCT h.NumeroDocumento) AS DocsCnt,
+                SUM(ISNULL(d.Cantidad, 0)) AS UndTot,
+                SUM(ISNULL(d.Cantidad, 0) * COALESCE(NULLIF(d.PrecioUnitarioDolares, 0), NULLIF(m.PrecioUnitarioDolares, 0), 0)) AS ValUSD
+            FROM WH_TransaccionHeader h WITH (NOLOCK)
+            INNER JOIN WH_TransaccionDetalle d WITH (NOLOCK)
+                ON d.CompaniaSocio = h.CompaniaSocio AND d.TipoDocumento = h.TipoDocumento AND d.NumeroDocumento = h.NumeroDocumento
+            LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = d.Item
+            WHERE h.TransaccionCodigo = 'TIE'
+              AND ISNULL(h.TransferenciaAlmacenCodigo, '') <> ''
+              AND ISNULL(h.Estado, '') <> 'AN'
+              AND ISNULL(h.TransferenciaAnuladaFlag, 'N') <> 'S'
+              AND h.FechaDocumento >= DATEADD(DAY, -{dias_i}, GETDATE())
+              {"AND ISNULL(m.Linea, '') NOT IN ('03','04','05','07','08','09','10','11','12','13','14','18','22','MCNA')" if solo_rep else ""}
+            GROUP BY LTRIM(RTRIM(d.Item))
+            ORDER BY SUM(ISNULL(d.Cantidad, 0)) DESC
+            """
+        )
+        for sr in cur.fetchall():
+            skus_out.append({
+                "sku": _clean_str(sr[0]),
+                "descripcion": _clean_str(sr[1]),
+                "docs": int(_to_float(sr[2], 0)),
+                "und": round(_to_float(sr[3], 0.0), 1),
+                "usd": round(_to_float(sr[4], 0.0), 2),
+            })
+    finally:
+        conn.close()
+
+    res = {"docs": docs_out, "top_skus": skus_out}
+    _cache_set(ck, res)
+    return res
+
+
+@tr_dash_router.get("/dashboard-analitico")
+def api_dashboard_analitico_transito(
+    dias_ventana: int = Query(180, ge=30, le=1095),
+    solo_repuestos: int = Query(1, ge=0, le=1),
+    unidad_negocio: str = "",
+    cc_desc: str = "",
+    creador_rq: str = "",
+    prioridad: str = "",
+    forzar: int = Query(0, ge=0, le=1),
+    scope: DataScope = Depends(get_data_scope),
+):
+    t0 = time.perf_counter()
+    ver_costos = bool(getattr(scope, "ver_costos", False))
+    zona_jefe = _resolver_zona_jefe_scope(scope)
+    try:
+        raw = _cargar_raw_transito_dashboard(dias_ventana, bool(solo_repuestos), forzar=bool(forzar))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Error cargando dashboard analitico de transito: {exc}")
+
+    base_docs = raw["docs"]
+    if zona_jefe in ("SUR", "NORTE"):
+        base_docs = [
+            d for d in base_docs
+            if _normalizar_zona_almacen(d["orig_cod"], d["orig_desc"], d["reg_orig"]) == zona_jefe
+            or _normalizar_zona_almacen(d["dest_cod"], d["dest_desc"], d["reg_dest"]) == zona_jefe
+        ]
+
+    sedes_cnt = Counter(d["unid_neg"] for d in base_docs if d["unid_neg"])
+    areas_cnt = Counter(d["cc_desc"] for d in base_docs if d["cc_desc"])
+    cread_cnt = Counter(d["creador"] for d in base_docs if d["creador"])
+
+    uneg_f = _clean_str(unidad_negocio).upper()
+    cc_f = _clean_str(cc_desc).upper()
+    cr_f = _clean_str(creador_rq).upper()
+    pr_f = _clean_str(prioridad)
+
+    docs = [
+        d for d in base_docs
+        if (not uneg_f or d["unid_neg"].upper() == uneg_f)
+        and (not cc_f or d["cc_desc"].upper() == cc_f)
+        and (not cr_f or d["creador"].upper() == cr_f)
+        and (not pr_f or d["prio_cod"] == pr_f)
+    ]
+
+    nts = [d for d in docs if d["tipo"] == "NT"]
+    rqs_p = [d for d in docs if d["tipo"] == "RQ_PEND"]
+    rec_cnt = sum(1 for d in nts if d["recibido"])
+    cam_cnt = sum(1 for d in nts if not d["recibido"])
+    dem_nt_cnt = sum(1 for d in nts if d["demorada"])
+    dem_rq_cnt = sum(1 for d in rqs_p if d["demorada"])
+    und_mov = round(sum(d["und_env"] for d in nts), 1)
+    und_rec = round(sum(d["und_rec"] for d in nts), 1)
+    und_cam = round(sum(d["und_pend"] for d in nts), 1)
+    und_rq_p = round(sum(d["und_pend"] for d in rqs_p), 1)
+    dias_rec = [d["dias"] for d in nts if d["recibido"]]
+    lead_prom = round(sum(dias_rec) / len(dias_rec), 1) if dias_rec else 0.0
+    sla_3d = round(sum(1 for x in dias_rec if x <= 3) * 100.0 / len(dias_rec), 1) if dias_rec else 0.0
+    val_mov = round(sum(d["usd"] for d in nts), 2) if ver_costos else 0.0
+
+    # 1. Serie mensual de transferencias NT
+    mes_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"rec": 0, "cam": 0, "dem": 0, "und": 0.0, "usd": 0.0})
+    for d in nts:
+        if not d["mes"]:
+            continue
+        m = mes_acc[d["mes"]]
+        if d["recibido"]:
+            m["rec"] += 1
+        elif d["demorada"]:
+            m["dem"] += 1
+        else:
+            m["cam"] += 1
+        m["und"] += d["und_env"]
+        m["usd"] += d["usd"] if ver_costos else 0.0
+    serie_mensual = [
+        {
+            "mes": mk,
+            "recibidas": mv["rec"],
+            "en_camino": mv["cam"],
+            "demoradas": mv["dem"],
+            "und": round(mv["und"], 1),
+            "usd": round(mv["usd"], 2) if ver_costos else None,
+        }
+        for mk, mv in sorted(mes_acc.items())
+    ]
+
+    # 2. Flujo Sankey (Top 14 rutas Origen -> Destino) + 5. SLA por ruta
+    ruta_acc: dict[tuple[str, str], dict[str, Any]] = defaultdict(lambda: {"docs": 0, "und": 0.0, "dias": [], "usd": 0.0, "orig_desc": "", "dest_desc": ""})
+    for d in nts:
+        rk = (d["orig_cod"], d["dest_cod"])
+        if not rk[0] or not rk[1] or rk[0] == rk[1]:
+            continue
+        ra = ruta_acc[rk]
+        ra["docs"] += 1
+        ra["und"] += d["und_env"]
+        ra["dias"].append(d["dias"])
+        ra["usd"] += d["usd"] if ver_costos else 0.0
+        ra["orig_desc"] = d["orig_desc"]
+        ra["dest_desc"] = d["dest_desc"]
+    top_rutas = sorted(ruta_acc.items(), key=lambda kv: -kv[1]["und"])[:14]
+    sankey_nodes_set = set()
+    sankey_links = []
+    rutas_sla = []
+    for (o_c, d_c), ra in top_rutas:
+        o_lbl = f"ORIG: {o_c}"
+        d_lbl = f"DEST: {d_c}"
+        sankey_nodes_set.add(o_lbl)
+        sankey_nodes_set.add(d_lbl)
+        d_prom = round(sum(ra["dias"]) / len(ra["dias"]), 1) if ra["dias"] else 0.0
+        sankey_links.append({
+            "source": o_lbl,
+            "target": d_lbl,
+            "value": max(1, round(ra["und"], 1)),
+            "docs": ra["docs"],
+            "dias_prom": d_prom,
+            "usd": round(ra["usd"], 2) if ver_costos else None,
+        })
+        rutas_sla.append({
+            "ruta": f"{o_c} → {d_c}",
+            "docs": ra["docs"],
+            "und": round(ra["und"], 1),
+            "dias_prom": d_prom,
+            "usd": round(ra["usd"], 2) if ver_costos else None,
+        })
+    rutas_sla.sort(key=lambda x: -x["dias_prom"])
+    sankey_nodes = [{"name": n} for n in sorted(sankey_nodes_set)]
+
+    # 3. Top 12 Asesores / Solicitantes (Recibidas vs En Camino vs RQ Pend.)
+    cr_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"rec": 0, "cam": 0, "rq": 0, "und": 0.0, "usd": 0.0})
+    for d in docs:
+        a = cr_acc[d["creador"]]
+        if d["tipo"] == "RQ_PEND":
+            a["rq"] += 1
+        elif d["recibido"]:
+            a["rec"] += 1
+        else:
+            a["cam"] += 1
+        a["und"] += d["und_env"]
+        a["usd"] += d["usd"] if ver_costos else 0.0
+    top_creadores = [
+        {
+            "nombre": k,
+            "recibidas": v["rec"],
+            "en_camino": v["cam"],
+            "rq_pend": v["rq"],
+            "total": v["rec"] + v["cam"] + v["rq"],
+            "und": round(v["und"], 1),
+            "usd": round(v["usd"], 2) if ver_costos else None,
+        }
+        for k, v in sorted(cr_acc.items(), key=lambda kv: -(kv[1]["rec"] + kv[1]["cam"] + kv[1]["rq"]))[:12]
+    ]
+
+    # 4. Distribución por Sede / Unidad de Negocio
+    un_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"docs": 0, "und": 0.0, "usd": 0.0})
+    for d in docs:
+        u = un_acc[d["unid_neg"]]
+        u["docs"] += 1
+        u["und"] += d["und_env"]
+        u["usd"] += d["usd"] if ver_costos else 0.0
+    sedes_serie = [
+        {"sede": k, "docs": v["docs"], "und": round(v["und"], 1), "usd": round(v["usd"], 2) if ver_costos else None}
+        for k, v in sorted(un_acc.items(), key=lambda kv: -kv[1]["docs"])
+    ]
+
+    # 6. Top SKUs (filtrados si no ver_costos)
+    top_skus = [
+        {"sku": s["sku"], "descripcion": s["descripcion"], "docs": s["docs"], "und": s["und"], "usd": s["usd"] if ver_costos else None}
+        for s in raw["top_skus"][:10]
+    ]
+
+    # Insights automaticos
+    insights = []
+    if nts:
+        if top_creadores:
+            c0 = top_creadores[0]
+            insights.append(f"<strong>{c0['nombre']}</strong> concentra más movimientos: <strong>{c0['total']:,} docs</strong> ({c0['rq_pend']} RQs pendientes, {c0['und']:,.0f} und.).")
+        if rutas_sla:
+            r_slow = rutas_sla[0]
+            insights.append(f"Corredor más lento: <strong>{r_slow['ruta']}</strong> con <strong>{r_slow['dias_prom']} días</strong> promedio ({r_slow['docs']} NTs).")
+        if dem_nt_cnt > 0 or dem_rq_cnt > 0:
+            insights.append(f"⚠️ Seguimiento: <strong>{dem_nt_cnt} NTs</strong> en camino (&gt;7d) y <strong>{dem_rq_cnt} RQs</strong> pendientes (&gt;5d) requieren gestión.")
+        if top_skus:
+            insights.append(f"SKU más transferido entre sedes: <strong>{top_skus[0]['sku']}</strong> (<strong>{top_skus[0]['und']:,.0f} und.</strong> en {top_skus[0]['docs']} NTs) — candidato a stock de seguridad.")
+
+    return {
+        "ok": True,
+        "latency_ms": int((time.perf_counter() - t0) * 1000),
+        "ver_costos": ver_costos,
+        "dias_ventana": dias_ventana,
+        "kpis": {
+            "total_nt": len(nts),
+            "recibidas": rec_cnt,
+            "en_camino": cam_cnt,
+            "demoradas_nt": dem_nt_cnt,
+            "tasa_demora_pct": round(dem_nt_cnt * 100.0 / len(nts), 1) if nts else 0.0,
+            "rq_pendientes": len(rqs_p),
+            "demoradas_rq": dem_rq_cnt,
+            "und_movilizadas": und_mov,
+            "und_recibidas": und_rec,
+            "und_en_camino": und_cam,
+            "und_rq_pend": und_rq_p,
+            "lead_prom": lead_prom,
+            "sla_3d_pct": sla_3d,
+            "valor_mov_usd": val_mov if ver_costos else None,
+        },
+        "filtros": {
+            "unidades": [{"codigo": k, "cnt": v} for k, v in sedes_cnt.most_common()],
+            "areas": [{"nombre": k, "cnt": v} for k, v in areas_cnt.most_common(25)],
+            "creadores": [{"nombre": k, "cnt": v} for k, v in sorted(cread_cnt.items())],
+        },
+        "serie_mensual": serie_mensual,
+        "sankey": {"nodes": sankey_nodes, "links": sankey_links},
+        "rutas_sla": rutas_sla,
+        "top_creadores": top_creadores,
+        "sedes": sedes_serie,
+        "top_skus": top_skus,
+        "insights": insights,
+    }

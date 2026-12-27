@@ -603,6 +603,10 @@
         </div>
         <div class="flex flex-wrap items-center gap-2 no-print">
           <span id="tr-badge-latencia" class="text-[11px] font-medium text-slate-400"></span>
+          <button type="button" id="tr-btn-dash" class="bi-tab-btn" title="Abrir Dashboard Analítico Histórico (Sankey / SLA / Asesores)">
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3v18h18M7 16l4-5 4 3 5-7"/></svg>
+            <span>Dashboard Analítico</span>
+          </button>
           <button type="button" id="tr-btn-refrescar" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">
             Actualizar en Vivo
           </button>
@@ -771,6 +775,8 @@
     mainContainer.appendChild(panel);
 
     // Eventos
+    const btnDashTR = document.getElementById('tr-btn-dash');
+    if (btnDashTR) btnDashTR.addEventListener('click', () => { if (typeof window.toggleDashboardTransito === 'function') window.toggleDashboardTransito(); });
     document.getElementById('tr-btn-refrescar').addEventListener('click', () => cargarTransitoAlmacenes(true));
     document.getElementById('tr-btn-excel').addEventListener('click', exportarTransitoAlmacenesExcel);
     document.getElementById('tr-card-rq').addEventListener('click', () => {

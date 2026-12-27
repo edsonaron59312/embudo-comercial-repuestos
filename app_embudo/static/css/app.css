@@ -1542,3 +1542,102 @@ html.dark-mode .tc-ia-toggle-btn {
 html.dark-mode .tc-ia-toggle-btn:hover {
   background-color: rgba(56, 189, 248, 0.18);
 }
+
+
+/* === Dashboards Analiticos Senior (OC/RQ y Transito Almacenes - ECharts) === */
+.bi-tab-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 8px;
+  border: 1px solid #4f46e5;
+  background: linear-gradient(135deg, #4f46e5 0%, #0284c7 100%);
+  color: #ffffff; font-size: 12px; font-weight: 700;
+  cursor: pointer; transition: all .16s ease;
+  box-shadow: 0 4px 12px -4px rgba(79,70,229,0.45);
+}
+.bi-tab-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.bi-tab-btn.active {
+  background: #0f172a; border-color: #0f172a;
+  box-shadow: 0 4px 12px -4px rgba(15,23,42,0.5);
+}
+.bi-dash-root { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.bi-dash-root.hidden { display: none !important; }
+.bi-filter-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  background: #ffffff; border: 1px solid rgba(203,213,225,0.85); border-radius: 12px;
+  padding: 10px 12px; box-shadow: 0 2px 8px -4px rgba(15,23,42,0.08);
+}
+.bi-filter-group { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.bi-flbl { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+.bi-sel {
+  border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #0f172a;
+  padding: 5px 8px; font-size: 11.5px; font-weight: 600; max-width: 220px;
+}
+.bi-chk {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600;
+  color: #334155; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; cursor: pointer;
+}
+.bi-btn-soft {
+  padding: 5px 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc;
+  color: #334155; font-size: 11.5px; font-weight: 600; cursor: pointer;
+}
+.bi-btn-soft:hover { background: #e2e8f0; }
+.bi-btn-pri {
+  padding: 5px 11px; border-radius: 8px; border: 1px solid #0284c7; background: #0284c7;
+  color: #fff; font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
+.bi-btn-pri:hover { background: #0369a1; }
+.bi-lat { font-size: 11px; color: #64748b; font-weight: 500; }
+.bi-active-chip {
+  font-size: 10.5px; font-weight: 700; color: #3730a3; background: #eef2ff;
+  border: 1px solid #c7d2fe; border-radius: 999px; padding: 3px 10px;
+}
+.bi-insight-strip {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px;
+}
+.bi-insight-pill {
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+  border: 1px solid #bfdbfe; border-left: 3.5px solid #2563eb;
+  border-radius: 10px; padding: 8px 11px; font-size: 11.5px; color: #1e293b; line-height: 1.35;
+}
+.bi-kpi-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px;
+}
+.bi-klbl { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: #475569; }
+.bi-kval { font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.bi-ksub { font-size: 10.5px; color: #64748b; margin-top: 2px; }
+.bi-grid-2 {
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px;
+}
+.bi-span-4 { grid-column: span 4 / span 4; }
+.bi-span-5 { grid-column: span 5 / span 5; }
+.bi-span-6 { grid-column: span 6 / span 6; }
+.bi-span-7 { grid-column: span 7 / span 7; }
+.bi-span-8 { grid-column: span 8 / span 8; }
+.bi-span-12 { grid-column: span 12 / span 12; }
+@media (max-width: 1100px) {
+  .bi-span-4, .bi-span-5, .bi-span-6, .bi-span-7, .bi-span-8 { grid-column: span 12 / span 12; }
+}
+.bi-dash-card {
+  background: #ffffff; border: 1px solid rgba(203,213,225,0.85); border-radius: 12px;
+  padding: 12px 14px; box-shadow: 0 2px 10px -6px rgba(15,23,42,0.12);
+}
+.bi-card-head h3 { font-size: 12.5px; font-weight: 800; color: #0f172a; margin: 0; }
+.bi-card-head p { font-size: 10.5px; color: #64748b; margin: 2px 0 6px; }
+.bi-chart-box { width: 100%; height: 285px; }
+.bi-chart-tall { height: 350px; }
+
+html.dark-mode .bi-filter-bar,
+html.dark-mode .bi-dash-card {
+  background: #0f172a; border-color: #334155;
+}
+html.dark-mode .bi-card-head h3,
+html.dark-mode .bi-kval { color: #f1f5f9; }
+html.dark-mode .bi-sel,
+html.dark-mode .bi-chk,
+html.dark-mode .bi-btn-soft {
+  background: #1e293b; border-color: #475569; color: #e2e8f0;
+}
+html.dark-mode .bi-insight-pill {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  border-color: #334155; border-left-color: #38bdf8; color: #e2e8f0;
+}

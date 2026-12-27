@@ -1,0 +1,888 @@
+/**
+ * Dashboards Analiticos Senior (Apache ECharts 5.5.1)
+ * Integrados como pestana interna dentro de:
+ *  1) OC e Importaciones (Compras FOR / Local / Vendedores / Areas / Lead Time)
+ *  2) Transito entre Almacenes (Sankey Origen->Destino / Historico / Asesores / SLA / Top SKUs)
+ */
+(function () {
+  const _chartsOC = {};
+  const _chartsTR = {};
+  let _ocDashOpen = false;
+  let _trDashOpen = false;
+  let _ocDashState = { dias: 365, solo_rep: 1, flujo: 'todos', area: '', uneg: '', creador: '', prio: '' };
+  let _trDashState = { dias: 180, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
+
+  function _esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function _fmtN(v) { return Number(v || 0).toLocaleString('en-US'); }
+  function _fmtUsd(v) { return '$' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }); }
+  function _isDark() { return document.documentElement.classList.contains('dark-mode'); }
+
+  function _themeColors() {
+    const dk = _isDark();
+    return {
+      text: dk ? '#cbd5e1' : '#334155',
+      muted: dk ? '#94a3b8' : '#64748b',
+      grid: dk ? 'rgba(71,85,105,0.35)' : 'rgba(226,232,240,0.9)',
+      ttBg: dk ? 'rgba(15,23,42,0.96)' : 'rgba(255,255,255,0.98)',
+      ttBorder: dk ? '#334155' : '#cbd5e1',
+      ttText: dk ? '#f1f5f9' : '#0f172a',
+    };
+  }
+
+  function _baseTooltip(extra = {}) {
+    const tc = _themeColors();
+    return Object.assign({
+      trigger: 'axis',
+      backgroundColor: tc.ttBg,
+      borderColor: tc.ttBorder,
+      borderWidth: 1,
+      padding: [10, 12],
+      textStyle: { color: tc.ttText, fontSize: 12, fontFamily: 'Inter, system-ui, sans-serif' },
+      extraCssText: 'border-radius:10px;box-shadow:0 12px 28px -8px rgba(15,23,42,0.22);',
+    }, extra);
+  }
+
+  function _ensureChart(store, key, elId) {
+    const el = document.getElementById(elId);
+    if (!el || typeof echarts === 'undefined') return null;
+    if (store[key] && !store[key].isDisposed()) {
+      return store[key];
+    }
+    const ch = echarts.init(el);
+    store[key] = ch;
+    return ch;
+  }
+
+  function _resizeAll(store) {
+    Object.values(store).forEach(ch => {
+      if (ch && !ch.isDisposed()) {
+        try { ch.resize(); } catch (_) {}
+      }
+    });
+  }
+
+  window.addEventListener('resize', () => {
+    if (_ocDashOpen) _resizeAll(_chartsOC);
+    if (_trDashOpen) _resizeAll(_chartsTR);
+  });
+
+  function _shortName(full, maxLen = 22) {
+    const s = String(full || '').trim();
+    if (s.length <= maxLen) return s;
+    const parts = s.split(',');
+    if (parts.length > 1) {
+      const ap = parts[0].trim().split(' ')[0];
+      const nm = parts[1].trim().split(' ')[0];
+      return `${ap}, ${nm}`.slice(0, maxLen);
+    }
+    return s.slice(0, maxLen - 1) + '…';
+  }
+
+  function _authHeaders() {
+    const t = localStorage.getItem('tc_auth_token') || '';
+    return t ? { Authorization: `Bearer ${t}` } : {};
+  }
+
+  // =========================================================================
+  // DASHBOARD 1: OC E IMPORTACIONES / REQUISICIONES (RQ -> OC)
+  // =========================================================================
+  function _asegurarPanelDashOC() {
+    const host = document.getElementById('panel-ordenes-compra');
+    if (!host) return null;
+    let dash = document.getElementById('oc-dash-panel');
+    if (dash) return dash;
+
+    dash = document.createElement('div');
+    dash.id = 'oc-dash-panel';
+    dash.className = 'hidden bi-dash-root';
+    dash.innerHTML = `
+      <div class="bi-filter-bar">
+        <div class="bi-filter-group">
+          <span class="bi-flbl">Ventana</span>
+          <select id="ocd-dias" class="bi-sel">
+            <option value="90">Últimos 90d</option>
+            <option value="180">Últimos 6m</option>
+            <option value="365" selected>Último año (365d)</option>
+            <option value="730">Histórico 2 años</option>
+          </select>
+          <select id="ocd-flujo" class="bi-sel">
+            <option value="todos">Flujo: Todos</option>
+            <option value="importacion">Importación (FOR)</option>
+            <option value="local">Compra Local</option>
+          </select>
+          <select id="ocd-area" class="bi-sel"><option value="">Área: Todas</option></select>
+          <select id="ocd-uneg" class="bi-sel"><option value="">Sede: Todas</option></select>
+          <select id="ocd-creador" class="bi-sel"><option value="">Vendedor / Creador: Todos</option></select>
+          <select id="ocd-prio" class="bi-sel">
+            <option value="">Prioridad: Todas</option>
+            <option value="3">Muy Urgente</option>
+            <option value="2">Urgente</option>
+            <option value="1">Normal</option>
+          </select>
+          <label class="bi-chk"><input type="checkbox" id="ocd-rep" checked /><span>Solo Repuestos</span></label>
+        </div>
+        <div class="bi-filter-group">
+          <span id="ocd-active-chip" class="hidden bi-active-chip"></span>
+          <span id="ocd-lat" class="bi-lat"></span>
+          <button type="button" id="ocd-reset" class="bi-btn-soft">Limpiar</button>
+          <button type="button" id="ocd-refresh" class="bi-btn-pri">Actualizar</button>
+        </div>
+      </div>
+
+      <div id="ocd-insights" class="bi-insight-strip"></div>
+
+      <div class="bi-kpi-grid">
+        <div class="oc-kpi-card oc-kpi-slate"><p class="bi-klbl">Total RQs Emitidas</p><p id="ocd-k-tot" class="bi-kval">-</p><p id="ocd-k-tot-s" class="bi-ksub">-</p></div>
+        <div class="oc-kpi-card oc-kpi-emerald"><p class="bi-klbl">Conversión RQ → OC</p><p id="ocd-k-conv" class="bi-kval">-</p><p id="ocd-k-conv-s" class="bi-ksub">-</p></div>
+        <div class="oc-kpi-card oc-kpi-indigo"><p class="bi-klbl">Lead Time Aprob → OC</p><p id="ocd-k-lt" class="bi-kval">-</p><p id="ocd-k-lt-s" class="bi-ksub">-</p></div>
+        <div class="oc-kpi-card oc-kpi-amber"><p class="bi-klbl">RQs Urgentes / Muy Urg.</p><p id="ocd-k-urg" class="bi-kval">-</p><p id="ocd-k-urg-s" class="bi-ksub">-</p></div>
+        <div class="oc-kpi-card oc-kpi-rose"><p class="bi-klbl">OCs Vencidas / Sin OC &gt;3d</p><p id="ocd-k-venc" class="bi-kval">-</p><p id="ocd-k-venc-s" class="bi-ksub">-</p></div>
+        <div id="ocd-k-card-usd" class="oc-kpi-card oc-kpi-teal"><p class="bi-klbl">Inversión Total USD</p><p id="ocd-k-usd" class="bi-kval">-</p><p id="ocd-k-usd-s" class="bi-ksub">-</p></div>
+      </div>
+
+      <div class="bi-grid-2">
+        <div class="bi-dash-card bi-span-8">
+          <div class="bi-card-head">
+            <div><h3>Evolución Histórica Mensual: Importación (FOR) vs Compra Local</h3><p>Barras apiladas por volumen de RQs + línea de % conversión a OC</p></div>
+          </div>
+          <div id="ocd-ch-mes" class="bi-chart-box"></div>
+        </div>
+        <div class="bi-dash-card bi-span-4">
+          <div class="bi-card-head">
+            <div><h3>Embudo de Status (Spring ERP)</h3><p>Distribución actual de todas las requisiciones</p></div>
+          </div>
+          <div id="ocd-ch-est" class="bi-chart-box"></div>
+        </div>
+
+        <div class="bi-dash-card bi-span-7">
+          <div class="bi-card-head">
+            <div><h3>Top 12 Vendedores / Creadores de RQ</h3><p>Clic en una barra para filtrar todo el dashboard por esa persona</p></div>
+          </div>
+          <div id="ocd-ch-cre" class="bi-chart-box bi-chart-tall"></div>
+        </div>
+        <div class="bi-dash-card bi-span-5">
+          <div class="bi-card-head">
+            <div><h3>Participación por Área Solicitante</h3><p>Clic en un sector para filtrar por área</p></div>
+          </div>
+          <div id="ocd-ch-area" class="bi-chart-box bi-chart-tall"></div>
+        </div>
+
+        <div class="bi-dash-card bi-span-6">
+          <div class="bi-card-head">
+            <div><h3>Prioridad por Área (¿Quién pide más de emergencia?)</h3><p>Normal vs Urgente vs Muy Urgente</p></div>
+          </div>
+          <div id="ocd-ch-prio" class="bi-chart-box"></div>
+        </div>
+        <div class="bi-dash-card bi-span-6">
+          <div class="bi-card-head">
+            <div><h3>Carga y Lead Time por Área Compradora</h3><p>RQs atendidas (barras) vs días promedio Aprob → OC (línea)</p></div>
+          </div>
+          <div id="ocd-ch-comp" class="bi-chart-box"></div>
+        </div>
+      </div>
+    `;
+    host.appendChild(dash);
+
+    const bind = (id, key, isNum = false) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        _ocDashState[key] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : (isNum ? Number(el.value) : el.value);
+        cargarDashOC(false);
+      });
+    };
+    bind('ocd-dias', 'dias', true);
+    bind('ocd-flujo', 'flujo');
+    bind('ocd-area', 'area');
+    bind('ocd-uneg', 'uneg');
+    bind('ocd-creador', 'creador');
+    bind('ocd-prio', 'prio');
+    bind('ocd-rep', 'solo_rep');
+
+    document.getElementById('ocd-refresh').addEventListener('click', () => cargarDashOC(true));
+    document.getElementById('ocd-reset').addEventListener('click', () => {
+      _ocDashState = { dias: 365, solo_rep: 1, flujo: 'todos', area: '', uneg: '', creador: '', prio: '' };
+      document.getElementById('ocd-dias').value = '365';
+      document.getElementById('ocd-flujo').value = 'todos';
+      document.getElementById('ocd-area').value = '';
+      document.getElementById('ocd-uneg').value = '';
+      document.getElementById('ocd-creador').value = '';
+      document.getElementById('ocd-prio').value = '';
+      document.getElementById('ocd-rep').checked = true;
+      cargarDashOC(false);
+    });
+    return dash;
+  }
+
+  async function cargarDashOC(forzar = false) {
+    _asegurarPanelDashOC();
+    const lat = document.getElementById('ocd-lat');
+    if (lat) lat.textContent = forzar ? 'Consultando Spring ERP...' : 'Actualizando...';
+
+    const p = new URLSearchParams({
+      dias_ventana: String(_ocDashState.dias),
+      solo_repuestos: String(_ocDashState.solo_rep),
+      flujo: _ocDashState.flujo,
+      area: _ocDashState.area,
+      unidad_negocio: _ocDashState.uneg,
+      creador_rq: _ocDashState.creador,
+      prioridad: _ocDashState.prio,
+    });
+    if (forzar) p.set('forzar', '1');
+
+    try {
+      const res = await fetch('/api/ordenes-compra/dashboard-analitico?' + p.toString(), { headers: _authHeaders() });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      _renderDashOC(data);
+    } catch (err) {
+      if (lat) lat.textContent = `Error: ${err.message || err}`;
+    }
+  }
+
+  function _renderDashOC(data) {
+    const tc = _themeColors();
+    const k = data.kpis || {};
+    const vc = Boolean(data.ver_costos);
+    const setT = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    setT('ocd-lat', `${data.latency_ms || 0} ms`);
+
+    // Poblar filtros
+    const fA = document.getElementById('ocd-area');
+    if (fA) {
+      fA.innerHTML = '<option value="">Área: Todas</option>' + (data.filtros?.areas || []).map(a => `<option value="${_esc(a)}">${_esc(a)}</option>`).join('');
+      fA.value = _ocDashState.area;
+    }
+    const fU = document.getElementById('ocd-uneg');
+    if (fU) {
+      fU.innerHTML = '<option value="">Sede: Todas</option>' + (data.filtros?.unidades || []).map(u => `<option value="${_esc(u.codigo)}">${_esc(u.codigo)} (${u.cnt})</option>`).join('');
+      fU.value = _ocDashState.uneg;
+    }
+    const fC = document.getElementById('ocd-creador');
+    if (fC) {
+      fC.innerHTML = '<option value="">Vendedor / Creador: Todos</option>' + (data.filtros?.creadores || []).map(c => `<option value="${_esc(c.nombre)}">${_esc(c.nombre)} (${c.cnt})</option>`).join('');
+      fC.value = _ocDashState.creador;
+    }
+
+    const chip = document.getElementById('ocd-active-chip');
+    if (chip) {
+      const tags = [_ocDashState.area, _ocDashState.uneg, _ocDashState.creador ? _shortName(_ocDashState.creador, 24) : ''].filter(Boolean);
+      if (tags.length) {
+        chip.classList.remove('hidden');
+        chip.textContent = `Filtro: ${tags.join(' · ')}`;
+      } else chip.classList.add('hidden');
+    }
+
+    // KPIs
+    setT('ocd-k-tot', _fmtN(k.total_rq));
+    setT('ocd-k-tot-s', `FOR: ${_fmtN(k.rq_for)} · Local: ${_fmtN(k.rq_loc)}`);
+    setT('ocd-k-conv', `${k.conv_pct || 0}%`);
+    setT('ocd-k-conv-s', `${_fmtN(k.rq_con_oc)} con OC · ${_fmtN(k.rq_sin_oc_apr)} aprob. sin OC`);
+    setT('ocd-k-lt', `${k.lead_prom || 0}d`);
+    setT('ocd-k-lt-s', `Mediana: ${k.lead_med || 0}d · SLA ≤3d: ${k.sla_3d_pct || 0}%`);
+    setT('ocd-k-urg', `${k.urgentes_pct || 0}%`);
+    setT('ocd-k-urg-s', `${_fmtN(k.muy_urg_cnt)} Muy Urg. · ${_fmtN(k.urgentes_cnt)} total`);
+    setT('ocd-k-venc', _fmtN(k.ocs_vencidas));
+    setT('ocd-k-venc-s', `${_fmtN(k.rq_sin_oc_3d)} aprob. sin OC (>3d)`);
+    const cardUsd = document.getElementById('ocd-k-card-usd');
+    if (cardUsd) {
+      if (vc) {
+        cardUsd.classList.remove('hidden');
+        setT('ocd-k-usd', _fmtUsd(k.valor_total_usd));
+        setT('ocd-k-usd-s', `FOR ${_fmtUsd(k.valor_for_usd)} · Loc ${_fmtUsd(k.valor_loc_usd)}`);
+      } else cardUsd.classList.add('hidden');
+    }
+
+    // Insights
+    const insBox = document.getElementById('ocd-insights');
+    if (insBox) {
+      insBox.innerHTML = (data.insights || []).map(txt => `<div class="bi-insight-pill">${txt}</div>`).join('');
+    }
+
+    // 1. Serie Mensual Combo
+    const cMes = _ensureChart(_chartsOC, 'mes', 'ocd-ch-mes');
+    if (cMes) {
+      const sm = data.serie_mensual || [];
+      cMes.setOption({
+        tooltip: _baseTooltip({
+          formatter: params => {
+            if (!params.length) return '';
+            const idx = params[0].dataIndex;
+            const row = sm[idx] || {};
+            let h = `<div style="font-weight:800;margin-bottom:5px">${row.mes}</div>`;
+            h += `<div><span style="color:#6366f1">●</span> Importación (FOR): <b>${_fmtN(row.for_cnt)}</b></div>`;
+            h += `<div><span style="color:#0d9488">●</span> Compra Local: <b>${_fmtN(row.loc_cnt)}</b></div>`;
+            h += `<div><span style="color:#10b981">●</span> Conversión a OC: <b>${row.conv_pct}%</b></div>`;
+            if (vc && row.usd != null) h += `<div style="margin-top:4px;border-top:1px solid ${tc.ttBorder};padding-top:4px">Valor: <b>${_fmtUsd(row.usd)}</b></div>`;
+            return h;
+          }
+        }),
+        legend: { top: 0, textStyle: { color: tc.text, fontSize: 11 } },
+        grid: { left: 44, right: 44, top: 34, bottom: sm.length > 12 ? 48 : 28 },
+        dataZoom: sm.length > 12 ? [{ type: 'slider', height: 16, bottom: 4 }] : [],
+        xAxis: { type: 'category', data: sm.map(x => x.mes), axisLabel: { color: tc.muted, fontSize: 10.5 }, axisLine: { lineStyle: { color: tc.grid } } },
+        yAxis: [
+          { type: 'value', name: 'RQs', nameTextStyle: { color: tc.muted, fontSize: 10 }, splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10.5 } },
+          { type: 'value', name: '% OC', max: 100, nameTextStyle: { color: tc.muted, fontSize: 10 }, splitLine: { show: false }, axisLabel: { color: tc.muted, fontSize: 10.5, formatter: '{value}%' } },
+        ],
+        series: [
+          { name: 'Compra Local', type: 'bar', stack: 'rq', data: sm.map(x => x.loc_cnt), itemStyle: { color: '#0d9488', borderRadius: [0, 0, 0, 0] }, barMaxWidth: 34 },
+          { name: 'Importación (FOR)', type: 'bar', stack: 'rq', data: sm.map(x => x.for_cnt), itemStyle: { color: '#6366f1', borderRadius: [5, 5, 0, 0] }, barMaxWidth: 34 },
+          { name: '% Conversión OC', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 7, data: sm.map(x => x.conv_pct), lineStyle: { width: 2.5, color: '#10b981' }, itemStyle: { color: '#10b981' } },
+        ],
+      }, true);
+    }
+
+    // 2. Embudo de Status Spring ERP
+    const cEst = _ensureChart(_chartsOC, 'est', 'ocd-ch-est');
+    if (cEst) {
+      const es = data.estados || [];
+      const estCols = { PR: '#64748b', RV: '#0ea5e9', AP: '#6366f1', CO: '#10b981', CE: '#0d9488', RE: '#f43f5e', AN: '#94a3b8' };
+      cEst.setOption({
+        tooltip: _baseTooltip({
+          trigger: 'item',
+          formatter: p => {
+            const r = es[p.dataIndex] || {};
+            return `<div style="font-weight:800;margin-bottom:3px">${r.nombre}</div><div>RQs: <b>${_fmtN(r.cnt)}</b> (${r.pct}%)</div>${vc && r.usd != null ? `<div>Valor: <b>${_fmtUsd(r.usd)}</b></div>` : ''}`;
+          }
+        }),
+        grid: { left: 100, right: 48, top: 14, bottom: 18 },
+        xAxis: { type: 'value', show: false },
+        yAxis: { type: 'category', inverse: true, data: es.map(x => x.nombre), axisLabel: { color: tc.text, fontSize: 11, fontWeight: 600 }, axisLine: { show: false }, axisTick: { show: false } },
+        series: [{
+          type: 'bar',
+          barMaxWidth: 24,
+          data: es.map(x => ({ value: x.cnt, itemStyle: { color: estCols[x.codigo] || '#0284c7', borderRadius: [0, 6, 6, 0] } })),
+          label: { show: true, position: 'right', color: tc.text, fontSize: 10.5, fontWeight: 700, formatter: p => `${_fmtN(p.value)} (${(es[p.dataIndex] || {}).pct}%)` },
+        }],
+      }, true);
+    }
+
+    // 3. Top 12 Vendedores / Creadores RQ (click-to-filter)
+    const cCre = _ensureChart(_chartsOC, 'cre', 'ocd-ch-cre');
+    if (cCre) {
+      const cr = (data.top_creadores || []).slice().reverse();
+      cCre.setOption({
+        tooltip: _baseTooltip({
+          trigger: 'axis',
+          axisPointer: { type: 'shadow' },
+          formatter: params => {
+            const r = cr[params[0].dataIndex] || {};
+            return `<div style="font-weight:800;margin-bottom:4px">${_esc(r.nombre)}</div>
+              <div>Total RQs: <b>${_fmtN(r.total)}</b> (FOR: <b>${r.for_cnt}</b> · Local: <b>${r.loc_cnt}</b>)</div>
+              <div>Conversión OC: <b>${r.conv_pct}%</b> · Urgentes: <b>${r.urg_pct}%</b></div>
+              <div>Lead Time Apr→OC: <b>${r.lead_prom}d</b></div>
+              ${vc && r.usd != null ? `<div>Valor: <b>${_fmtUsd(r.usd)}</b></div>` : ''}
+              <div style="font-size:10px;color:#0284c7;margin-top:4px">Clic para filtrar por esta persona</div>`;
+          }
+        }),
+        legend: { top: 0, textStyle: { color: tc.text, fontSize: 11 } },
+        grid: { left: 138, right: 42, top: 28, bottom: 18 },
+        xAxis: { type: 'value', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10.5 } },
+        yAxis: { type: 'category', data: cr.map(x => _shortName(x.nombre, 20)), axisLabel: { color: tc.text, fontSize: 10.5, fontWeight: 600 }, axisLine: { show: false }, axisTick: { show: false } },
+        series: [
+          { name: 'Compra Local', type: 'bar', stack: 'c', data: cr.map(x => x.loc_cnt), itemStyle: { color: '#0d9488' }, barMaxWidth: 20 },
+          { name: 'Importación (FOR)', type: 'bar', stack: 'c', data: cr.map(x => x.for_cnt), itemStyle: { color: '#6366f1', borderRadius: [0, 5, 5, 0] }, barMaxWidth: 20, label: { show: true, position: 'right', color: tc.text, fontSize: 10, fontWeight: 700, formatter: p => _fmtN((cr[p.dataIndex] || {}).total) } },
+        ],
+      }, true);
+      cCre.off('click');
+      cCre.on('click', p => {
+        const nom = (cr[p.dataIndex] || {}).nombre || '';
+        _ocDashState.creador = (_ocDashState.creador === nom) ? '' : nom;
+        cargarDashOC(false);
+      });
+    }
+
+    // 4. Participacion por Area Solicitante (Donut)
+    const cArea = _ensureChart(_chartsOC, 'area', 'ocd-ch-area');
+    if (cArea) {
+      const ar = data.areas || [];
+      const palette = ['#0284c7', '#6366f1', '#0d9488', '#f59e0b', '#f43f5e', '#8b5cf6', '#64748b'];
+      cArea.setOption({
+        tooltip: _baseTooltip({
+          trigger: 'item',
+          formatter: p => {
+            const r = ar[p.dataIndex] || {};
+            return `<div style="font-weight:800;margin-bottom:4px">${_esc(r.area)}</div>
+              <div>RQs: <b>${_fmtN(r.total)}</b> (${p.percent}%)</div>
+              <div>FOR: <b>${r.for_cnt}</b> · Local: <b>${r.loc_cnt}</b></div>
+              ${vc && r.usd != null ? `<div>Valor: <b>${_fmtUsd(r.usd)}</b></div>` : ''}
+              <div style="font-size:10px;color:#0284c7;margin-top:4px">Clic para filtrar por área</div>`;
+          }
+        }),
+        legend: { bottom: 0, type: 'scroll', textStyle: { color: tc.text, fontSize: 10.5 } },
+        series: [{
+          name: 'Área',
+          type: 'pie',
+          radius: ['46%', '72%'],
+          center: ['50%', '44%'],
+          itemStyle: { borderRadius: 6, borderColor: _isDark() ? '#0f172a' : '#ffffff', borderWidth: 2 },
+          label: { show: true, formatter: '{b}\n{d}%', fontSize: 10, color: tc.text },
+          data: ar.map((x, i) => ({ value: x.total, name: x.area, itemStyle: { color: palette[i % palette.length] } })),
+        }],
+      }, true);
+      cArea.off('click');
+      cArea.on('click', p => {
+        const nom = (ar[p.dataIndex] || {}).area || '';
+        _ocDashState.area = (_ocDashState.area === nom) ? '' : nom;
+        cargarDashOC(false);
+      });
+    }
+
+    // 5. Prioridad por Area
+    const cPrio = _ensureChart(_chartsOC, 'prio', 'ocd-ch-prio');
+    if (cPrio) {
+      const ar = (data.areas || []).slice(0, 8);
+      cPrio.setOption({
+        tooltip: _baseTooltip({ axisPointer: { type: 'shadow' } }),
+        legend: { top: 0, textStyle: { color: tc.text, fontSize: 11 } },
+        grid: { left: 42, right: 16, top: 32, bottom: 38 },
+        xAxis: { type: 'category', data: ar.map(x => x.area.replace('REPUESTOS ', 'REP. ')), axisLabel: { color: tc.muted, fontSize: 10, rotate: 14 }, axisLine: { lineStyle: { color: tc.grid } } },
+        yAxis: { type: 'value', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+        series: [
+          { name: 'Normal', type: 'bar', stack: 'p', data: ar.map(x => x.normal), itemStyle: { color: '#94a3b8' }, barMaxWidth: 32 },
+          { name: 'Urgente', type: 'bar', stack: 'p', data: ar.map(x => x.urgente), itemStyle: { color: '#f59e0b' }, barMaxWidth: 32 },
+          { name: 'Muy Urgente', type: 'bar', stack: 'p', data: ar.map(x => x.muy_urg), itemStyle: { color: '#f43f5e', borderRadius: [5, 5, 0, 0] }, barMaxWidth: 32 },
+        ],
+      }, true);
+    }
+
+    // 6. Carga y Lead Time por Area Compradora
+    const cComp = _ensureChart(_chartsOC, 'comp', 'ocd-ch-comp');
+    if (cComp) {
+      const cp = data.compradores || [];
+      cComp.setOption({
+        tooltip: _baseTooltip({
+          formatter: params => {
+            const r = cp[params[0].dataIndex] || {};
+            return `<div style="font-weight:800;margin-bottom:4px">${_esc(r.area)}</div>
+              <div>RQs asignadas: <b>${_fmtN(r.total)}</b> (Con OC: <b>${_fmtN(r.con_oc)}</b>)</div>
+              <div>Vencidas: <b style="color:#e11d48">${_fmtN(r.vencidas)}</b></div>
+              <div>Lead Time Apr→OC: <b>${r.lead_prom} días</b></div>
+              ${vc && r.usd != null ? `<div>Valor: <b>${_fmtUsd(r.usd)}</b></div>` : ''}`;
+          }
+        }),
+        legend: { top: 0, textStyle: { color: tc.text, fontSize: 11 } },
+        grid: { left: 42, right: 42, top: 32, bottom: 52 },
+        xAxis: { type: 'category', data: cp.map(x => _shortName(x.area, 18)), axisLabel: { color: tc.muted, fontSize: 9.8, rotate: 20 }, axisLine: { lineStyle: { color: tc.grid } } },
+        yAxis: [
+          { type: 'value', name: 'RQs', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+          { type: 'value', name: 'Días', splitLine: { show: false }, axisLabel: { color: tc.muted, fontSize: 10, formatter: '{value}d' } },
+        ],
+        series: [
+          { name: 'RQs Atendidas', type: 'bar', data: cp.map(x => x.total), itemStyle: { color: '#38bdf8', borderRadius: [5, 5, 0, 0] }, barMaxWidth: 28 },
+          { name: 'Días Prom. Apr→OC', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 8, data: cp.map(x => x.lead_prom), lineStyle: { width: 2.5, color: '#e11d48' }, itemStyle: { color: '#e11d48' } },
+        ],
+      }, true);
+    }
+  }
+
+  // =========================================================================
+  // DASHBOARD 2: TRANSITO ENTRE ALMACENES (SANKEY + ASESORES + SLA + SKUs)
+  // =========================================================================
+  function _asegurarPanelDashTR() {
+    const host = document.getElementById('panel-transito-almacenes');
+    if (!host) return null;
+    let dash = document.getElementById('tr-dash-panel');
+    if (dash) return dash;
+
+    dash = document.createElement('div');
+    dash.id = 'tr-dash-panel';
+    dash.className = 'hidden bi-dash-root';
+    dash.innerHTML = `
+      <div class="bi-filter-bar">
+        <div class="bi-filter-group">
+          <span class="bi-flbl">Ventana</span>
+          <select id="trd-dias" class="bi-sel">
+            <option value="90">Últimos 90d</option>
+            <option value="180" selected>Últimos 6m</option>
+            <option value="365">Último año (365d)</option>
+            <option value="730">Histórico 2 años</option>
+          </select>
+          <select id="trd-uneg" class="bi-sel"><option value="">Sede: Todas</option></select>
+          <select id="trd-cc" class="bi-sel"><option value="">Área / CC: Todas</option></select>
+          <select id="trd-creador" class="bi-sel"><option value="">Asesor / Creador RQ: Todos</option></select>
+          <select id="trd-prio" class="bi-sel">
+            <option value="">Prioridad: Todas</option>
+            <option value="3">Muy Urgente</option>
+            <option value="2">Urgente</option>
+            <option value="1">Normal</option>
+          </select>
+          <label class="bi-chk"><input type="checkbox" id="trd-rep" checked /><span>Solo Repuestos</span></label>
+        </div>
+        <div class="bi-filter-group">
+          <span id="trd-active-chip" class="hidden bi-active-chip"></span>
+          <span id="trd-lat" class="bi-lat"></span>
+          <button type="button" id="trd-reset" class="bi-btn-soft">Limpiar</button>
+          <button type="button" id="trd-refresh" class="bi-btn-pri">Actualizar</button>
+        </div>
+      </div>
+
+      <div id="trd-insights" class="bi-insight-strip"></div>
+
+      <div class="bi-kpi-grid">
+        <div class="oc-kpi-card oc-kpi-slate"><p class="bi-klbl">Transferencias (NT)</p><p id="trd-k-nt" class="bi-kval">-</p><p id="trd-k-nt-s" class="bi-ksub">-</p></div>
+        <div class="oc-kpi-card oc-kpi-teal"><p class="bi-klbl">Unidades Movilizadas</p><p id="trd-k-und" class="bi-kval">-</p><p id="trd-k-und-s" class="bi-ksub">-</p></div>
+        <div class="oc-kpi-card oc-kpi-indigo"><p class="bi-klbl">Lead Time Traslado</p><p id="trd-k-lt" class="bi-kval">-</p><p id="trd-k-lt-s" class="bi-ksub">-</p></div>
+        <div class="oc-kpi-card oc-kpi-amber"><p class="bi-klbl">RQs por Despachar</p><p id="trd-k-rq" class="bi-kval">-</p><p id="trd-k-rq-s" class="bi-ksub">-</p></div>
+        <div class="oc-kpi-card oc-kpi-rose"><p class="bi-klbl">Tasa Demora (&gt;7d)</p><p id="trd-k-dem" class="bi-kval">-</p><p id="trd-k-dem-s" class="bi-ksub">-</p></div>
+        <div id="trd-k-card-usd" class="oc-kpi-card oc-kpi-emerald"><p class="bi-klbl">Valor Movilizado USD</p><p id="trd-k-usd" class="bi-kval">-</p><p class="bi-ksub">Costo transferido</p></div>
+      </div>
+
+      <div class="bi-grid-2">
+        <div class="bi-dash-card bi-span-7">
+          <div class="bi-card-head">
+            <div><h3>Evolución Histórica Mensual de Traslados entre Sedes</h3><p>Recibidas vs En Camino vs Demoradas (&gt;7d) + unidades movilizadas</p></div>
+          </div>
+          <div id="trd-ch-mes" class="bi-chart-box"></div>
+        </div>
+        <div class="bi-dash-card bi-span-5">
+          <div class="bi-card-head">
+            <div><h3>Distribución por Sede / Unidad de Negocio</h3><p>Clic en un sector para filtrar por sede</p></div>
+          </div>
+          <div id="trd-ch-sede" class="bi-chart-box"></div>
+        </div>
+
+        <div class="bi-dash-card bi-span-12">
+          <div class="bi-card-head">
+            <div><h3>Flujo Visual de Repuestos entre Almacenes (Diagrama Sankey)</h3><p>Top 14 rutas Origen → Destino proporcionales a unidades transferidas</p></div>
+          </div>
+          <div id="trd-ch-sankey" class="bi-chart-box bi-chart-tall"></div>
+        </div>
+
+        <div class="bi-dash-card bi-span-6">
+          <div class="bi-card-head">
+            <div><h3>Top 12 Asesores / Solicitantes de Traslado</h3><p>Clic en una barra para filtrar por esa persona</p></div>
+          </div>
+          <div id="trd-ch-cre" class="bi-chart-box bi-chart-tall"></div>
+        </div>
+        <div class="bi-dash-card bi-span-6">
+          <div class="bi-card-head">
+            <div><h3>SLA por Corredor Logístico (Días Promedio)</h3><p>Verde ≤3d · Ámbar 3–7d · Rojo &gt;7d (cuellos de botella)</p></div>
+          </div>
+          <div id="trd-ch-sla" class="bi-chart-box bi-chart-tall"></div>
+        </div>
+
+        <div class="bi-dash-card bi-span-12">
+          <div class="bi-card-head">
+            <div><h3>Top 10 Repuestos (SKUs) Más Transferidos entre Sedes</h3><p>Candidatos clave para optimizar stock de seguridad en sucursales</p></div>
+          </div>
+          <div id="trd-ch-skus" class="bi-chart-box"></div>
+        </div>
+      </div>
+    `;
+    host.appendChild(dash);
+
+    const bind = (id, key, isNum = false) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        _trDashState[key] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : (isNum ? Number(el.value) : el.value);
+        cargarDashTR(false);
+      });
+    };
+    bind('trd-dias', 'dias', true);
+    bind('trd-uneg', 'uneg');
+    bind('trd-cc', 'cc');
+    bind('trd-creador', 'creador');
+    bind('trd-prio', 'prio');
+    bind('trd-rep', 'solo_rep');
+
+    document.getElementById('trd-refresh').addEventListener('click', () => cargarDashTR(true));
+    document.getElementById('trd-reset').addEventListener('click', () => {
+      _trDashState = { dias: 180, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
+      document.getElementById('trd-dias').value = '180';
+      document.getElementById('trd-uneg').value = '';
+      document.getElementById('trd-cc').value = '';
+      document.getElementById('trd-creador').value = '';
+      document.getElementById('trd-prio').value = '';
+      document.getElementById('trd-rep').checked = true;
+      cargarDashTR(false);
+    });
+    return dash;
+  }
+
+  async function cargarDashTR(forzar = false) {
+    _asegurarPanelDashTR();
+    const lat = document.getElementById('trd-lat');
+    if (lat) lat.textContent = forzar ? 'Consultando Spring ERP...' : 'Actualizando...';
+    const p = new URLSearchParams({
+      dias_ventana: String(_trDashState.dias),
+      solo_repuestos: String(_trDashState.solo_rep),
+      unidad_negocio: _trDashState.uneg,
+      cc_desc: _trDashState.cc,
+      creador_rq: _trDashState.creador,
+      prioridad: _trDashState.prio,
+    });
+    if (forzar) p.set('forzar', '1');
+    try {
+      const res = await fetch('/api/transito-almacenes/dashboard-analitico?' + p.toString(), { headers: _authHeaders() });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      _renderDashTR(data);
+    } catch (err) {
+      if (lat) lat.textContent = `Error: ${err.message || err}`;
+    }
+  }
+
+  function _renderDashTR(data) {
+    const tc = _themeColors();
+    const k = data.kpis || {};
+    const vc = Boolean(data.ver_costos);
+    const setT = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    setT('trd-lat', `${data.latency_ms || 0} ms`);
+
+    const fU = document.getElementById('trd-uneg');
+    if (fU) { fU.innerHTML = '<option value="">Sede: Todas</option>' + (data.filtros?.unidades || []).map(u => `<option value="${_esc(u.codigo)}">${_esc(u.codigo)} (${u.cnt})</option>`).join(''); fU.value = _trDashState.uneg; }
+    const fCC = document.getElementById('trd-cc');
+    if (fCC) { fCC.innerHTML = '<option value="">Área / CC: Todas</option>' + (data.filtros?.areas || []).map(a => `<option value="${_esc(a.nombre)}">${_esc(a.nombre)} (${a.cnt})</option>`).join(''); fCC.value = _trDashState.cc; }
+    const fC = document.getElementById('trd-creador');
+    if (fC) { fC.innerHTML = '<option value="">Asesor / Creador RQ: Todos</option>' + (data.filtros?.creadores || []).map(c => `<option value="${_esc(c.nombre)}">${_esc(c.nombre)} (${c.cnt})</option>`).join(''); fC.value = _trDashState.creador; }
+
+    const chip = document.getElementById('trd-active-chip');
+    if (chip) {
+      const tags = [_trDashState.uneg, _trDashState.cc, _trDashState.creador ? _shortName(_trDashState.creador, 24) : ''].filter(Boolean);
+      if (tags.length) { chip.classList.remove('hidden'); chip.textContent = `Filtro: ${tags.join(' · ')}`; }
+      else chip.classList.add('hidden');
+    }
+
+    setT('trd-k-nt', _fmtN(k.total_nt));
+    setT('trd-k-nt-s', `Recibidas: ${_fmtN(k.recibidas)} · Camino: ${_fmtN(k.en_camino)}`);
+    setT('trd-k-und', _fmtN(Math.round(k.und_movilizadas || 0)));
+    setT('trd-k-und-s', `Rec.: ${_fmtN(Math.round(k.und_recibidas || 0))} · Cam.: ${_fmtN(Math.round(k.und_en_camino || 0))}`);
+    setT('trd-k-lt', `${k.lead_prom || 0}d`);
+    setT('trd-k-lt-s', `SLA recepción ≤3d: ${k.sla_3d_pct || 0}%`);
+    setT('trd-k-rq', _fmtN(k.rq_pendientes));
+    setT('trd-k-rq-s', `${_fmtN(k.demoradas_rq)} >5d · ${_fmtN(Math.round(k.und_rq_pend || 0))} und.`);
+    setT('trd-k-dem', `${k.tasa_demora_pct || 0}%`);
+    setT('trd-k-dem-s', `${_fmtN(k.demoradas_nt)} NTs demoradas`);
+    const cardUsd = document.getElementById('trd-k-card-usd');
+    if (cardUsd) {
+      if (vc) { cardUsd.classList.remove('hidden'); setT('trd-k-usd', _fmtUsd(k.valor_mov_usd)); }
+      else cardUsd.classList.add('hidden');
+    }
+
+    const insBox = document.getElementById('trd-insights');
+    if (insBox) insBox.innerHTML = (data.insights || []).map(txt => `<div class="bi-insight-pill">${txt}</div>`).join('');
+
+    // 1. Evolucion Mensual
+    const cMes = _ensureChart(_chartsTR, 'mes', 'trd-ch-mes');
+    if (cMes) {
+      const sm = data.serie_mensual || [];
+      cMes.setOption({
+        tooltip: _baseTooltip(),
+        legend: { top: 0, textStyle: { color: tc.text, fontSize: 11 } },
+        grid: { left: 42, right: 48, top: 34, bottom: 28 },
+        xAxis: { type: 'category', data: sm.map(x => x.mes), axisLabel: { color: tc.muted, fontSize: 10.5 }, axisLine: { lineStyle: { color: tc.grid } } },
+        yAxis: [
+          { type: 'value', name: 'NTs', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+          { type: 'value', name: 'Und.', splitLine: { show: false }, axisLabel: { color: tc.muted, fontSize: 10 } },
+        ],
+        series: [
+          { name: 'Recibidas', type: 'bar', stack: 't', data: sm.map(x => x.recibidas), itemStyle: { color: '#10b981' }, barMaxWidth: 32 },
+          { name: 'En Camino', type: 'bar', stack: 't', data: sm.map(x => x.en_camino), itemStyle: { color: '#0ea5e9' }, barMaxWidth: 32 },
+          { name: 'Demoradas >7d', type: 'bar', stack: 't', data: sm.map(x => x.demoradas), itemStyle: { color: '#f43f5e', borderRadius: [5, 5, 0, 0] }, barMaxWidth: 32 },
+          { name: 'Unidades', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 7, data: sm.map(x => x.und), lineStyle: { width: 2.5, color: '#6366f1' }, itemStyle: { color: '#6366f1' } },
+        ],
+      }, true);
+    }
+
+    // 2. Sedes Donut
+    const cSede = _ensureChart(_chartsTR, 'sede', 'trd-ch-sede');
+    if (cSede) {
+      const sd = data.sedes || [];
+      const pal = ['#0ea5e9', '#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#0d9488', '#8b5cf6', '#64748b'];
+      cSede.setOption({
+        tooltip: _baseTooltip({
+          trigger: 'item',
+          formatter: p => {
+            const r = sd[p.dataIndex] || {};
+            return `<div style="font-weight:800">${_esc(r.sede)}</div><div>Docs: <b>${_fmtN(r.docs)}</b> (${p.percent}%)</div><div>Unidades: <b>${_fmtN(Math.round(r.und || 0))}</b></div>${vc && r.usd != null ? `<div>Valor: <b>${_fmtUsd(r.usd)}</b></div>` : ''}<div style="font-size:10px;color:#0284c7;margin-top:4px">Clic para filtrar por sede</div>`;
+          }
+        }),
+        legend: { bottom: 0, type: 'scroll', textStyle: { color: tc.text, fontSize: 10.5 } },
+        series: [{
+          type: 'pie', radius: ['45%', '72%'], center: ['50%', '44%'],
+          itemStyle: { borderRadius: 6, borderColor: _isDark() ? '#0f172a' : '#fff', borderWidth: 2 },
+          label: { show: true, formatter: '{b}\n{d}%', fontSize: 10, color: tc.text },
+          data: sd.map((x, i) => ({ value: x.docs, name: x.sede, itemStyle: { color: pal[i % pal.length] } })),
+        }],
+      }, true);
+      cSede.off('click');
+      cSede.on('click', p => {
+        const s = (sd[p.dataIndex] || {}).sede || '';
+        _trDashState.uneg = (_trDashState.uneg === s) ? '' : s;
+        cargarDashTR(false);
+      });
+    }
+
+    // 3. Sankey Flow Diagram
+    const cSk = _ensureChart(_chartsTR, 'sankey', 'trd-ch-sankey');
+    if (cSk) {
+      const sk = data.sankey || { nodes: [], links: [] };
+      cSk.setOption({
+        tooltip: _baseTooltip({
+          trigger: 'item',
+          formatter: p => {
+            if (p.dataType === 'edge') {
+              const d = p.data || {};
+              return `<div style="font-weight:800;margin-bottom:3px">${_esc(d.source)} → ${_esc(d.target)}</div>
+                <div>Unidades: <b>${_fmtN(Math.round(d.value || 0))}</b> · Docs: <b>${_fmtN(d.docs || 0)}</b></div>
+                <div>Tiempo prom.: <b>${d.dias_prom || 0} días</b></div>
+                ${vc && d.usd != null ? `<div>Valor: <b>${_fmtUsd(d.usd)}</b></div>` : ''}`;
+            }
+            return `<b>${_esc(p.name)}</b><br/>Volumen total: <b>${_fmtN(Math.round(p.value || 0))} und.</b>`;
+          }
+        }),
+        series: sk.links && sk.links.length ? [{
+          type: 'sankey',
+          emphasis: { focus: 'adjacency' },
+          left: 16, right: 130, top: 14, bottom: 14,
+          nodeWidth: 16,
+          nodeGap: 12,
+          data: sk.nodes.map(n => ({ name: n.name, itemStyle: { color: n.name.startsWith('ORIG:') ? '#0284c7' : '#0d9488' } })),
+          links: sk.links,
+          lineStyle: { color: 'gradient', curveness: 0.45, opacity: 0.45 },
+          label: { color: tc.text, fontSize: 10.5, fontWeight: 700 },
+        }] : [],
+      }, true);
+    }
+
+    // 4. Top 12 Asesores / Solicitantes
+    const cCre = _ensureChart(_chartsTR, 'cre', 'trd-ch-cre');
+    if (cCre) {
+      const cr = (data.top_creadores || []).slice().reverse();
+      cCre.setOption({
+        tooltip: _baseTooltip({
+          axisPointer: { type: 'shadow' },
+          formatter: params => {
+            const r = cr[params[0].dataIndex] || {};
+            return `<div style="font-weight:800;margin-bottom:4px">${_esc(r.nombre)}</div>
+              <div>Total: <b>${_fmtN(r.total)}</b> (Rec.: ${r.recibidas} · Cam.: ${r.en_camino} · RQ Pend.: ${r.rq_pend})</div>
+              <div>Unidades: <b>${_fmtN(Math.round(r.und || 0))}</b></div>
+              ${vc && r.usd != null ? `<div>Valor: <b>${_fmtUsd(r.usd)}</b></div>` : ''}
+              <div style="font-size:10px;color:#0284c7;margin-top:4px">Clic para filtrar por esta persona</div>`;
+          }
+        }),
+        legend: { top: 0, textStyle: { color: tc.text, fontSize: 11 } },
+        grid: { left: 138, right: 38, top: 28, bottom: 16 },
+        xAxis: { type: 'value', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+        yAxis: { type: 'category', data: cr.map(x => _shortName(x.nombre, 20)), axisLabel: { color: tc.text, fontSize: 10.5, fontWeight: 600 }, axisLine: { show: false }, axisTick: { show: false } },
+        series: [
+          { name: 'Recibidas', type: 'bar', stack: 'a', data: cr.map(x => x.recibidas), itemStyle: { color: '#10b981' }, barMaxWidth: 20 },
+          { name: 'En Camino', type: 'bar', stack: 'a', data: cr.map(x => x.en_camino), itemStyle: { color: '#0ea5e9' }, barMaxWidth: 20 },
+          { name: 'RQ Pend.', type: 'bar', stack: 'a', data: cr.map(x => x.rq_pend), itemStyle: { color: '#f59e0b', borderRadius: [0, 5, 5, 0] }, barMaxWidth: 20, label: { show: true, position: 'right', color: tc.text, fontSize: 10, fontWeight: 700, formatter: p => _fmtN((cr[p.dataIndex] || {}).total) } },
+        ],
+      }, true);
+      cCre.off('click');
+      cCre.on('click', p => {
+        const nom = (cr[p.dataIndex] || {}).nombre || '';
+        _trDashState.creador = (_trDashState.creador === nom) ? '' : nom;
+        cargarDashTR(false);
+      });
+    }
+
+    // 5. SLA por Ruta
+    const cSla = _ensureChart(_chartsTR, 'sla', 'trd-ch-sla');
+    if (cSla) {
+      const rs = (data.rutas_sla || []).slice(0, 12).reverse();
+      cSla.setOption({
+        tooltip: _baseTooltip({
+          axisPointer: { type: 'shadow' },
+          formatter: params => {
+            const r = rs[params[0].dataIndex] || {};
+            return `<div style="font-weight:800">${_esc(r.ruta)}</div><div>Tiempo prom.: <b>${r.dias_prom} días</b></div><div>Docs: <b>${_fmtN(r.docs)}</b> · Und.: <b>${_fmtN(Math.round(r.und || 0))}</b></div>`;
+          }
+        }),
+        grid: { left: 155, right: 44, top: 16, bottom: 18 },
+        xAxis: { type: 'value', name: 'd', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+        yAxis: { type: 'category', data: rs.map(x => x.ruta), axisLabel: { color: tc.text, fontSize: 10, fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }, axisLine: { show: false }, axisTick: { show: false } },
+        series: [{
+          type: 'bar', barMaxWidth: 20,
+          data: rs.map(x => ({
+            value: x.dias_prom,
+            itemStyle: { color: x.dias_prom > 7 ? '#f43f5e' : (x.dias_prom >= 3 ? '#f59e0b' : '#10b981'), borderRadius: [0, 5, 5, 0] },
+          })),
+          label: { show: true, position: 'right', color: tc.text, fontSize: 10, fontWeight: 700, formatter: '{c}d' },
+        }],
+      }, true);
+    }
+
+    // 6. Top 10 SKUs mas transferidos
+    const cSku = _ensureChart(_chartsTR, 'skus', 'trd-ch-skus');
+    if (cSku) {
+      const sk = data.top_skus || [];
+      cSku.setOption({
+        tooltip: _baseTooltip({
+          axisPointer: { type: 'shadow' },
+          formatter: params => {
+            const r = sk[params[0].dataIndex] || {};
+            return `<div style="font-weight:800">${_esc(r.sku)}</div><div style="font-size:11px;margin-bottom:3px">${_esc(r.descripcion)}</div><div>Unidades: <b>${_fmtN(Math.round(r.und || 0))}</b> en <b>${r.docs}</b> NTs</div>${vc && r.usd != null ? `<div>Valor: <b>${_fmtUsd(r.usd)}</b></div>` : ''}`;
+          }
+        }),
+        grid: { left: 48, right: 20, top: 24, bottom: 42 },
+        xAxis: { type: 'category', data: sk.map(x => x.sku), axisLabel: { color: tc.muted, fontSize: 10, fontFamily: 'JetBrains Mono, monospace', rotate: 18 }, axisLine: { lineStyle: { color: tc.grid } } },
+        yAxis: { type: 'value', name: 'Und.', splitLine: { lineStyle: { color: tc.grid, type: 'dashed' } }, axisLabel: { color: tc.muted, fontSize: 10 } },
+        series: [{
+          type: 'bar', barMaxWidth: 38,
+          data: sk.map(x => x.und),
+          itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: '#0284c7' }, { offset: 1, color: '#0d9488' }]), borderRadius: [6, 6, 0, 0] },
+          label: { show: true, position: 'top', color: tc.text, fontSize: 10, fontWeight: 700, formatter: p => _fmtN(Math.round(p.value || 0)) },
+        }],
+      }, true);
+    }
+  }
+
+  // =========================================================================
+  // TOGGLES PUBLICOS (cambian entre Tabla Operativa <-> Dashboard Analitico)
+  // =========================================================================
+  window.toggleDashboardOC = function (mostrar) {
+    const host = document.getElementById('panel-ordenes-compra');
+    if (!host) return;
+    _ocDashOpen = (typeof mostrar === 'boolean') ? mostrar : !_ocDashOpen;
+    const dash = _asegurarPanelDashOC();
+    const btn = document.getElementById('oc-btn-dash');
+
+    Array.from(host.children).forEach((el, idx) => {
+      if (idx === 0) return; // mantener cabecera del modulo
+      if (el.id === 'oc-dash-panel') return;
+      el.classList.toggle('hidden', _ocDashOpen);
+    });
+    if (dash) dash.classList.toggle('hidden', !_ocDashOpen);
+    if (btn) {
+      btn.classList.toggle('active', _ocDashOpen);
+      const sp = btn.querySelector('span');
+      if (sp) sp.textContent = _ocDashOpen ? 'Volver a Tabla' : 'Dashboard Analítico';
+    }
+    if (_ocDashOpen) {
+      cargarDashOC(false);
+      setTimeout(() => _resizeAll(_chartsOC), 80);
+    }
+  };
+
+  window.toggleDashboardTransito = function (mostrar) {
+    const host = document.getElementById('panel-transito-almacenes');
+    if (!host) return;
+    _trDashOpen = (typeof mostrar === 'boolean') ? mostrar : !_trDashOpen;
+    const dash = _asegurarPanelDashTR();
+    const btn = document.getElementById('tr-btn-dash');
+
+    Array.from(host.children).forEach((el, idx) => {
+      if (idx === 0) return;
+      if (el.id === 'tr-dash-panel') return;
+      el.classList.toggle('hidden', _trDashOpen);
+    });
+    if (dash) dash.classList.toggle('hidden', !_trDashOpen);
+    if (btn) {
+      btn.classList.toggle('active', _trDashOpen);
+      const sp = btn.querySelector('span');
+      if (sp) sp.textContent = _trDashOpen ? 'Volver a Tabla' : 'Dashboard Analítico';
+    }
+    if (_trDashOpen) {
+      cargarDashTR(false);
+      setTimeout(() => _resizeAll(_chartsTR), 80);
+    }
+  };
+})();
