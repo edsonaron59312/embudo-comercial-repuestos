@@ -903,16 +903,28 @@
   }
 
   let _asModalData = null;
-  let _asModalTab = 'lineas'; // 'lineas' | 'skus'
+  let _asModalTab = 'rqs';    // 'rqs' | 'lineas' | 'skus'
   let _asModalMod = 'todos';  // 'todos' | 'LOCAL' | 'FOR' | 'MARITIMO' | 'AEREO' | 'DHL'
   let _asModalQ = '';
+  let _asExpandedRqs = new Set();
+
+  function _setModalOpen(modal, open) {
+    if (!modal) return;
+    if (open) {
+      modal.classList.remove('hidden');
+      modal.style.display = 'flex';
+    } else {
+      modal.classList.add('hidden');
+      modal.style.display = 'none';
+    }
+  }
 
   function _asegurarModalAsesorOC() {
     if (document.getElementById('modal-bi-asesor-det')) return;
     const modal = document.createElement('div');
     modal.id = 'modal-bi-asesor-det';
     modal.className = 'hidden';
-    modal.style.cssText = 'position:fixed;inset:0;z-index:9988;background:rgba(15,23,42,.66);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:12px;';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9988;background:rgba(15,23,42,.66);backdrop-filter:blur(2px);display:none;align-items:center;justify-content:center;padding:12px;';
     modal.innerHTML = `
       <div class="oc-det-sheet" style="width:min(1380px,97vw);max-height:92vh" role="dialog" aria-modal="true">
         <div class="oc-det-header">
@@ -927,19 +939,19 @@
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px">
             <button type="button" id="mab-btn-filtrar" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition">Filtrar Dashboard</button>
             <button type="button" id="mab-btn-csv" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition">Exportar CSV</button>
-            <button type="button" id="mab-cerrar" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white transition">Cerrar &times;</button>
+            <button type="button" id="mab-cerrar" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white transition" style="cursor:pointer">Cerrar &times;</button>
           </div>
         </div>
         <div id="mab-body" style="padding:14px 16px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:10px;font-size:12px"></div>
       </div>
     `;
     document.body.appendChild(modal);
-    const cerrar = () => modal.classList.add('hidden');
-    document.getElementById('mab-cerrar').addEventListener('click', cerrar);
+    const cerrar = () => _setModalOpen(modal, false);
+    document.getElementById('mab-cerrar').addEventListener('click', (e) => { e.stopPropagation(); cerrar(); });
     modal.addEventListener('click', (e) => { if (e.target === modal) cerrar(); });
     document.addEventListener('keydown', (e) => {
       const pdfM = document.getElementById('modal-visor-pdf-oc');
-      if (e.key === 'Escape' && !modal.classList.contains('hidden') && (!pdfM || pdfM.classList.contains('hidden'))) cerrar();
+      if (e.key === 'Escape' && modal.style.display !== 'none' && (!pdfM || pdfM.classList.contains('hidden'))) cerrar();
     });
     document.getElementById('mab-btn-filtrar').addEventListener('click', () => {
       if (_asModalData && _asModalData.asesor) {
@@ -953,15 +965,16 @@
 
   async function _abrirModalDetalleAsesorOC(nombreAsesor) {
     _asegurarModalAsesorOC();
-    _asModalTab = 'lineas';
+    _asModalTab = 'rqs';
     _asModalMod = 'todos';
     _asModalQ = '';
+    _asExpandedRqs = new Set();
     const modal = document.getElementById('modal-bi-asesor-det');
     const body = document.getElementById('mab-body');
     document.getElementById('mab-titulo').textContent = nombreAsesor;
     document.getElementById('mab-sub').textContent = `Consultando solicitudes y repuestos en Spring ERP (últimos ${_ocDashState.dias}d)...`;
     body.innerHTML = '<div style="padding:40px;text-align:center;color:#64748b;font-weight:600">Cargando detalle de RQs, repuestos y modalidades...</div>';
-    modal.classList.remove('hidden');
+    _setModalOpen(modal, true);
 
     const p = new URLSearchParams({
       asesor: nombreAsesor,
@@ -1005,8 +1018,9 @@
 
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
         <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-          ${tabBtn('lineas', `Detalle RQ / Línea (${_fmtN(r.total_lineas)})`)}
-          ${tabBtn('skus', `Por Repuesto / SKU (${_fmtN(r.skus_unicos)})`)}
+          ${tabBtn('rqs', `Por RQ (${_fmtN(r.total_rqs)})`)}
+          ${tabBtn('lineas', `Detalle Línea (${_fmtN(r.total_lineas)})`)}
+          ${tabBtn('skus', `Por Repuesto (${_fmtN(r.skus_unicos)})`)}
           <span style="width:1px;height:18px;background:#cbd5e1;margin:0 4px"></span>
           ${modBtn('todos', 'Todos')}
           ${modBtn('LOCAL', 'Local')}
@@ -1015,7 +1029,7 @@
           ${modBtn('AEREO', 'Aéreo')}
           ${modBtn('DHL', 'DHL')}
         </div>
-        <input type="search" id="mab-q" class="bi-search" value="${_esc(_asModalQ)}" placeholder="Buscar SKU, descripción, RQ, OC..." />
+        <input type="search" id="mab-q" class="bi-search" value="${_esc(_asModalQ)}" placeholder="Buscar RQ, OC, cliente, comentario, SKU..." />
       </div>
 
       <div class="bi-table-wrap" style="max-height:54vh">
@@ -1048,7 +1062,103 @@
     const vc = Boolean(_asModalData.ver_costos);
     const matchMod = (x) => _asModalMod === 'todos' || (_asModalMod === 'FOR' ? x.flujo === 'IMPORTACION' : x.modalidad === _asModalMod);
 
-    if (_asModalTab === 'skus') {
+    if (_asModalTab === 'rqs') {
+      const rqMap = new Map();
+      (_asModalData.lineas || []).forEach(x => {
+        if (!rqMap.has(x.nro_rq)) {
+          rqMap.set(x.nro_rq, {
+            nro_rq: x.nro_rq,
+            nro_oc: x.nro_oc,
+            fecha_rq: x.fecha_rq,
+            fecha_aprob: x.fecha_aprob,
+            estado_rq: x.estado_rq,
+            flujo: x.flujo,
+            modalidad: x.modalidad,
+            modalidad_lbl: x.modalidad_lbl,
+            prio_lbl: x.prio_lbl,
+            sede: x.sede,
+            area: x.area,
+            comentario: x.comentario,
+            aprobador: x.aprobador,
+            skus_cnt: 0,
+            cant_total: 0,
+            rec_total: 0,
+            valor_total: 0,
+            items: [],
+          });
+        }
+        const g = rqMap.get(x.nro_rq);
+        g.skus_cnt += 1;
+        g.cant_total += Number(x.cantidad || 0);
+        g.rec_total += Number(x.recibida || 0);
+        if (vc) g.valor_total += Number(x.valor_usd || 0);
+        g.items.push(x);
+      });
+      const rqsArr = Array.from(rqMap.values()).filter(g => {
+        if (!matchMod(g)) return false;
+        if (!_asModalQ) return true;
+        const hayItems = g.items.some(i => `${i.sku} ${i.descripcion}`.toLowerCase().includes(_asModalQ));
+        return hayItems || `${g.nro_rq} ${g.nro_oc} ${g.comentario} ${g.sede} ${g.aprobador} ${g.estado_rq}`.toLowerCase().includes(_asModalQ);
+      });
+      const colSpanAll = vc ? 10 : 9;
+      thead.innerHTML = `<tr><th style="width:32px;text-align:center">+</th><th>Fecha RQ</th><th>Nro RQ / PDF</th><th>OC Generada</th><th>Modalidad</th><th>Status RQ</th><th style="text-align:right">Ítems</th><th style="text-align:right">Cant. Total</th>${vc ? '<th style="text-align:right">Valor USD</th>' : ''}<th>Cliente / Motivo de la RQ</th></tr>`;
+      tbody.innerHTML = rqsArr.length ? rqsArr.map(g => {
+        const exp = _asExpandedRqs.has(g.nro_rq);
+        const subRows = exp ? `
+          <tr class="mab-sub-row" style="background:#f8fafc">
+            <td colspan="${colSpanAll}" style="padding:8px 12px 10px 36px;border-bottom:2px solid #cbd5e1">
+              <div style="font-size:10.5px;font-weight:700;color:#334155;margin-bottom:5px">
+                Detalle de RQ-${_esc(g.nro_rq)} · Aprobador: <span style="color:#047857">${_esc(g.aprobador || '-')}</span> · Sede: ${_esc(g.sede)} · Glosa: <span style="font-weight:600;color:#0f172a">${_esc(g.comentario || '-')}</span>
+              </div>
+              <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e2e8f0;border-radius:6px;font-size:11px">
+                <thead>
+                  <tr style="background:#e2e8f0;color:#1e293b">
+                    <th style="padding:4px 8px;text-align:left">SKU</th>
+                    <th style="padding:4px 8px;text-align:left">Descripción Repuesto</th>
+                    <th style="padding:4px 8px;text-align:left">Línea</th>
+                    <th style="padding:4px 8px;text-align:right">Cant.</th>
+                    <th style="padding:4px 8px;text-align:right">Recib.</th>
+                    ${vc ? '<th style="padding:4px 8px;text-align:right">P.Unit</th><th style="padding:4px 8px;text-align:right">Subtotal USD</th>' : ''}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${g.items.map(it => `
+                    <tr style="border-top:1px solid #f1f5f9">
+                      <td style="padding:4px 8px"><button type="button" data-mab-sku="${_esc(it.sku)}" style="font-family:monospace;font-weight:800;color:#0369a1;background:none;border:none;cursor:pointer;padding:0">${_esc(it.sku)}</button> <span style="font-size:9.5px;color:#94a3b8">${_esc(it.unidad)}</span></td>
+                      <td style="padding:4px 8px;color:#1e293b">${_esc(it.descripcion)}</td>
+                      <td style="padding:4px 8px;color:#64748b;font-size:10px">${_esc(it.linea)}</td>
+                      <td style="padding:4px 8px;text-align:right;font-weight:800">${_fmtN(it.cantidad)}</td>
+                      <td style="padding:4px 8px;text-align:right;color:#047857">${it.recibida > 0 ? _fmtN(it.recibida) : '-'}</td>
+                      ${vc ? `<td style="padding:4px 8px;text-align:right;color:#64748b">$${Number(it.pu_usd || 0).toFixed(2)}</td><td style="padding:4px 8px;text-align:right;font-weight:700;color:#047857">${_fmtUsd(it.valor_usd)}</td>` : ''}
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </td>
+          </tr>` : '';
+        return `
+          <tr data-mab-toggle-rq="${_esc(g.nro_rq)}" style="cursor:pointer;background:${exp ? '#eff6ff' : ''}" title="Clic para ${exp ? 'ocultar' : 'ver'} los repuestos de esta RQ">
+            <td style="text-align:center;font-weight:800;color:#0284c7;font-size:13px">${exp ? '▾' : '▸'}</td>
+            <td style="color:#475569">${_esc(g.fecha_rq)}</td>
+            <td onclick="event.stopPropagation()"><span style="font-family:monospace;font-weight:800">${_esc(g.nro_rq)}</span> <button type="button" data-mab-pdf="RQ-${_esc(g.nro_rq)}" style="padding:1px 5px;border-radius:4px;border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;font-size:9px;font-weight:800;cursor:pointer">PDF</button></td>
+            <td onclick="event.stopPropagation()">${g.nro_oc ? `<span style="font-family:monospace;font-weight:700;color:#047857">${_esc(g.nro_oc)}</span> <button type="button" data-mab-pdf="${_esc(g.nro_oc)}" style="padding:1px 5px;border-radius:4px;border:1px solid #a7f3d0;background:#ecfdf5;color:#047857;font-size:9px;font-weight:800;cursor:pointer">PDF</button>` : '<span style="color:#b45309;font-size:10px;font-weight:700">SIN OC</span>'}</td>
+            <td>${_badgeMod(g.modalidad, g.modalidad_lbl)}</td>
+            <td style="font-size:10.5px;font-weight:600">${_esc(g.estado_rq)}</td>
+            <td style="text-align:right;font-weight:700;color:#4338ca">${g.skus_cnt} ${g.skus_cnt === 1 ? 'ítem' : 'ítems'}</td>
+            <td style="text-align:right;font-weight:800">${_fmtN(Math.round(g.cant_total * 100) / 100)}</td>
+            ${vc ? `<td style="text-align:right;font-weight:800;color:#047857">${_fmtUsd(g.valor_total)}</td>` : ''}
+            <td style="max-width:340px;overflow:hidden;text-overflow:ellipsis;color:#334155;font-size:11px;font-weight:500" title="${_esc(g.comentario)}">${_esc(g.comentario || '-')}</td>
+          </tr>${subRows}`;
+      }).join('') : `<tr><td colspan="${colSpanAll}" style="text-align:center;padding:22px;color:#94a3b8">Sin requisiciones para este filtro.</td></tr>`;
+
+      tbody.querySelectorAll('[data-mab-toggle-rq]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          const rq = tr.getAttribute('data-mab-toggle-rq');
+          if (_asExpandedRqs.has(rq)) _asExpandedRqs.delete(rq);
+          else _asExpandedRqs.add(rq);
+          _renderModalAsesorDetRows();
+        });
+      });
+    } else if (_asModalTab === 'skus') {
       const rows = (_asModalData.top_skus || []).filter(s => {
         if (_asModalMod === 'LOCAL' && !(s.und_loc > 0)) return false;
         if (_asModalMod === 'FOR' && !((s.und_mar + s.und_aer + s.und_dhl) > 0)) return false;

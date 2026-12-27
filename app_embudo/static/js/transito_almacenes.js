@@ -102,8 +102,7 @@
     const modal = document.createElement('div');
     modal.id = 'modal-visor-pdf-tr';
     modal.className = 'hidden';
-    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.68);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:12px;';
-    modal.className = 'hidden';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.68);backdrop-filter:blur(2px);display:none;align-items:center;justify-content:center;padding:12px;';
     modal.innerHTML = `
       <div class="oc-pdf-sheet" role="dialog" aria-modal="true" aria-labelledby="mtrpdf-titulo">
         <div class="oc-pdf-header">
@@ -131,6 +130,7 @@
     document.body.appendChild(modal);
     const cerrar = () => {
       modal.classList.add('hidden');
+      modal.style.display = 'none';
       const cont = document.getElementById('mtrpdf-contenedor');
       if (cont) cont.innerHTML = '';
       _revocarPdfBlobTr();
@@ -138,7 +138,7 @@
     document.getElementById('mtrpdf-cerrar').addEventListener('click', cerrar);
     modal.addEventListener('click', (e) => { if (e.target === modal) cerrar(); });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !modal.classList.contains('hidden')) cerrar();
+      if (e.key === 'Escape' && modal.style.display !== 'none') cerrar();
     });
     document.getElementById('mtrpdf-btn-tab').addEventListener('click', () => {
       if (_trPdfBlobUrl) window.open(_trPdfBlobUrl, '_blank', 'noopener');
@@ -187,6 +187,7 @@
     const tit = document.getElementById('mtrpdf-titulo');
     const cont = document.getElementById('mtrpdf-contenedor');
     modal.classList.remove('hidden');
+    modal.style.display = 'flex';
     tit.textContent = `Requisición de Traslado N° ${cleanId}`;
     cont.innerHTML = `<div class="flex flex-col items-center gap-3 p-8 text-center">
       <div class="w-10 h-10 rounded-full border-4 border-sky-200 border-t-sky-700 animate-spin"></div>
