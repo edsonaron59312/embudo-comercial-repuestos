@@ -437,7 +437,16 @@ def _resolver_multi_rq_items_pk(cur, rqs_set: set[str]) -> dict:
                 LTRIM(RTRIM(ISNULL(p_ia.NombreCompleto, ''))),
                 LTRIM(RTRIM(ISNULL(p_ic.NombreCompleto, ''))),
                 LTRIM(RTRIM(ISNULL(r_i.Departamento, ''))),
-                LTRIM(RTRIM(ISNULL(r_i.CentroCosto, '')))
+                LTRIM(RTRIM(ISNULL(r_i.CentroCosto, ''))),
+                LTRIM(RTRIM(ISNULL(r_i.Estado, ''))),
+                r_i.FechaPreparacion,
+                r_i.FechaAprobacion,
+                LTRIM(RTRIM(ISNULL(r_i.PrioridadCodigo, '1'))),
+                LTRIM(RTRIM(ISNULL(r_i.UnidadNegocio, ''))),
+                LTRIM(RTRIM(ISNULL(cc_i.LocalName, ISNULL(r_i.CentroCosto, '')))),
+                LTRIM(RTRIM(ISNULL(cro_i.DescripcionLocal, ISNULL(r_i.Clasificacion, '')))),
+                LTRIM(RTRIM(ISNULL(r_i.ComprasAlmacenFlag, 'C'))),
+                LTRIM(RTRIM(ISNULL(r_i.ClasificacionCompras, '')))
             FROM WH_RequisicionDetalle rd WITH (NOLOCK)
             INNER JOIN WH_Requisiciones r_i WITH (NOLOCK)
                 ON r_i.CompaniaSocio = rd.CompaniaSocio
@@ -445,6 +454,10 @@ def _resolver_multi_rq_items_pk(cur, rqs_set: set[str]) -> dict:
             LEFT JOIN PersonaMast p_ip WITH (NOLOCK) ON p_ip.Persona = r_i.PreparadaPor
             LEFT JOIN PersonaMast p_ia WITH (NOLOCK) ON p_ia.Persona = r_i.AprobadaPor
             LEFT JOIN PersonaMast p_ic WITH (NOLOCK) ON p_ic.Persona = r_i.Comprador
+            LEFT JOIN AC_CostCenterMst cc_i WITH (NOLOCK)
+                ON cc_i.CostCenter = COALESCE(NULLIF(r_i.DefaultPrime, ''), r_i.CentroCosto)
+            LEFT JOIN WH_ClasificacionRequOrden cro_i WITH (NOLOCK)
+                ON cro_i.Clasificacion = r_i.Clasificacion AND cro_i.RequisicionOrdenCompraFlag = 'R'
             WHERE rd.CompaniaSocio IN ('00000000', '00000100', '00000200', '00000400')
               AND rd.RequisicionNumero IN ({in_sql})
             ORDER BY rd.RequisicionNumero ASC
@@ -457,6 +470,15 @@ def _resolver_multi_rq_items_pk(cur, rqs_set: set[str]) -> dict:
                 _clean_str(rr[4]),
                 _clean_str(rr[5]),
                 _clean_str(rr[6]),
+                _clean_str(rr[7]).upper(),
+                _fmt_date(rr[8]),
+                _fmt_date(rr[9]),
+                _clean_str(rr[10]) or "1",
+                _clean_str(rr[11]).upper(),
+                _clean_str(rr[12]),
+                _clean_str(rr[13]),
+                _clean_str(rr[14]).upper() or "C",
+                _clean_str(rr[15]).upper(),
             )
     return rq_item_map
 
@@ -732,7 +754,16 @@ def _consultar_ordenes_compra_spring(
                         LTRIM(RTRIM(ISNULL(rc.Departamento, ''))) AS DeptoCod,
                         LTRIM(RTRIM(ISNULL(COALESCE(NULLIF(oc.CentroCosto, ''), rc.CentroCosto), ''))) AS CC,
                         LTRIM(RTRIM(ISNULL(rc.RequisicionNumero, ''))) AS RcReq,
-                        LTRIM(RTRIM(ISNULL(rc.Estado, ''))) AS EstRQ
+                        LTRIM(RTRIM(ISNULL(rc.Estado, ''))) AS EstRQ,
+                        rc.FechaPreparacion AS FechaPrepRQ,
+                        rc.FechaAprobacion AS FechaAprobRQ,
+                        LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, '1'))) AS PrioCodRQ,
+                        LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNegRQ,
+                        LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(COALESCE(NULLIF(oc.CentroCosto, ''), rc.CentroCosto), '')))) AS CCDescRQ,
+                        LTRIM(RTRIM(ISNULL(cro.DescripcionLocal, ISNULL(rc.Clasificacion, '')))) AS ClasifDescRQ,
+                        LTRIM(RTRIM(ISNULL(rc.ComprasAlmacenFlag, 'C'))) AS CAFlagRQ,
+                        LTRIM(RTRIM(ISNULL(rc.ClasificacionCompras, ''))) AS ClasifCompRQ,
+                        oc.FechaAprobacion AS FechaAprobOC
                     FROM WH_OrdenCompraDetalle d WITH (NOLOCK)
                     INNER JOIN WH_OrdenCompra oc WITH (NOLOCK)
                         ON oc.CompaniaSocio = d.CompaniaSocio
@@ -745,6 +776,10 @@ def _consultar_ordenes_compra_spring(
                         ON rc.CompaniaSocio = oc.CompaniaSocio
                        AND oc.RequisicionNumero > ''
                        AND rc.RequisicionNumero = LEFT(LTRIM(oc.RequisicionNumero), 10)
+                    LEFT JOIN AC_CostCenterMst cc_m WITH (NOLOCK)
+                        ON cc_m.CostCenter = COALESCE(NULLIF(rc.DefaultPrime, ''), NULLIF(oc.CentroCosto, ''), rc.CentroCosto)
+                    LEFT JOIN WH_ClasificacionRequOrden cro WITH (NOLOCK)
+                        ON cro.Clasificacion = rc.Clasificacion AND cro.RequisicionOrdenCompraFlag = 'R'
                     LEFT JOIN PersonaMast p_rq_prep WITH (NOLOCK)
                         ON p_rq_prep.Persona = rc.PreparadaPor
                     LEFT JOIN PersonaMast p_rq_apr WITH (NOLOCK)
@@ -1124,6 +1159,15 @@ def _consultar_ordenes_compra_spring(
             cc_c = _clean_str(r[31])
             rc_req = _clean_str(r[32])
             est_rq_cod = _clean_str(r[33]).upper() if len(r) > 33 else ""
+            f_prep_rq = _fmt_date(r[34]) if len(r) > 34 else ""
+            f_apr_rq = _fmt_date(r[35]) if len(r) > 35 else ""
+            prio_cod_rq = _clean_str(r[36]) if len(r) > 36 else ""
+            unid_neg_rq = _clean_str(r[37]).upper() if len(r) > 37 else ""
+            cc_desc_rq = _clean_str(r[38]) if len(r) > 38 else ""
+            clasif_desc_rq = _clean_str(r[39]) if len(r) > 39 else ""
+            ca_flag_rq = _clean_str(r[40]).upper() if len(r) > 40 else ""
+            clasif_comp_rq = _clean_str(r[41]).upper() if len(r) > 41 else ""
+            f_apr_oc = _fmt_date(r[42]) if len(r) > 42 else ""
             _est_sp_map = {
                 "PR": "En Preparación",
                 "RV": "Revisada",
@@ -1134,7 +1178,6 @@ def _consultar_ordenes_compra_spring(
                 "AN": "Anulada",
                 "CA": "Anulada",
             }
-            est_rq_lbl = _est_sp_map.get(est_rq_cod, est_rq_cod) if est_rq_cod else ""
             est_oc_lbl = _est_sp_map.get(est_cab, est_cab) if est_cab else ""
 
             if est_norm == "vencidas" and not (f_prom and dias_at > 0):
@@ -1159,7 +1202,40 @@ def _consultar_ordenes_compra_spring(
                             depto_c = hit[3]
                         if hit[4]:
                             cc_c = hit[4]
+                        if len(hit) > 13:
+                            if hit[5]:
+                                est_rq_cod = hit[5]
+                            if hit[6]:
+                                f_prep_rq = hit[6]
+                            if hit[7]:
+                                f_apr_rq = hit[7]
+                            if hit[8]:
+                                prio_cod_rq = hit[8]
+                            if hit[9]:
+                                unid_neg_rq = hit[9]
+                            if hit[10]:
+                                cc_desc_rq = hit[10]
+                            if hit[11]:
+                                clasif_desc_rq = hit[11]
+                            if hit[12]:
+                                ca_flag_rq = hit[12]
+                            if hit[13]:
+                                clasif_comp_rq = hit[13]
                         break
+
+            est_rq_lbl = _est_sp_map.get(est_rq_cod, est_rq_cod) if est_rq_cod else ""
+            has_rq_link = bool(req_nro)
+            prio_lbl_rq = {"3": "Muy Urgente", "2": "Urgente", "1": "Normal"}.get(prio_cod_rq, "Normal") if (prio_cod_rq or has_rq_link) else ""
+            dirigido_a_rq = ("Compras" if ca_flag_rq == "C" else "Almacén") if (ca_flag_rq or has_rq_link) else "Compras"
+            f_apr_eff = f_apr_rq or f_apr_oc
+            dias_apr_a_oc = None
+            if f_emi and (f_apr_rq or f_prep_rq):
+                try:
+                    _d0 = datetime.strptime((f_apr_rq or f_prep_rq)[:10], "%Y-%m-%d").date()
+                    _d1 = datetime.strptime(f_emi[:10], "%Y-%m-%d").date()
+                    dias_apr_a_oc = max(0, (_d1 - _d0).days)
+                except Exception:
+                    dias_apr_a_oc = None
 
             depto_d = dep_map.get(depto_c, "")
             area_sol = _clasificar_area_rq_oc(
@@ -1236,12 +1312,22 @@ def _consultar_ordenes_compra_spring(
                 "almacen_cod": alm_cod,
                 "almacen": alm_desc,
                 "fecha_emision": f_emi,
+                "fecha_rq": f_prep_rq,
+                "fecha_aprobacion": f_apr_eff,
+                "dias_apr_a_oc": dias_apr_a_oc,
                 "fecha_prometida": f_prom,
                 "dias_atraso": dias_eff,
                 "estado_cab": est_cab,
                 "estado_oc_lbl": est_oc_lbl,
                 "estado_rq_cod": est_rq_cod,
                 "estado_rq_lbl": est_rq_lbl,
+                "clasificacion_compras": clasif_comp_rq or ("FOR" if lf == "F" else "LOC"),
+                "clasificacion_desc": clasif_desc_rq or ("OC Directa (sin RQ)" if not has_rq_link else ""),
+                "prioridad_cod": prio_cod_rq or "1",
+                "prioridad_lbl": prio_lbl_rq,
+                "unidad_negocio": unid_neg_rq,
+                "centro_costo_desc": cc_desc_rq,
+                "dirigido_a": dirigido_a_rq,
                 "estado_lbl": est_lbl,
                 "semaforo": sem,
                 "secuencia": sec,
@@ -2725,13 +2811,13 @@ def api_exportar_ordenes_compra_xlsx(
         ("Área Consulta (Atiende)", 29, "str"),
         ("Proveedor / Comprador", 34, "str"),
         ("Almacén", 11, "ctr"),
-        ("F. RQ / Emisión", 13, "ctr"),
+        ("F. Creación RQ" if es_rq_tab else "F. Emisión OC", 13, "ctr"),
         ("F. Aprob. RQ", 13, "ctr"),
-        ("F. OC / Prom.", 13, "ctr"),
-        ("Días Apr→OC", 11, "int"),
+        ("F. OC / Req." if es_rq_tab else "F. Prometida OC", 14, "ctr"),
+        ("Días Apr→OC", 12, "int"),
         ("Días Atraso", 11, "int"),
-        ("SKU", 16, "mono"),
-        ("Nro Parte", 18, "str"),
+        ("SKU", 17, "mono"),
+        ("Nro Parte (OEM)", 19, "str"),
         ("Descripción Repuesto", 40, "str"),
         ("Línea", 19, "str"),
         ("Und", 7, "ctr"),
@@ -2879,10 +2965,10 @@ def api_exportar_ordenes_compra_xlsx(
         ("Área Consulta (Atiende)", 29, "str"),
         ("Proveedor / Comprador", 34, "str"),
         ("Almacén", 11, "ctr"),
-        ("F. RQ / Emisión", 13, "ctr"),
+        ("F. Creación RQ" if es_rq_tab else "F. Emisión OC", 13, "ctr"),
         ("F. Aprob. RQ", 13, "ctr"),
-        ("F. OC / Prom.", 13, "ctr"),
-        ("Días Apr→OC", 11, "int"),
+        ("F. OC / Req." if es_rq_tab else "F. Prometida OC", 14, "ctr"),
+        ("Días Apr→OC", 12, "int"),
         ("Días Atraso", 11, "int"),
         ("SKUs", 9, "int"),
         ("Líneas", 9, "int"),
