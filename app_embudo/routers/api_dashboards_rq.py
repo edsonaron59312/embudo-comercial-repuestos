@@ -300,6 +300,86 @@ def _cargar_raw_oc_rq_dashboard(dias_i: int, solo_rep: bool, forzar: bool = Fals
     return docs_out
 
 
+def _cargar_top_skus_oc_dashboard(dias_i: int, solo_rep: bool, forzar: bool = False) -> list[dict[str, Any]]:
+    """Top repuestos mas importados (FOR) y comprados localmente (OC) con desglose Maritimo/Aereo/DHL."""
+    ck = ("oc_top_skus", dias_i, solo_rep)
+    cached = _cache_get(ck, forzar=forzar)
+    if cached is not None:
+        return cached
+
+    conn = open_spring_connection()
+    out: list[dict[str, Any]] = []
+    try:
+        cur = conn.cursor()
+        rep_sql = (
+            "AND ISNULL(m.Linea, '') NOT IN ('01','02','03','04','05','07','08','09','10','11','12','13','14','18','22','MCNA')"
+            " AND ISNULL(oc.AlmacenCodigo, '') NOT IN ('UTILES','ALMBARINSU','ALMATOLINS','OBSOLETOS','OBSOLETOGB','OBSOLETOSH','ALMASDATE','SUMHIGER','SUMSUPTOLV','SUMTRACUSA','COMMODITIE','LIMAC','CAMTRACUSA','CAMTRACUCH','TRANSITC','TRANCTRACU','LIMAB','BUSHIGER','ALMSERESP','TRANSITB','TRANHIGER','BUSMART','PDISHACMAN','ALMCABINA','ALMATOLVAS','ALMAAQP','EXHUNTRA','EXHUNTRC')"
+            " AND ISNULL(oc.AlmacenCodigo, '') NOT LIKE 'HERR%'"
+            if solo_rep
+            else ""
+        )
+        cur.execute(
+            f"""
+            SELECT TOP 60
+                LTRIM(RTRIM(d.Item)) AS SKU,
+                LTRIM(RTRIM(MAX(ISNULL(m.DescripcionLocal, d.Descripcion)))) AS DescRep,
+                LTRIM(RTRIM(MAX(ISNULL(cl.DescripcionLocal, ISNULL(m.Linea, ''))))) AS LineaDesc,
+                COUNT(DISTINCT oc.NumeroOrden) AS OCsCnt,
+                SUM(ISNULL(d.CantidadPedida, 0)) AS UndTot,
+                SUM(CASE WHEN oc.LocalForeignFlag = 'F' OR LEFT(oc.NumeroOrden, 3) = 'FOR' THEN ISNULL(d.CantidadPedida, 0) ELSE 0 END) AS UndFOR,
+                SUM(CASE WHEN NOT (oc.LocalForeignFlag = 'F' OR LEFT(oc.NumeroOrden, 3) = 'FOR') THEN ISNULL(d.CantidadPedida, 0) ELSE 0 END) AS UndLoc,
+                SUM(CASE WHEN (oc.LocalForeignFlag = 'F' OR LEFT(oc.NumeroOrden, 3) = 'FOR') AND ISNULL(rc.PrioridadCodigo, '1') = '1' THEN ISNULL(d.CantidadPedida, 0) ELSE 0 END) AS UndMar,
+                SUM(CASE WHEN (oc.LocalForeignFlag = 'F' OR LEFT(oc.NumeroOrden, 3) = 'FOR') AND ISNULL(rc.PrioridadCodigo, '1') = '2' THEN ISNULL(d.CantidadPedida, 0) ELSE 0 END) AS UndAer,
+                SUM(CASE WHEN (oc.LocalForeignFlag = 'F' OR LEFT(oc.NumeroOrden, 3) = 'FOR') AND ISNULL(rc.PrioridadCodigo, '1') = '3' THEN ISNULL(d.CantidadPedida, 0) ELSE 0 END) AS UndDHL,
+                SUM(ISNULL(d.CantidadPedida, 0) * (CASE WHEN oc.MonedaCodigo = 'LO' THEN ISNULL(d.PrecioUnitario, 0) / NULLIF(oc.TipodeCambio, 0) ELSE ISNULL(d.PrecioUnitario, 0) END)) AS ValUSD,
+                SUM(CASE WHEN oc.LocalForeignFlag = 'F' OR LEFT(oc.NumeroOrden, 3) = 'FOR' THEN ISNULL(d.CantidadPedida, 0) * (CASE WHEN oc.MonedaCodigo = 'LO' THEN ISNULL(d.PrecioUnitario, 0) / NULLIF(oc.TipodeCambio, 0) ELSE ISNULL(d.PrecioUnitario, 0) END) ELSE 0 END) AS ValFORUSD,
+                SUM(CASE WHEN NOT (oc.LocalForeignFlag = 'F' OR LEFT(oc.NumeroOrden, 3) = 'FOR') THEN ISNULL(d.CantidadPedida, 0) * (CASE WHEN oc.MonedaCodigo = 'LO' THEN ISNULL(d.PrecioUnitario, 0) / NULLIF(oc.TipodeCambio, 0) ELSE ISNULL(d.PrecioUnitario, 0) END) ELSE 0 END) AS ValLocUSD,
+                MAX(oc.FechaPreparacion) AS UltCompra
+            FROM WH_OrdenCompraDetalle d WITH (NOLOCK)
+            INNER JOIN WH_OrdenCompra oc WITH (NOLOCK)
+                ON oc.CompaniaSocio = d.CompaniaSocio AND oc.NumeroOrden = d.NumeroOrden
+            LEFT JOIN WH_Requisiciones rc WITH (NOLOCK)
+                ON rc.CompaniaSocio = oc.CompaniaSocio
+               AND oc.RequisicionNumero > ''
+               AND rc.RequisicionNumero = LEFT(LTRIM(oc.RequisicionNumero), 10)
+            LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = d.Item
+            LEFT JOIN WH_ClaseLinea cl WITH (NOLOCK) ON cl.Linea = m.Linea
+            WHERE oc.CompaniaSocio IN ('00000000', '00000100', '00000200', '00000400')
+              AND ISNULL(oc.Estado, '') NOT IN ('AN', 'CA')
+              AND ISNULL(d.Item, '') <> ''
+              AND oc.FechaPreparacion >= DATEADD(DAY, -{dias_i}, GETDATE())
+              {rep_sql}
+            GROUP BY LTRIM(RTRIM(d.Item))
+            ORDER BY SUM(ISNULL(d.CantidadPedida, 0) * (CASE WHEN oc.MonedaCodigo = 'LO' THEN ISNULL(d.PrecioUnitario, 0) / NULLIF(oc.TipodeCambio, 0) ELSE ISNULL(d.PrecioUnitario, 0) END)) DESC
+            """
+        )
+        for r in cur.fetchall():
+            und_tot = round(_to_float(r[4], 0.0), 1)
+            val_usd = round(_to_float(r[10], 0.0), 2)
+            out.append({
+                "sku": _clean_str(r[0]),
+                "descripcion": _clean_str(r[1]),
+                "linea": _clean_str(r[2]),
+                "ocs": int(_to_float(r[3], 0)),
+                "und": und_tot,
+                "und_for": round(_to_float(r[5], 0.0), 1),
+                "und_loc": round(_to_float(r[6], 0.0), 1),
+                "und_mar": round(_to_float(r[7], 0.0), 1),
+                "und_aer": round(_to_float(r[8], 0.0), 1),
+                "und_dhl": round(_to_float(r[9], 0.0), 1),
+                "usd": val_usd,
+                "usd_for": round(_to_float(r[11], 0.0), 2),
+                "usd_loc": round(_to_float(r[12], 0.0), 2),
+                "pu_prom": round(val_usd / und_tot, 2) if und_tot > 0 else 0.0,
+                "ult_compra": _fmt_date(r[13]),
+            })
+    finally:
+        conn.close()
+
+    _cache_set(ck, out)
+    return out
+
+
 @oc_dash_router.get("/dashboard-analitico")
 def api_dashboard_analitico_oc_rq(
     dias_ventana: int = Query(365, ge=30, le=1095),
@@ -643,6 +723,49 @@ def api_dashboard_analitico_oc_rq(
             if pct_u > 0:
                 insights.append(f"Área más reactiva: <strong>{ar_u['area']}</strong> con <strong>{pct_u}%</strong> de RQs urgentes.")
 
+    # 10. Top repuestos mas importados / comprados (cruzado con ventas mensuales reales)
+    try:
+        top_skus_raw = _cargar_top_skus_oc_dashboard(dias_ventana, bool(solo_repuestos), forzar=bool(forzar))
+    except Exception:
+        top_skus_raw = []
+    if fl_f == "importacion":
+        top_skus_filt = [s for s in top_skus_raw if s["und_for"] > 0]
+    elif fl_f == "local":
+        top_skus_filt = [s for s in top_skus_raw if s["und_loc"] > 0]
+    else:
+        top_skus_filt = top_skus_raw
+    meses_venta_hdr, ventas_sku_map = _cruzar_ventas_mensuales_skus([s["sku"] for s in top_skus_filt], n_meses=6)
+    top_skus_oc = []
+    for s in top_skus_filt:
+        vi = ventas_sku_map.get(s["sku"].upper(), {})
+        tot_v = round(float(vi.get("tot_und") or 0.0), 1)
+        prom_m = round(tot_v / max(1, len(meses_venta_hdr)), 1) if meses_venta_hdr else 0.0
+        und_ref = s["und_for"] if fl_f == "importacion" else (s["und_loc"] if fl_f == "local" else s["und"])
+        ratio_cv = round(und_ref / tot_v, 2) if tot_v > 0 else 99.0
+        top_skus_oc.append({
+            "sku": s["sku"],
+            "descripcion": s["descripcion"],
+            "linea": s["linea"],
+            "ocs": s["ocs"],
+            "und": s["und"],
+            "und_for": s["und_for"],
+            "und_loc": s["und_loc"],
+            "und_mar": s["und_mar"],
+            "und_aer": s["und_aer"],
+            "und_dhl": s["und_dhl"],
+            "ult_compra": s["ult_compra"],
+            "usd": s["usd"] if ver_costos else None,
+            "usd_for": s["usd_for"] if ver_costos else None,
+            "usd_loc": s["usd_loc"] if ver_costos else None,
+            "pu_prom": s["pu_prom"] if ver_costos else None,
+            "meses_und": [round(float(vi.get("meses", {}).get(mh, 0.0)), 1) for mh in meses_venta_hdr],
+            "vend_6m_und": tot_v,
+            "vend_prom_mes": prom_m,
+            "vend_6m_usd": round(float(vi.get("tot_usd") or 0.0), 2) if ver_costos else None,
+            "ratio_compra_venta": ratio_cv,
+            "alerta_rotacion": "SIN_VENTA" if tot_v <= 0 else ("EXCESO" if ratio_cv > 1.8 else "OK"),
+        })
+
     return {
         "ok": True,
         "latency_ms": int((time.perf_counter() - t0) * 1000),
@@ -680,6 +803,8 @@ def api_dashboard_analitico_oc_rq(
         "sedes": sedes_serie,
         "modalidades_for": modalidades_for,
         "tabla_asesores": tabla_asesores,
+        "meses_venta_hdr": meses_venta_hdr,
+        "top_skus_oc": top_skus_oc,
         "insights": insights,
     }
 

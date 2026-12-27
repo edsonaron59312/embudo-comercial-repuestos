@@ -14,6 +14,11 @@
   let _ocTblVerCostos = false;
   let _ocTblSort = { col: 'total', dir: 'desc' };
   let _ocTblSearch = '';
+  let _ocSkuRows = [];
+  let _ocSkuMeses = [];
+  let _ocSkuTab = 'todos'; // 'todos' | 'for' | 'loc' | 'dhl'
+  let _ocSkuSearch = '';
+  let _ocSkuSort = { col: 'usd', dir: 'desc' };
   let _trDashState = { dias: 180, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
   let _trFlowMode = 'heatmap'; // 'heatmap' | 'ranking' | 'sankey'
   let _trLastData = null;
@@ -229,9 +234,52 @@
             </table>
           </div>
         </div>
+
+        <div class="bi-dash-card bi-span-12">
+          <div class="bi-tbl-toolbar">
+            <div>
+              <h3 style="font-size:13px;font-weight:800;margin:0">Top Repuestos (SKUs) Más Importados (FOR) y Comprados Localmente vs Venta Real</h3>
+              <p style="font-size:10.5px;color:#64748b;margin:2px 0 0">Incluye desglose <b>Marítimo / Aéreo Consol. / DHL</b> + ventas reales de los últimos 6 meses (sin IGV). Clic en cualquier <b>SKU</b> para ver Stock Multialmacén.</p>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+              <button type="button" data-ocs-tab="todos" class="ocs-tab-btn bi-btn-pri">Todos</button>
+              <button type="button" data-ocs-tab="for" class="ocs-tab-btn bi-btn-soft">Importación (FOR)</button>
+              <button type="button" data-ocs-tab="loc" class="ocs-tab-btn bi-btn-soft">Compra Local</button>
+              <button type="button" data-ocs-tab="dhl" class="ocs-tab-btn bi-btn-soft">Más DHL</button>
+              <input type="search" id="ocd-sku-search" class="bi-search" placeholder="Buscar SKU, descripción o línea..." />
+              <button type="button" id="ocd-sku-csv" class="bi-btn-soft">Exportar CSV</button>
+            </div>
+          </div>
+          <div class="bi-table-wrap">
+            <table class="bi-tbl">
+              <thead id="ocd-sku-head"></thead>
+              <tbody id="ocd-sku-body"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
     `;
     host.appendChild(dash);
+
+    dash.querySelectorAll('.ocs-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        _ocSkuTab = btn.getAttribute('data-ocs-tab') || 'todos';
+        dash.querySelectorAll('.ocs-tab-btn').forEach(b => {
+          b.className = (b.getAttribute('data-ocs-tab') === _ocSkuTab) ? 'ocs-tab-btn bi-btn-pri' : 'ocs-tab-btn bi-btn-soft';
+        });
+        _ocSkuSort = _ocSkuTab === 'dhl' ? { col: 'und_dhl', dir: 'desc' } : (_ocSkuTab === 'for' ? { col: 'und_for', dir: 'desc' } : (_ocSkuTab === 'loc' ? { col: 'und_loc', dir: 'desc' } : { col: _ocTblVerCostos ? 'usd' : 'und', dir: 'desc' }));
+        _renderTablaSkusOC();
+      });
+    });
+    const inpSkuOc = document.getElementById('ocd-sku-search');
+    if (inpSkuOc) {
+      inpSkuOc.addEventListener('input', (e) => {
+        _ocSkuSearch = String(e.target.value || '').trim().toLowerCase();
+        _renderTablaSkusOC();
+      });
+    }
+    const btnSkuOcCsv = document.getElementById('ocd-sku-csv');
+    if (btnSkuOcCsv) btnSkuOcCsv.addEventListener('click', _exportarCsvSkusOC);
 
     const inpTbl = document.getElementById('ocd-tbl-search');
     if (inpTbl) {
@@ -621,6 +669,125 @@
     _ocTblRows = data.tabla_asesores || [];
     _ocTblVerCostos = vc;
     _renderTablaAsesoresOC();
+
+    // 10. Top Repuestos (SKUs) mas Importados / Comprados vs Venta Real
+    _ocSkuRows = data.top_skus_oc || [];
+    _ocSkuMeses = data.meses_venta_hdr || [];
+    if (!vc && _ocSkuSort.col === 'usd') _ocSkuSort = { col: 'und', dir: 'desc' };
+    _renderTablaSkusOC();
+  }
+
+  function _renderTablaSkusOC() {
+    const thead = document.getElementById('ocd-sku-head');
+    const tbody = document.getElementById('ocd-sku-body');
+    if (!thead || !tbody) return;
+    const vc = _ocTblVerCostos;
+
+    const cols = [
+      ['#', '', 'center'],
+      ['SKU', 'sku', 'left'],
+      ['Descripción', 'descripcion', 'left'],
+      ['Línea', 'linea', 'left'],
+      ['OCs', 'ocs', 'right'],
+      ['Und. FOR', 'und_for', 'right'],
+      ['Und. Local', 'und_loc', 'right'],
+      ['Marít.', 'und_mar', 'right'],
+      ['Aéreo', 'und_aer', 'right'],
+      ['DHL', 'und_dhl', 'right'],
+      ...(vc ? [['Compra USD', 'usd', 'right'], ['P.Unit', 'pu_prom', 'right']] : []),
+      ..._ocSkuMeses.map((m, mi) => [m.slice(2), `m_${mi}`, 'right']),
+      ['Vend. 6m', 'vend_6m_und', 'right'],
+      ['Prom./Mes', 'vend_prom_mes', 'right'],
+      ['Rotación', 'ratio_compra_venta', 'center'],
+    ];
+
+    thead.innerHTML = '<tr>' + cols.map(([lbl, key, al]) => {
+      const ico = key && _ocSkuSort.col === key ? (_ocSkuSort.dir === 'asc' ? ' ▲' : ' ▼') : '';
+      return `<th ${key ? `data-ocsk-sort="${key}"` : ''} style="text-align:${al}">${lbl}${ico}</th>`;
+    }).join('') + '</tr>';
+    thead.querySelectorAll('[data-ocsk-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const k = th.getAttribute('data-ocsk-sort');
+        if (_ocSkuSort.col === k) _ocSkuSort.dir = _ocSkuSort.dir === 'asc' ? 'desc' : 'asc';
+        else { _ocSkuSort.col = k; _ocSkuSort.dir = 'desc'; }
+        _renderTablaSkusOC();
+      });
+    });
+
+    const filtered = _ocSkuRows.filter(r => {
+      if (_ocSkuTab === 'for' && !(r.und_for > 0)) return false;
+      if (_ocSkuTab === 'loc' && !(r.und_loc > 0)) return false;
+      if (_ocSkuTab === 'dhl' && !(r.und_dhl > 0)) return false;
+      if (!_ocSkuSearch) return true;
+      return `${r.sku} ${r.descripcion} ${r.linea}`.toLowerCase().includes(_ocSkuSearch);
+    });
+    const sorted = filtered.slice().sort((a, b) => {
+      const k = _ocSkuSort.col;
+      const dir = _ocSkuSort.dir === 'asc' ? 1 : -1;
+      let va = a[k], vb = b[k];
+      if (k.startsWith('m_')) {
+        const idx = Number(k.slice(2));
+        va = (a.meses_und || [])[idx] || 0;
+        vb = (b.meses_und || [])[idx] || 0;
+      }
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va || '').localeCompare(String(vb || ''), 'es') * dir;
+    });
+
+    if (!sorted.length) {
+      tbody.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;padding:24px;color:#94a3b8">Sin repuestos para este filtro.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = sorted.map((r, i) => {
+      const badge = r.alerta_rotacion === 'SIN_VENTA'
+        ? '<span class="bi-badge-dhl">SIN VENTA</span>'
+        : (r.alerta_rotacion === 'EXCESO'
+          ? `<span class="bi-badge-aer">Exceso (${r.ratio_compra_venta}x)</span>`
+          : `<span class="bi-badge-mar">OK (${r.ratio_compra_venta}x)</span>`);
+      return `
+        <tr>
+          <td style="text-align:center;color:#94a3b8;font-weight:700">${i + 1}</td>
+          <td><button type="button" data-ocsk-sku="${_esc(r.sku)}" class="ocsk-sku-btn" style="font-family:monospace;font-weight:800;color:#0369a1;background:none;border:none;cursor:pointer;padding:0">${_esc(r.sku)}</button></td>
+          <td style="max-width:210px;overflow:hidden;text-overflow:ellipsis" title="${_esc(r.descripcion)}">${_esc(r.descripcion)}</td>
+          <td style="font-size:10.5px;color:#64748b">${_esc(r.linea)}</td>
+          <td style="text-align:right">${_fmtN(r.ocs)}</td>
+          <td style="text-align:right;color:#4338ca;font-weight:700">${r.und_for > 0 ? _fmtN(Math.round(r.und_for)) : '-'}</td>
+          <td style="text-align:right;color:#0f766e;font-weight:700">${r.und_loc > 0 ? _fmtN(Math.round(r.und_loc)) : '-'}</td>
+          <td style="text-align:right">${r.und_mar > 0 ? `<span class="bi-badge-mar">${_fmtN(Math.round(r.und_mar))}</span>` : '<span style="color:#cbd5e1">-</span>'}</td>
+          <td style="text-align:right">${r.und_aer > 0 ? `<span class="bi-badge-aer">${_fmtN(Math.round(r.und_aer))}</span>` : '<span style="color:#cbd5e1">-</span>'}</td>
+          <td style="text-align:right">${r.und_dhl > 0 ? `<span class="bi-badge-dhl">${_fmtN(Math.round(r.und_dhl))}</span>` : '<span style="color:#cbd5e1">-</span>'}</td>
+          ${vc ? `<td style="text-align:right;font-weight:800;color:#047857">${_fmtUsd(r.usd)}</td><td style="text-align:right;color:#475569">$${Number(r.pu_prom || 0).toFixed(2)}</td>` : ''}
+          ${(r.meses_und || []).map(mv => `<td style="text-align:right;color:${mv > 0 ? '#0f172a' : '#cbd5e1'}">${mv > 0 ? _fmtN(Math.round(mv)) : '-'}</td>`).join('')}
+          <td style="text-align:right;font-weight:800;color:#4338ca">${_fmtN(Math.round(r.vend_6m_und || 0))}</td>
+          <td style="text-align:right;font-weight:700">${_fmtN(r.vend_prom_mes || 0)}</td>
+          <td style="text-align:center">${badge}</td>
+        </tr>`;
+    }).join('');
+    tbody.querySelectorAll('.ocsk-sku-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        const sku = b.getAttribute('data-ocsk-sku');
+        if (sku && typeof window.abrirConsultaItem === 'function') window.abrirConsultaItem(sku);
+      });
+    });
+  }
+
+  function _exportarCsvSkusOC() {
+    if (!_ocSkuRows.length) return;
+    const vc = _ocTblVerCostos;
+    const hdr = ['SKU', 'Descripcion', 'Linea', 'OCs', 'Und_Total', 'Und_FOR', 'Und_Local', 'Und_Maritimo', 'Und_Aereo', 'Und_DHL', ...(vc ? ['Compra_USD', 'USD_FOR', 'USD_Local', 'PU_Prom_USD'] : []), ..._ocSkuMeses.map(m => 'Venta_' + m), 'Venta_6m_Und', 'Prom_Mes', 'Rotacion', 'Ultima_Compra'];
+    const escCsv = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const lines = [hdr.join(',')].concat(_ocSkuRows.map(r => [
+      escCsv(r.sku), escCsv(r.descripcion), escCsv(r.linea), r.ocs, r.und, r.und_for, r.und_loc, r.und_mar, r.und_aer, r.und_dhl,
+      ...(vc ? [r.usd, r.usd_for, r.usd_loc, r.pu_prom] : []),
+      ...(r.meses_und || []), r.vend_6m_und, r.vend_prom_mes, escCsv(r.alerta_rotacion), escCsv(r.ult_compra)
+    ].join(',')));
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Top_SKUs_Importados_Comprados_OC_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
   }
 
   function _renderTablaAsesoresOC() {
