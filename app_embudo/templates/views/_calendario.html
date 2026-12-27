@@ -21,21 +21,99 @@
                 <div class="tc-segmented">
                   <button id="cal-dim-asesor" onclick="cambiarCalDim('asesor')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-dark text-white">Comparar Asesores</button>
                   <button id="cal-dim-usuario" onclick="cambiarCalDim('usuario')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Comparar Cotizadores</button>
+                  <button id="cal-dim-fact-hora" onclick="cambiarCalDim('fact_hora')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Facturación por Hora
+                  </button>
                 </div>
-                <div class="tc-segmented">
+                <div id="cal-met-wrap" class="tc-segmented">
                   <button id="cal-met-cots" onclick="cambiarCalMetrica('cots')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-teal text-white">Cant. Cotizaciones</button>
                   <button id="cal-met-usd" onclick="cambiarCalMetrica('usd')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Monto USD</button>
                 </div>
+                <div id="cal-fact-modo-wrap" class="hidden tc-segmented">
+                  <button id="cal-fact-modo-neto" onclick="cambiarCalFactModo('neto')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-700 text-white">Neto Post-NC ($)</button>
+                  <button id="cal-fact-modo-bruto" onclick="cambiarCalFactModo('bruto')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Fact. Bruto ($)</button>
+                  <button id="cal-fact-modo-docs" onclick="cambiarCalFactModo('docs')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200">Cant. Facturas</button>
+                </div>
               </div>
-              <input id="cal-buscar-persona" oninput="renderMatricesCalendario()" type="text" placeholder="Filtrar nombre..." class="border border-slate-300 text-xs rounded-md px-3 py-1.5 w-64 bg-white" / autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
- </div>
- <div class="space-y-2">
- <div class="flex items-center justify-between"><h3 id="titulo-matriz-horas" class="text-sm font-bold text-slate-800">Cotizaciones por Hora</h3><span class="text-[11px] text-slate-500">Clic en cualquier fila para filtrar</span></div>
- <div class="overflow-x-auto border border-slate-200 rounded-lg"><table class="w-full text-[11px] text-left border-collapse"><thead id="thead-matriz-horas" class="bg-brand-dark text-white sticky top-0 z-10"></thead><tbody id="tbody-matriz-horas" class="divide-y divide-slate-200"></tbody></table></div>
- </div>
- <div class="space-y-2 pt-2">
- <div class="flex items-center justify-between"><h3 id="titulo-matriz-dias" class="text-sm font-bold text-slate-800">Cotizaciones por Dia / Mes</h3><span class="text-[11px] text-slate-500">Clic en un dia o mes para filtrar</span></div>
- <div class="overflow-x-auto border border-slate-200 rounded-lg"><table class="w-full text-[11px] text-left border-collapse"><thead id="thead-matriz-dias" class="bg-brand-dark text-white sticky top-0 z-10"></thead><tbody id="tbody-matriz-dias" class="divide-y divide-slate-200"></tbody></table></div>
- </div>
- </section>
- </div>
+              <input id="cal-buscar-persona" oninput="onCalBuscarInput()" type="text" placeholder="Filtrar nombre..." class="border border-slate-300 text-xs rounded-md px-3 py-1.5 w-64 bg-white" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')">
+            </div>
+
+            <!-- PANEL EXISTENTE: COTIZACIONES / PEDIDOS POR HORA Y DIA -->
+            <div id="cal-embudo-horas-panel" class="space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-sky-50/80 border border-sky-200/80 text-[11px] text-sky-900">
+                <span><strong>Nota:</strong> Esta matriz agrupa por <strong>hora de cotización/pedido</strong> (<em>no</em> por hora de emisión de factura). La columna <strong>Fact. USD</strong> al final es el acumulado neto oficial.</span>
+                <button type="button" onclick="cambiarCalDim('fact_hora')" class="font-bold text-emerald-700 hover:text-emerald-800 underline whitespace-nowrap">Ver Facturación Real por Hora →</button>
+              </div>
+              <div class="space-y-2">
+                <div class="flex items-center justify-between"><h3 id="titulo-matriz-horas" class="text-sm font-bold text-slate-800">Cotizaciones por Hora</h3><span class="text-[11px] text-slate-500">Clic en cualquier fila para filtrar</span></div>
+                <div class="overflow-x-auto border border-slate-200 rounded-lg"><table class="w-full text-[11px] text-left border-collapse"><thead id="thead-matriz-horas" class="bg-brand-dark text-white sticky top-0 z-10"></thead><tbody id="tbody-matriz-horas" class="divide-y divide-slate-200"></tbody></table></div>
+              </div>
+              <div class="space-y-2 pt-2">
+                <div class="flex items-center justify-between"><h3 id="titulo-matriz-dias" class="text-sm font-bold text-slate-800">Cotizaciones por Dia / Mes</h3><span class="text-[11px] text-slate-500">Clic en un dia o mes para filtrar</span></div>
+                <div class="overflow-x-auto border border-slate-200 rounded-lg"><table class="w-full text-[11px] text-left border-collapse"><thead id="thead-matriz-dias" class="bg-brand-dark text-white sticky top-0 z-10"></thead><tbody id="tbody-matriz-dias" class="divide-y divide-slate-200"></tbody></table></div>
+              </div>
+            </div>
+
+            <!-- NUEVO PANEL: FACTURACION REAL Y NOTAS DE CREDITO POR HORA -->
+            <div id="cal-fact-horas-panel" class="hidden space-y-4">
+              <div id="cal-fact-kpis" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3"></div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 id="cal-fact-titulo" class="text-sm font-bold text-slate-800">Facturación Real por Hora de Emisión (Spring ERP)</h3>
+                  <p id="cal-fact-subtitulo" class="text-[11px] text-slate-500">Hora exacta en que se emitió cada factura/boleta o Nota de Crédito.</p>
+                </div>
+                <div class="flex items-center gap-2 text-[11px]">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-semibold">NC</span>
+                  <span class="text-slate-500">= hora con Nota de Crédito (clic para verla abajo)</span>
+                </div>
+              </div>
+
+              <div class="overflow-x-auto border border-slate-200 rounded-lg">
+                <table class="w-full text-[11px] text-left border-collapse">
+                  <thead id="thead-matriz-fact-horas" class="bg-brand-dark text-white sticky top-0 z-10"></thead>
+                  <tbody id="tbody-matriz-fact-horas" class="divide-y divide-slate-200"></tbody>
+                </table>
+              </div>
+
+              <!-- Cuadrito compacto de Notas de Credito entrantes -->
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1">
+                <div class="lg:col-span-7 xl:col-span-8 rounded-xl border border-rose-200/90 bg-rose-50/30 p-3 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                      <h4 class="text-xs font-bold text-slate-900 uppercase tracking-wide">Notas de Crédito Entrantes</h4>
+                      <span id="cal-nc-count-badge" class="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">0 NC · $0</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <span id="cal-nc-filtro-label" class="hidden text-[10.5px] font-semibold px-2 py-0.5 rounded bg-slate-800 text-white"></span>
+                      <button id="cal-nc-limpiar-btn" type="button" onclick="limpiarFiltroNcBox()" class="hidden text-[10.5px] font-bold text-rose-700 hover:underline">Ver todas</button>
+                    </div>
+                  </div>
+                  <div id="cal-nc-list-wrap" class="max-h-[260px] overflow-y-auto rounded-lg border border-rose-200/70 bg-white">
+                    <table class="w-full text-[11px] text-left border-collapse">
+                      <thead class="bg-slate-100 text-slate-600 text-[10px] uppercase sticky top-0 z-10 border-b border-slate-200">
+                        <tr>
+                          <th class="px-2 py-1.5 whitespace-nowrap">Fecha / Hora</th>
+                          <th class="px-2 py-1.5 whitespace-nowrap">NC Fiscal</th>
+                          <th class="px-2 py-1.5 whitespace-nowrap">Asesor</th>
+                          <th class="px-2 py-1.5">Cliente</th>
+                          <th class="px-2 py-1.5 text-right whitespace-nowrap">Monto</th>
+                          <th class="px-2 py-1.5">Motivo / Fact. origen</th>
+                        </tr>
+                      </thead>
+                      <tbody id="tbody-cal-nc-list" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="lg:col-span-5 xl:col-span-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wide">Resumen por Hora (Equipo)</h4>
+                    <span class="text-[10px] text-slate-500">Top franjas</span>
+                  </div>
+                  <div id="cal-fact-resumen-horas" class="space-y-1.5 max-h-[260px] overflow-y-auto pr-0.5"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>

@@ -1120,6 +1120,488 @@ def api_analytics_duckdb_resumen(
     res = resumen_historico_duckdb(scope=scope, top_n=top_n)
     return set_resp_cache(ck, res)
 
+@router.get("/dashboard/facturacion-horas")
+def api_dashboard_facturacion_horas(
+    periodo: str = "",
+    dia: str = "",
+    corte_hasta: str = "",
+    ubi: str = "",
+    zona: str = "",
+    estado_asesor: str = "",
+    asesor: str = "",
+    reglas: int = 1,
+    scope: DataScope = Depends(get_data_scope),
+):
+    """Facturacion real y Notas de Credito por hora exacta de emision (Spring ERP)."""
+    import sqlite3
+
+    ubi_eff = str(scope.ubi_scope or ubi or "").strip().upper()
+    ase_eff = str(scope.cod_asesor or asesor or "").strip()
+    zona_eff = str(zona or "").strip().upper()
+    est_eff = str(estado_asesor or "").strip().upper()
+    per_raw = str(periodo or "").strip().replace("-", "_")
+    dia_raw = str(dia or "").strip()
+    corte_raw = str(corte_hasta or "").strip()
+    reglas_on = 1 if int(reglas or 0) == 1 else 0
+
+    ck = (
+        "dash_fact_horas_v1",
+        scope.rol,
+        scope.ubi_scope,
+        scope.cod_asesor,
+        per_raw,
+        dia_raw,
+        corte_raw,
+        ubi_eff,
+        zona_eff,
+        est_eff,
+        ase_eff,
+        reglas_on,
+    )
+    cached = get_resp_cache(ck)
+    if cached is not None:
+        return cached
+
+    def _norm_cod(val) -> str:
+        s = str(val or "").strip()
+        return s.zfill(3) if s.isdigit() else s
+
+    horas_lab = list(range(7, 21))
+    horas_keys = [str(h).zfill(2) for h in horas_lab]
+
+    if not os.path.exists(DB_CACHE):
+        return {
+            "etiqueta": "Sin cache ERP",
+            "horas": horas_keys,
+            "filas": [],
+            "totales_hora": {hk: {"bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0} for hk in horas_keys},
+            "totales_equipo": {
+                "bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0,
+                "fuera_bruto": 0.0, "fuera_nc": 0.0, "fuera_neto": 0.0, "fuera_fac_docs": 0, "fuera_nc_docs": 0,
+                "hora_pico": "", "hora_pico_neto": 0.0, "hora_pico_fac_docs": 0,
+            },
+            "notas_credito": [],
+            "tiene_fuera_horario": False,
+        }
+
+    with sqlite3.connect(DB_CACHE, timeout=15) as con:
+        tbls = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if "velocimetro_oficial_detalle" not in tbls:
+            return {
+                "etiqueta": "Sin tabla oficial",
+                "horas": horas_keys,
+                "filas": [],
+                "totales_hora": {hk: {"bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0} for hk in horas_keys},
+                "totales_equipo": {
+                    "bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0,
+                    "fuera_bruto": 0.0, "fuera_nc": 0.0, "fuera_neto": 0.0, "fuera_fac_docs": 0, "fuera_nc_docs": 0,
+                    "hora_pico": "", "hora_pico_neto": 0.0, "hora_pico_fac_docs": 0,
+                },
+                "notas_credito": [],
+                "tiene_fuera_horario": False,
+            }
+
+        cols_exist = {r[1].lower(): r[1] for r in con.execute("PRAGMA table_info(velocimetro_oficial_detalle)").fetchall()}
+
+        def _sel(name: str, fallback: str) -> str:
+            real = cols_exist.get(name.lower())
+            return f"{real} AS {name}" if real else f"{fallback} AS {name}"
+
+        max_fecha_row = con.execute("SELECT MAX(substr(CAST(fecha AS TEXT), 1, 10)) FROM velocimetro_oficial_detalle").fetchone()
+        max_fecha = str(max_fecha_row[0] or "")[:10] if max_fecha_row else ""
+
+        where_sql = "1=1"
+        params = []
+        etiqueta = ""
+
+        if dia_raw and ".." in dia_raw:
+            a, b = [x.strip()[:10] for x in dia_raw.split("..", 1)]
+            if a > b:
+                a, b = b, a
+            where_sql = "substr(CAST(fecha AS TEXT), 1, 10) BETWEEN ? AND ?"
+            params = [a, b]
+            etiqueta = f"Rango {a} al {b}"
+        elif re.match(r"^\d{4}-\d{2}-\d{2}$", dia_raw):
+            where_sql = "substr(CAST(fecha AS TEXT), 1, 10) = ?"
+            params = [dia_raw]
+            etiqueta = f"Dia {dia_raw}"
+        elif re.match(r"^\d{4}_\d{2}$", per_raw):
+            anno_v, mes_v = int(per_raw[:4]), int(per_raw[5:7])
+            if corte_raw and re.match(r"^\d{4}-\d{2}-\d{2}$", corte_raw):
+                where_sql = "anno = ? AND mes = ? AND substr(CAST(fecha AS TEXT), 1, 10) <= ?"
+                params = [anno_v, mes_v, corte_raw]
+                etiqueta = f"{per_raw.replace('_', '-')} (corte al {corte_raw})"
+            else:
+                where_sql = "anno = ? AND mes = ?"
+                params = [anno_v, mes_v]
+                etiqueta = f"Mes {per_raw.replace('_', '-')}"
+        elif re.match(r"^ANIO_(\d{4})$", per_raw.upper()):
+            anno_v = int(per_raw[5:9])
+            where_sql = "anno = ?"
+            params = [anno_v]
+            etiqueta = f"Anio {anno_v}"
+        elif per_raw.upper() == "HISTORICO":
+            where_sql = "1=1"
+            params = []
+            etiqueta = "Historico completo"
+        else:
+            ym_def = max_fecha[:7] if len(max_fecha) >= 7 else datetime.now().strftime("%Y-%m")
+            anno_v, mes_v = int(ym_def[:4]), int(ym_def[5:7])
+            if corte_raw and re.match(r"^\d{4}-\d{2}-\d{2}$", corte_raw):
+                where_sql = "anno = ? AND mes = ? AND substr(CAST(fecha AS TEXT), 1, 10) <= ?"
+                params = [anno_v, mes_v, corte_raw]
+                etiqueta = f"{ym_def} (corte al {corte_raw})"
+            else:
+                where_sql = "anno = ? AND mes = ?"
+                params = [anno_v, mes_v]
+                etiqueta = f"Mes {ym_def}"
+
+        sql = f"""
+            SELECT
+                {_sel("anno", "0")},
+                {_sel("mes", "0")},
+                {_sel("fecha", "''")},
+                {_sel("fecha_hora", "''")},
+                {_sel("comprobante", "''")},
+                {_sel("tipo_comprobante", "'FA'")},
+                {_sel("doc_fiscal", "''")},
+                {_sel("id_vendedor", "''")},
+                {_sel("vendedor", "''")},
+                {_sel("region_mayor", "''")},
+                {_sel("cliente_nombre", "''")},
+                {_sel("cliente_ruc", "''")},
+                {_sel("codigo_repuesto", "''")},
+                {_sel("descripcion_repuesto", "''")},
+                {_sel("venta_bruta_usd", "0")},
+                {_sel("notas_credito_usd", "0")},
+                {_sel("venta_neta_usd", "0")}
+            FROM velocimetro_oficial_detalle
+            WHERE {where_sql}
+        """
+        df = pd.read_sql_query(sql, con, params=params)
+
+        nc_meta_map: dict[str, dict] = {}
+        if not df.empty:
+            ym_pairs = sorted({
+                f"{int(a):04d}_{int(m):02d}"
+                for a, m in zip(df["anno"].fillna(0), df["mes"].fillna(0))
+                if int(a or 0) > 0 and int(m or 0) > 0
+            })
+            for ym in ym_pairs:
+                t_nc = f"notas_credito_{ym}"
+                if t_nc not in tbls:
+                    continue
+                for r in con.execute(
+                    f"""
+                    SELECT
+                        TRIM(CAST(Nro_NC AS TEXT)) AS nro_nc,
+                        MAX(TRIM(COALESCE(Serie_NC, ''))) AS serie,
+                        MAX(COALESCE(Numero_NC, '')) AS numero,
+                        MAX(TRIM(COALESCE(Motivo_NC_SUNAT, ''))) AS motivo,
+                        MAX(TRIM(COALESCE(Documento_Factura_Origen, ''))) AS fac_orig
+                    FROM {t_nc}
+                    GROUP BY TRIM(CAST(Nro_NC AS TEXT))
+                    """
+                ).fetchall():
+                    nro_k = str(r[0] or "").strip()
+                    if not nro_k:
+                        continue
+                    ser = str(r[1] or "").strip()
+                    num = str(r[2] or "").strip()
+                    dfisc = f"{ser}-{num}" if (ser and num) else (ser or num)
+                    nc_meta_map[nro_k] = {
+                        "doc_fiscal": dfisc,
+                        "motivo": str(r[3] or "").strip(),
+                        "factura_origen": str(r[4] or "").strip(),
+                    }
+
+    if df.empty:
+        return set_resp_cache(ck, {
+            "etiqueta": etiqueta,
+            "horas": horas_keys,
+            "filas": [],
+            "totales_hora": {hk: {"bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0} for hk in horas_keys},
+            "totales_equipo": {
+                "bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0,
+                "fuera_bruto": 0.0, "fuera_nc": 0.0, "fuera_neto": 0.0, "fuera_fac_docs": 0, "fuera_nc_docs": 0,
+                "hora_pico": "", "hora_pico_neto": 0.0, "hora_pico_fac_docs": 0,
+            },
+            "notas_credito": [],
+            "tiene_fuera_horario": False,
+        })
+
+    for col in ("venta_bruta_usd", "notas_credito_usd", "venta_neta_usd"):
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+
+    df["Cod_Asesor_Norm"] = df["id_vendedor"].map(_norm_cod)
+    cods_repuestos = {"001"} | {_norm_cod(k) for k in ASESORES_REPUESTOS.keys()}
+    vend_up = df["vendedor"].fillna("").astype(str).str.upper()
+    es_taller = (
+        vend_up.str.contains("TALLER", na=False)
+        | vend_up.str.contains("SINIESTRO", na=False)
+        | vend_up.str.contains("CONCESI", na=False)
+    )
+    df = df[df["Cod_Asesor_Norm"].isin(cods_repuestos) & (~es_taller)].copy()
+
+    if not df.empty:
+        def _cfg_field(cod: str, fld: str, fallback: str = "") -> str:
+            info = ASESORES_REPUESTOS.get(cod)
+            if info and info.get(fld):
+                return str(info[fld]).strip()
+            return fallback
+
+        df["Asesor_Nombre"] = df["Cod_Asesor_Norm"].map(
+            lambda c: _cfg_field(c, "nombre", "")
+        )
+        df["Asesor_Nombre"] = np.where(
+            df["Asesor_Nombre"] != "",
+            df["Asesor_Nombre"],
+            df["vendedor"].fillna(df["Cod_Asesor_Norm"]).astype(str).str.strip(),
+        )
+        df["Ubi_Norm"] = [
+            (_cfg_field(c, "ubi", "") or (str(rm or "").strip().upper() if str(rm or "").strip().upper() in {"CENTRO", "NORTE", "SUR"} else "CENTRO")).upper()
+            for c, rm in zip(df["Cod_Asesor_Norm"], df["region_mayor"])
+        ]
+        df["Zona_Norm"] = [_cfg_field(c, "zona", "").strip() for c in df["Cod_Asesor_Norm"]]
+        df["Estado_Norm"] = [_cfg_field(c, "estado", "ACTIVO").upper() for c in df["Cod_Asesor_Norm"]]
+
+        if ubi_eff and ubi_eff not in {"TODAS", "TODOS"}:
+            df = df[df["Ubi_Norm"] == ubi_eff].copy()
+        if zona_eff and zona_eff not in {"TODAS", "TODOS"}:
+            df = df[df["Zona_Norm"].str.upper() == zona_eff].copy()
+        if est_eff and est_eff not in {"TODOS", "TODAS"}:
+            df = df[df["Estado_Norm"] == est_eff].copy()
+        if ase_eff:
+            ase_up = ase_eff.upper()
+            ase_cod = _norm_cod(ase_eff)
+            df = df[
+                (df["Cod_Asesor_Norm"] == ase_cod)
+                | (df["Asesor_Nombre"].str.upper() == ase_up)
+            ].copy()
+
+    if not df.empty and reglas_on == 1:
+        reglas_dyn = obtener_reglas_activas()
+        df["Cliente_Nombre"] = df["cliente_nombre"].fillna("").astype(str)
+        df["Cliente_RUC"] = df["cliente_ruc"].fillna("").astype(str)
+        df["Mes"] = df["fecha"].fillna("").astype(str).str.slice(0, 7)
+        df["Codigo_Repuesto"] = df["codigo_repuesto"].fillna("").astype(str)
+        df["Descripcion_Repuesto"] = df["descripcion_repuesto"].fillna("").astype(str)
+        df, _ = aplicar_exclusion_clientes(df, reglas_dyn.get("clientes", []))
+        df, _ = aplicar_exclusion_productos(df, reglas_dyn.get("productos", []))
+
+    if df.empty:
+        return set_resp_cache(ck, {
+            "etiqueta": etiqueta,
+            "horas": horas_keys,
+            "filas": [],
+            "totales_hora": {hk: {"bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0} for hk in horas_keys},
+            "totales_equipo": {
+                "bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0,
+                "fuera_bruto": 0.0, "fuera_nc": 0.0, "fuera_neto": 0.0, "fuera_fac_docs": 0, "fuera_nc_docs": 0,
+                "hora_pico": "", "hora_pico_neto": 0.0, "hora_pico_fac_docs": 0,
+            },
+            "notas_credito": [],
+            "tiene_fuera_horario": False,
+        })
+
+    # Extraer hora exacta de emision (HH) desde fecha_hora
+    fh_s = df["fecha_hora"].fillna("").astype(str).str.strip()
+    hh_raw = fh_s.str.slice(11, 13)
+    df["hh_int_col"] = pd.to_numeric(hh_raw, errors="coerce").fillna(-1).astype(int)
+    df["comp_id"] = df["comprobante"].fillna("").astype(str).str.strip()
+    df["tipo_col"] = df["tipo_comprobante"].fillna("FA").astype(str).str.strip().str.upper()
+
+    # Agrupar por comprobante para evitar duplicar conteos o partir una factura con linea negativa
+    grp_ase: dict[str, dict] = {}
+    tot_hora = {hk: {"bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0} for hk in horas_keys}
+    tot_eq = {
+        "bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0,
+        "fuera_bruto": 0.0, "fuera_nc": 0.0, "fuera_neto": 0.0, "fuera_fac_docs": 0, "fuera_nc_docs": 0,
+    }
+    notas_credito_list = []
+
+    docs_df = df.groupby(["comp_id"], as_index=False, sort=False).agg(
+        cod=("Cod_Asesor_Norm", "first"),
+        asesor=("Asesor_Nombre", "first"),
+        ubi=("Ubi_Norm", "first"),
+        zona=("Zona_Norm", "first"),
+        fecha=("fecha", "first"),
+        fecha_hora=("fecha_hora", "first"),
+        hh_int=("hh_int_col", "first"),
+        tipo=("tipo_col", "first"),
+        doc_fiscal=("doc_fiscal", "first"),
+        cliente=("cliente_nombre", "first"),
+        bruto=("venta_bruta_usd", "sum"),
+        nc=("notas_credito_usd", "sum"),
+        neto=("venta_neta_usd", "sum"),
+    )
+
+    for row in docs_df.itertuples(index=False):
+        cod = str(row.cod or "")
+        nom = str(row.asesor or cod)
+        ubi_v = str(row.ubi or "CENTRO")
+        zona_v = str(row.zona or "")
+        hh = int(row.hh_int)
+        en_rango = 7 <= hh <= 20
+        hk = str(hh).zfill(2) if en_rango else "FUERA"
+        bruto_v = float(row.bruto or 0.0)
+        nc_v = float(row.nc or 0.0)
+        neto_v = float(row.neto or 0.0)
+        tipo_doc = str(row.tipo or "").strip().upper()
+        es_nc = (tipo_doc == "NC") or (neto_v < -0.001) or (abs(nc_v) > 0.001 and bruto_v <= 0.001)
+        comp = str(row.comp_id or "")
+
+        slot_a = grp_ase.setdefault(cod, {
+            "id": cod,
+            "label": nom,
+            "ubi": ubi_v,
+            "zona": zona_v,
+            "horas": {},
+            "total_bruto": 0.0,
+            "total_nc": 0.0,
+            "total_neto": 0.0,
+            "total_fac_docs": 0,
+            "total_nc_docs": 0,
+            "fuera_bruto": 0.0,
+            "fuera_nc": 0.0,
+            "fuera_neto": 0.0,
+            "fuera_fac_docs": 0,
+            "fuera_nc_docs": 0,
+        })
+
+        slot_a["total_bruto"] += bruto_v
+        slot_a["total_nc"] += nc_v
+        slot_a["total_neto"] += neto_v
+        tot_eq["bruto"] += bruto_v
+        tot_eq["nc"] += nc_v
+        tot_eq["neto"] += neto_v
+
+        if es_nc:
+            slot_a["total_nc_docs"] += 1
+            tot_eq["nc_docs"] += 1
+            fh_str = str(row.fecha_hora or "")
+            hhmm = fh_str[11:16] if len(fh_str) >= 16 else (f"{hk}:00" if en_rango else "--:--")
+            meta_nc = nc_meta_map.get(comp, {})
+            dfisc_nc = meta_nc.get("doc_fiscal") or str(row.doc_fiscal or "").strip() or comp
+            notas_credito_list.append({
+                "comprobante": comp,
+                "doc_fiscal": dfisc_nc,
+                "fecha": str(row.fecha or "")[:10],
+                "fecha_hora": fh_str[:19],
+                "hora": hk,
+                "hhmm": hhmm,
+                "cod_asesor": cod,
+                "asesor": nom,
+                "ubi": ubi_v,
+                "cliente": str(row.cliente or "SIN CLIENTE").strip(),
+                "monto_usd": round(nc_v if abs(nc_v) > 0.001 else neto_v, 2),
+                "motivo": meta_nc.get("motivo", ""),
+                "factura_origen": meta_nc.get("factura_origen", ""),
+            })
+        else:
+            slot_a["total_fac_docs"] += 1
+            tot_eq["fac_docs"] += 1
+
+        if en_rango:
+            cell = slot_a["horas"].setdefault(hk, {"bruto": 0.0, "nc": 0.0, "neto": 0.0, "fac_docs": 0, "nc_docs": 0})
+            cell["bruto"] += bruto_v
+            cell["nc"] += nc_v
+            cell["neto"] += neto_v
+            tot_hora[hk]["bruto"] += bruto_v
+            tot_hora[hk]["nc"] += nc_v
+            tot_hora[hk]["neto"] += neto_v
+            if es_nc:
+                cell["nc_docs"] += 1
+                tot_hora[hk]["nc_docs"] += 1
+            else:
+                cell["fac_docs"] += 1
+                tot_hora[hk]["fac_docs"] += 1
+        else:
+            slot_a["fuera_bruto"] += bruto_v
+            slot_a["fuera_nc"] += nc_v
+            slot_a["fuera_neto"] += neto_v
+            tot_eq["fuera_bruto"] += bruto_v
+            tot_eq["fuera_nc"] += nc_v
+            tot_eq["fuera_neto"] += neto_v
+            if es_nc:
+                slot_a["fuera_nc_docs"] += 1
+                tot_eq["fuera_nc_docs"] += 1
+            else:
+                slot_a["fuera_fac_docs"] += 1
+                tot_eq["fuera_fac_docs"] += 1
+
+    filas_out = []
+    for a in grp_ase.values():
+        horas_clean = {}
+        for hk, cv in a["horas"].items():
+            horas_clean[hk] = {
+                "bruto": round(cv["bruto"], 2),
+                "nc": round(cv["nc"], 2),
+                "neto": round(cv["neto"], 2),
+                "fac_docs": int(cv["fac_docs"]),
+                "nc_docs": int(cv["nc_docs"]),
+            }
+        filas_out.append({
+            "id": a["id"],
+            "label": a["label"],
+            "ubi": a["ubi"],
+            "zona": a["zona"],
+            "horas": horas_clean,
+            "total_bruto": round(a["total_bruto"], 2),
+            "total_nc": round(a["total_nc"], 2),
+            "total_neto": round(a["total_neto"], 2),
+            "total_fac_docs": int(a["total_fac_docs"]),
+            "total_nc_docs": int(a["total_nc_docs"]),
+            "fuera_bruto": round(a["fuera_bruto"], 2),
+            "fuera_nc": round(a["fuera_nc"], 2),
+            "fuera_neto": round(a["fuera_neto"], 2),
+            "fuera_fac_docs": int(a["fuera_fac_docs"]),
+            "fuera_nc_docs": int(a["fuera_nc_docs"]),
+        })
+
+    filas_out.sort(key=lambda x: (x["total_neto"], x["total_bruto"]), reverse=True)
+    notas_credito_list.sort(key=lambda x: x["fecha_hora"], reverse=True)
+
+    hora_pico = ""
+    hora_pico_neto = -1e18
+    hora_pico_fac = 0
+    for hk in horas_keys:
+        th = tot_hora[hk]
+        th["bruto"] = round(th["bruto"], 2)
+        th["nc"] = round(th["nc"], 2)
+        th["neto"] = round(th["neto"], 2)
+        if th["neto"] > hora_pico_neto and (th["fac_docs"] > 0 or th["nc_docs"] > 0):
+            hora_pico_neto = th["neto"]
+            hora_pico = hk
+            hora_pico_fac = int(th["fac_docs"])
+
+    tiene_fuera = (tot_eq["fuera_fac_docs"] > 0 or tot_eq["fuera_nc_docs"] > 0)
+    resp = {
+        "etiqueta": etiqueta,
+        "horas": horas_keys,
+        "filas": filas_out,
+        "totales_hora": tot_hora,
+        "totales_equipo": {
+            "bruto": round(tot_eq["bruto"], 2),
+            "nc": round(tot_eq["nc"], 2),
+            "neto": round(tot_eq["neto"], 2),
+            "fac_docs": int(tot_eq["fac_docs"]),
+            "nc_docs": int(tot_eq["nc_docs"]),
+            "fuera_bruto": round(tot_eq["fuera_bruto"], 2),
+            "fuera_nc": round(tot_eq["fuera_nc"], 2),
+            "fuera_neto": round(tot_eq["fuera_neto"], 2),
+            "fuera_fac_docs": int(tot_eq["fuera_fac_docs"]),
+            "fuera_nc_docs": int(tot_eq["fuera_nc_docs"]),
+            "hora_pico": hora_pico,
+            "hora_pico_neto": round(hora_pico_neto, 2) if hora_pico else 0.0,
+            "hora_pico_fac_docs": hora_pico_fac,
+        },
+        "notas_credito": notas_credito_list,
+        "tiene_fuera_horario": tiene_fuera,
+    }
+    return set_resp_cache(ck, resp)
+
+
 # === [MODULO_MATRIZ_ANUAL_2026_START] ===
 @router.get("/historico/matriz-anual-2026")
 def api_matriz_anual_2026(
