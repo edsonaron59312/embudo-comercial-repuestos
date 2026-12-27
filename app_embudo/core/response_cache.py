@@ -22,11 +22,16 @@ _CFG_META_STATE: dict[str, Any] = {
 
 def _file_wal_sig(path: str) -> tuple[float, float, int]:
     """Firma sensible a SQLite WAL: detecta escrituras incluso antes del checkpoint."""
-    mt_main = round(os.path.getmtime(path), 3) if os.path.exists(path) else 0.0
+    try:
+        mt_main = round(os.path.getmtime(path), 3)
+    except OSError:
+        mt_main = 0.0
     wal = f"{path}-wal"
-    if os.path.exists(wal):
+    try:
         return (mt_main, round(os.path.getmtime(wal), 3), os.path.getsize(wal))
-    return (mt_main, 0.0, 0)
+    except OSError:
+        # SQLite puede hacer checkpoint y borrar el archivo -wal entre exists() y getmtime().
+        return (mt_main, 0.0, 0)
 
 
 def _probe_config_business_and_sync(db_cfg: str) -> tuple[tuple[Any, ...], int]:
