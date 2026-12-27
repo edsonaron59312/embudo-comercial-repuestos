@@ -389,6 +389,7 @@ def api_dashboard_analitico_oc_rq(
     unidad_negocio: str = "",
     creador_rq: str = "",
     prioridad: str = "",
+    mes: str = "",
     forzar: int = Query(0, ge=0, le=1),
     scope: DataScope = Depends(get_data_scope),
 ):
@@ -403,14 +404,17 @@ def api_dashboard_analitico_oc_rq(
     areas_opts = sorted({d["area_sol"] for d in base_docs if d["area_sol"]})
     sedes_cnt = Counter(d["unid_neg"] for d in base_docs if d["unid_neg"])
     cread_cnt = Counter(d["creador"] for d in base_docs if d["creador"])
+    meses_cnt = Counter(d["mes"] for d in base_docs if d["mes"])
 
     fl_f = _clean_str(flujo).lower()
     area_f = _clean_str(area).upper()
     uneg_f = _clean_str(unidad_negocio).upper()
     cr_f = _clean_str(creador_rq).upper()
     pr_f = _clean_str(prioridad)
+    mes_f = _clean_str(mes)[:7]
 
-    docs = [
+    # Docs filtrados SIN mes -> mantienen la Evolucion Historica Mensual intacta!
+    docs_hist = [
         d for d in base_docs
         if (fl_f in ("", "todos") or (fl_f == "importacion" and d["flujo"] == "IMPORTACION") or (fl_f == "local" and d["flujo"] == "LOCAL"))
         and (not area_f or d["area_sol"].upper() == area_f)
@@ -418,6 +422,8 @@ def api_dashboard_analitico_oc_rq(
         and (not cr_f or d["creador"].upper() == cr_f)
         and (not pr_f or d["prio_cod"] == pr_f)
     ]
+    # Docs filtrados CON mes -> alimentan KPIs, graficos operativos, tablas e insights
+    docs = [d for d in docs_hist if d["mes"] == mes_f] if mes_f else docs_hist
 
     total_rq = len(docs)
     rq_for = sum(1 for d in docs if d["flujo"] == "IMPORTACION")
@@ -437,9 +443,9 @@ def api_dashboard_analitico_oc_rq(
     val_loc = round(sum(d["val_usd"] for d in docs if d["flujo"] == "LOCAL"), 2) if ver_costos else 0.0
     conv_pct = round(rq_con_oc * 100.0 / total_rq, 1) if total_rq else 0.0
 
-    # 1. Serie mensual (FOR vs LOCAL + % conversion)
+    # 1. Serie mensual (SIEMPRE historico completo docs_hist, sin recortar por el filtro de mes!)
     mes_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"for": 0, "loc": 0, "con_oc": 0, "usd": 0.0, "und": 0.0})
-    for d in docs:
+    for d in docs_hist:
         if not d["mes"]:
             continue
         m = mes_acc[d["mes"]]
@@ -799,7 +805,9 @@ def api_dashboard_analitico_oc_rq(
             "areas": areas_opts,
             "unidades": [{"codigo": k, "cnt": v} for k, v in sedes_cnt.most_common()],
             "creadores": [{"nombre": k, "cnt": v} for k, v in sorted(cread_cnt.items())],
+            "meses": [{"mes": k, "cnt": meses_cnt[k]} for k in sorted(meses_cnt.keys(), reverse=True)],
         },
+        "mes_filtro": mes_f,
         "serie_mensual": serie_mensual,
         "estados": estados_serie,
         "top_creadores": top_creadores,
@@ -822,6 +830,7 @@ def api_dashboard_asesor_detalle(
     flujo: str = Query("todos"),
     unidad_negocio: str = "",
     prioridad: str = "",
+    mes: str = "",
     scope: DataScope = Depends(get_data_scope),
 ):
     """Drill-down detallado por Asesor/Solicitante: que RQs y repuestos pidio, cantidades, modalidad (Mar/Aer/DHL/Local) y valorizado."""
@@ -830,6 +839,7 @@ def api_dashboard_asesor_detalle(
     fl_f = _clean_str(flujo).lower()
     uneg_f = _clean_str(unidad_negocio).upper()
     pr_f = _clean_str(prioridad)
+    mes_f = _clean_str(mes)[:7]
     ver_costos = bool(getattr(scope, "ver_costos", False))
     solo_rep = bool(solo_repuestos)
 
@@ -941,6 +951,9 @@ def api_dashboard_asesor_detalle(
             if uneg_f and unid_neg != uneg_f:
                 continue
             if pr_f and prio_cod != pr_f:
+                continue
+            f_rq_row = _fmt_date(r[2])
+            if mes_f and f_rq_row[:7] != mes_f:
                 continue
 
             mod_cod = ("DHL" if prio_cod == "3" else ("AEREO" if prio_cod == "2" else "MARITIMO")) if es_imp else "LOCAL"
@@ -1403,6 +1416,7 @@ def api_dashboard_analitico_transito(
     cc_desc: str = "",
     creador_rq: str = "",
     prioridad: str = "",
+    mes: str = "",
     forzar: int = Query(0, ge=0, le=1),
     scope: DataScope = Depends(get_data_scope),
 ):
@@ -1425,21 +1439,27 @@ def api_dashboard_analitico_transito(
     sedes_cnt = Counter(d["unid_neg"] for d in base_docs if d["unid_neg"])
     areas_cnt = Counter(d["cc_desc"] for d in base_docs if d["cc_desc"])
     cread_cnt = Counter(d["creador"] for d in base_docs if d["creador"])
+    meses_cnt = Counter(d["mes"] for d in base_docs if d["mes"] and d["tipo"] == "NT")
 
     uneg_f = _clean_str(unidad_negocio).upper()
     cc_f = _clean_str(cc_desc).upper()
     cr_f = _clean_str(creador_rq).upper()
     pr_f = _clean_str(prioridad)
+    mes_f = _clean_str(mes)[:7]
 
-    docs = [
+    # docs_hist SIN mes -> mantiene la Evolucion Historica Mensual completa!
+    docs_hist = [
         d for d in base_docs
         if (not uneg_f or d["unid_neg"].upper() == uneg_f)
         and (not cc_f or d["cc_desc"].upper() == cc_f)
         and (not cr_f or d["creador"].upper() == cr_f)
         and (not pr_f or d["prio_cod"] == pr_f)
     ]
+    # docs CON mes -> filtran KPIs, corredores, sedes, asesores, SLA, insights
+    docs = [d for d in docs_hist if d["mes"] == mes_f] if mes_f else docs_hist
 
     nts = [d for d in docs if d["tipo"] == "NT"]
+    nts_hist = [d for d in docs_hist if d["tipo"] == "NT"]
     rqs_p = [d for d in docs if d["tipo"] == "RQ_PEND"]
     rec_cnt = sum(1 for d in nts if d["recibido"])
     cam_cnt = sum(1 for d in nts if not d["recibido"])
@@ -1454,9 +1474,9 @@ def api_dashboard_analitico_transito(
     sla_3d = round(sum(1 for x in dias_rec if x <= 3) * 100.0 / len(dias_rec), 1) if dias_rec else 0.0
     val_mov = round(sum(d["usd"] for d in nts), 2) if ver_costos else 0.0
 
-    # 1. Serie mensual de transferencias NT
+    # 1. Serie mensual de transferencias NT (SIEMPRE historico completo nts_hist!)
     mes_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"rec": 0, "cam": 0, "dem": 0, "und": 0.0, "usd": 0.0})
-    for d in nts:
+    for d in nts_hist:
         if not d["mes"]:
             continue
         m = mes_acc[d["mes"]]
@@ -1676,7 +1696,9 @@ def api_dashboard_analitico_transito(
             "unidades": [{"codigo": k, "cnt": v} for k, v in sedes_cnt.most_common()],
             "areas": [{"nombre": k, "cnt": v} for k, v in areas_cnt.most_common(25)],
             "creadores": [{"nombre": k, "cnt": v} for k, v in sorted(cread_cnt.items())],
+            "meses": [{"mes": k, "cnt": meses_cnt[k]} for k in sorted(meses_cnt.keys(), reverse=True)],
         },
+        "mes_filtro": mes_f,
         "serie_mensual": serie_mensual,
         "sankey": {"nodes": sankey_nodes, "links": sankey_links},
         "rutas_top20": rutas_top20,

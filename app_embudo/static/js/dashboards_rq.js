@@ -9,7 +9,7 @@
   const _chartsTR = {};
   let _ocDashOpen = false;
   let _trDashOpen = false;
-  let _ocDashState = { dias: 365, solo_rep: 1, flujo: 'todos', area: '', uneg: '', creador: '', prio: '' };
+  let _ocDashState = { dias: 365, solo_rep: 1, flujo: 'todos', area: '', uneg: '', creador: '', prio: '', mes: '' };
   let _ocTblRows = [];
   let _ocTblVerCostos = false;
   let _ocTblSort = { col: 'total', dir: 'desc' };
@@ -19,7 +19,7 @@
   let _ocSkuTab = 'todos'; // 'todos' | 'for' | 'loc' | 'dhl'
   let _ocSkuSearch = '';
   let _ocSkuSort = { col: 'usd', dir: 'desc' };
-  let _trDashState = { dias: 365, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
+  let _trDashState = { dias: 365, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '', mes: '' };
   let _trFlowMode = 'heatmap'; // 'heatmap' | 'ranking' | 'sankey'
   let _trLastData = null;
   let _trSkuSearch = '';
@@ -119,6 +119,9 @@
             <option value="180">Últimos 6m</option>
             <option value="365" selected>Último año (365d)</option>
             <option value="730">Histórico 2 años</option>
+          </select>
+          <select id="ocd-mes" class="bi-sel" style="border-color:#0284c7;background:#f0f9ff;color:#0c4a6e" title="Filtrar KPIs, tablas y gráficos por mes sin recortar la gráfica histórica">
+            <option value="">Mes: Todos</option>
           </select>
           <select id="ocd-flujo" class="bi-sel">
             <option value="todos">Flujo: Todos</option>
@@ -309,6 +312,7 @@
       });
     };
     bind('ocd-dias', 'dias', true);
+    bind('ocd-mes', 'mes');
     bind('ocd-flujo', 'flujo');
     bind('ocd-area', 'area');
     bind('ocd-uneg', 'uneg');
@@ -318,8 +322,9 @@
 
     document.getElementById('ocd-refresh').addEventListener('click', () => cargarDashOC(true));
     document.getElementById('ocd-reset').addEventListener('click', () => {
-      _ocDashState = { dias: 365, solo_rep: 1, flujo: 'todos', area: '', uneg: '', creador: '', prio: '' };
+      _ocDashState = { dias: 365, solo_rep: 1, flujo: 'todos', area: '', uneg: '', creador: '', prio: '', mes: '' };
       document.getElementById('ocd-dias').value = '365';
+      document.getElementById('ocd-mes').value = '';
       document.getElementById('ocd-flujo').value = 'todos';
       document.getElementById('ocd-area').value = '';
       document.getElementById('ocd-uneg').value = '';
@@ -344,6 +349,7 @@
       unidad_negocio: _ocDashState.uneg,
       creador_rq: _ocDashState.creador,
       prioridad: _ocDashState.prio,
+      mes: _ocDashState.mes,
     });
     if (forzar) p.set('forzar', '1');
 
@@ -381,9 +387,15 @@
       fC.value = _ocDashState.creador;
     }
 
+    const fM = document.getElementById('ocd-mes');
+    if (fM) {
+      fM.innerHTML = '<option value="">Mes: Todos (Año completo)</option>' + (data.filtros?.meses || []).map(m => `<option value="${_esc(m.mes)}">${_esc(m.mes)} (${m.cnt})</option>`).join('');
+      fM.value = _ocDashState.mes;
+    }
+
     const chip = document.getElementById('ocd-active-chip');
     if (chip) {
-      const tags = [_ocDashState.area, _ocDashState.uneg, _ocDashState.creador ? _shortName(_ocDashState.creador, 24) : ''].filter(Boolean);
+      const tags = [_ocDashState.mes ? `Mes ${_ocDashState.mes}` : '', _ocDashState.area, _ocDashState.uneg, _ocDashState.creador ? _shortName(_ocDashState.creador, 24) : ''].filter(Boolean);
       if (tags.length) {
         chip.classList.remove('hidden');
         chip.textContent = `Filtro: ${tags.join(' · ')}`;
@@ -443,8 +455,14 @@
           { type: 'value', name: '% OC', max: 100, nameTextStyle: { color: tc.muted, fontSize: 10 }, splitLine: { show: false }, axisLabel: { color: tc.muted, fontSize: 10.5, formatter: '{value}%' } },
         ],
         series: [
-          { name: 'Compra Local', type: 'bar', stack: 'rq', data: sm.map(x => x.loc_cnt), itemStyle: { color: '#0d9488', borderRadius: [0, 0, 0, 0] }, barMaxWidth: 34 },
-          { name: 'Importación (FOR)', type: 'bar', stack: 'rq', data: sm.map(x => x.for_cnt), itemStyle: { color: '#6366f1', borderRadius: [5, 5, 0, 0] }, barMaxWidth: 34 },
+          {
+            name: 'Compra Local', type: 'bar', stack: 'rq', barMaxWidth: 34,
+            data: sm.map(x => ({ value: x.loc_cnt, itemStyle: { color: '#0d9488', opacity: (!_ocDashState.mes || x.mes === _ocDashState.mes) ? 1 : 0.28 } })),
+          },
+          {
+            name: 'Importación (FOR)', type: 'bar', stack: 'rq', barMaxWidth: 34,
+            data: sm.map(x => ({ value: x.for_cnt, itemStyle: { color: '#6366f1', opacity: (!_ocDashState.mes || x.mes === _ocDashState.mes) ? 1 : 0.28, borderRadius: [5, 5, 0, 0] } })),
+          },
           { name: '% Conversión OC', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 7, data: sm.map(x => x.conv_pct), lineStyle: { width: 2.5, color: '#10b981' }, itemStyle: { color: '#10b981' } },
         ],
       }, true);
@@ -983,6 +1001,7 @@
       flujo: _ocDashState.flujo,
       unidad_negocio: _ocDashState.uneg,
       prioridad: _ocDashState.prio,
+      mes: _ocDashState.mes,
     });
     try {
       const res = await fetch('/api/ordenes-compra/dashboard-asesor-detalle?' + p.toString(), { headers: _authHeaders() });
@@ -1279,6 +1298,9 @@
             <option value="365" selected>Último año (12 meses)</option>
             <option value="730">Histórico 2 años</option>
           </select>
+          <select id="trd-mes" class="bi-sel" style="border-color:#0284c7;background:#f0f9ff;color:#0c4a6e" title="Filtrar KPIs, rutas y tablas por mes sin recortar la gráfica histórica">
+            <option value="">Mes: Todos</option>
+          </select>
           <select id="trd-uneg" class="bi-sel"><option value="">Sede: Todas</option></select>
           <select id="trd-cc" class="bi-sel"><option value="">Área / CC: Todas</option></select>
           <select id="trd-creador" class="bi-sel"><option value="">Asesor / Creador RQ: Todos</option></select>
@@ -1415,6 +1437,7 @@
       });
     };
     bind('trd-dias', 'dias', true);
+    bind('trd-mes', 'mes');
     bind('trd-uneg', 'uneg');
     bind('trd-cc', 'cc');
     bind('trd-creador', 'creador');
@@ -1423,8 +1446,9 @@
 
     document.getElementById('trd-refresh').addEventListener('click', () => cargarDashTR(true));
     document.getElementById('trd-reset').addEventListener('click', () => {
-      _trDashState = { dias: 365, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '' };
+      _trDashState = { dias: 365, solo_rep: 1, uneg: '', cc: '', creador: '', prio: '', mes: '' };
       document.getElementById('trd-dias').value = '365';
+      document.getElementById('trd-mes').value = '';
       document.getElementById('trd-uneg').value = '';
       document.getElementById('trd-cc').value = '';
       document.getElementById('trd-creador').value = '';
@@ -1446,6 +1470,7 @@
       cc_desc: _trDashState.cc,
       creador_rq: _trDashState.creador,
       prioridad: _trDashState.prio,
+      mes: _trDashState.mes,
     });
     if (forzar) p.set('forzar', '1');
     try {
@@ -1472,9 +1497,15 @@
     const fC = document.getElementById('trd-creador');
     if (fC) { fC.innerHTML = '<option value="">Asesor / Creador RQ: Todos</option>' + (data.filtros?.creadores || []).map(c => `<option value="${_esc(c.nombre)}">${_esc(c.nombre)} (${c.cnt})</option>`).join(''); fC.value = _trDashState.creador; }
 
+    const fM = document.getElementById('trd-mes');
+    if (fM) {
+      fM.innerHTML = '<option value="">Mes: Todos (Año completo)</option>' + (data.filtros?.meses || []).map(m => `<option value="${_esc(m.mes)}">${_esc(m.mes)} (${m.cnt})</option>`).join('');
+      fM.value = _trDashState.mes;
+    }
+
     const chip = document.getElementById('trd-active-chip');
     if (chip) {
-      const tags = [_trDashState.uneg, _trDashState.cc, _trDashState.creador ? _shortName(_trDashState.creador, 24) : ''].filter(Boolean);
+      const tags = [_trDashState.mes ? `Mes ${_trDashState.mes}` : '', _trDashState.uneg, _trDashState.cc, _trDashState.creador ? _shortName(_trDashState.creador, 24) : ''].filter(Boolean);
       if (tags.length) { chip.classList.remove('hidden'); chip.textContent = `Filtro: ${tags.join(' · ')}`; }
       else chip.classList.add('hidden');
     }
@@ -1513,9 +1544,18 @@
           { type: 'value', name: 'Und.', splitLine: { show: false }, axisLabel: { color: tc.muted, fontSize: 10 } },
         ],
         series: [
-          { name: 'Recibidas', type: 'bar', stack: 't', data: sm.map(x => x.recibidas), itemStyle: { color: '#10b981' }, barMaxWidth: 32 },
-          { name: 'En Camino', type: 'bar', stack: 't', data: sm.map(x => x.en_camino), itemStyle: { color: '#0ea5e9' }, barMaxWidth: 32 },
-          { name: 'Demoradas >7d', type: 'bar', stack: 't', data: sm.map(x => x.demoradas), itemStyle: { color: '#f43f5e', borderRadius: [5, 5, 0, 0] }, barMaxWidth: 32 },
+          {
+            name: 'Recibidas', type: 'bar', stack: 't', barMaxWidth: 32,
+            data: sm.map(x => ({ value: x.recibidas, itemStyle: { color: '#10b981', opacity: (!_trDashState.mes || x.mes === _trDashState.mes) ? 1 : 0.28 } })),
+          },
+          {
+            name: 'En Camino', type: 'bar', stack: 't', barMaxWidth: 32,
+            data: sm.map(x => ({ value: x.en_camino, itemStyle: { color: '#0ea5e9', opacity: (!_trDashState.mes || x.mes === _trDashState.mes) ? 1 : 0.28 } })),
+          },
+          {
+            name: 'Demoradas >7d', type: 'bar', stack: 't', barMaxWidth: 32,
+            data: sm.map(x => ({ value: x.demoradas, itemStyle: { color: '#f43f5e', opacity: (!_trDashState.mes || x.mes === _trDashState.mes) ? 1 : 0.28, borderRadius: [5, 5, 0, 0] } })),
+          },
           { name: 'Unidades', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 7, data: sm.map(x => x.und), lineStyle: { width: 2.5, color: '#6366f1' }, itemStyle: { color: '#6366f1' } },
         ],
       }, true);
