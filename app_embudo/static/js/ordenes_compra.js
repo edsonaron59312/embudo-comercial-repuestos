@@ -1588,6 +1588,7 @@
   window.__actualizarPermisoOrdenesCompra = function (userObj) { inyectarMenuOC(userObj); };
   window.exportarOrdenesCompraExcel = exportarOrdenesCompraExcel;
   window.abrirModalOrdenCompra = abrirModalOrdenCompra;
+  window.abrirVisorPdfOC = abrirVisorPdfOC;
   window.abrirModuloOrdenesCompra = function () { toggleOrdenesCompra(true); };
 
   document.addEventListener('DOMContentLoaded', () => {

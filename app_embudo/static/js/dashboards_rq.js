@@ -879,8 +879,7 @@
     tbody.querySelectorAll('[data-oct-cr]').forEach(tr => {
       tr.addEventListener('click', () => {
         const nom = tr.getAttribute('data-oct-cr') || '';
-        _ocDashState.creador = (_ocDashState.creador === nom) ? '' : nom;
-        cargarDashOC(false);
+        if (nom) _abrirModalDetalleAsesorOC(nom);
       });
     });
 
@@ -899,8 +898,233 @@
       <td style="text-align:right">${_fmtN(sum('dhl_cnt'))}</td>
       <td style="text-align:right">${_fmtN(Math.round(sum('und')))}</td>
       ${vc ? `<td style="text-align:right">${_fmtUsd(sum('usd'))}</td><td style="text-align:right">${_fmtUsd(sum('usd_dhl'))}</td>` : ''}
-      <td colspan="3" style="text-align:right;font-size:10px;opacity:.8">Aduanas y nacionalización aparte</td>
+      <td></td><td></td><td></td>
     </tr>`;
+  }
+
+  let _asModalData = null;
+  let _asModalTab = 'lineas'; // 'lineas' | 'skus'
+  let _asModalMod = 'todos';  // 'todos' | 'LOCAL' | 'FOR' | 'MARITIMO' | 'AEREO' | 'DHL'
+  let _asModalQ = '';
+
+  function _asegurarModalAsesorOC() {
+    if (document.getElementById('modal-bi-asesor-det')) return;
+    const modal = document.createElement('div');
+    modal.id = 'modal-bi-asesor-det';
+    modal.className = 'hidden';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9988;background:rgba(15,23,42,.66);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:12px;';
+    modal.innerHTML = `
+      <div class="oc-det-sheet" style="width:min(1380px,97vw);max-height:92vh" role="dialog" aria-modal="true">
+        <div class="oc-det-header">
+          <div class="min-w-0">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+              <span class="px-2 py-0.5 rounded bg-sky-500/25 border border-sky-300/35 text-sky-100 text-[10px] font-bold uppercase tracking-wider">DETALLE POR ASESOR · SPRING ERP</span>
+              <span class="text-[10px] text-sky-100/80">ESC para cerrar</span>
+            </div>
+            <h3 id="mab-titulo" class="text-sm sm:text-base font-extrabold tracking-tight text-white truncate mt-0.5">Asesor</h3>
+            <p id="mab-sub" class="text-[11px] text-sky-100/90 mt-0.5">-</p>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px">
+            <button type="button" id="mab-btn-filtrar" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition">Filtrar Dashboard</button>
+            <button type="button" id="mab-btn-csv" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition">Exportar CSV</button>
+            <button type="button" id="mab-cerrar" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white transition">Cerrar &times;</button>
+          </div>
+        </div>
+        <div id="mab-body" style="padding:14px 16px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:10px;font-size:12px"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const cerrar = () => modal.classList.add('hidden');
+    document.getElementById('mab-cerrar').addEventListener('click', cerrar);
+    modal.addEventListener('click', (e) => { if (e.target === modal) cerrar(); });
+    document.addEventListener('keydown', (e) => {
+      const pdfM = document.getElementById('modal-visor-pdf-oc');
+      if (e.key === 'Escape' && !modal.classList.contains('hidden') && (!pdfM || pdfM.classList.contains('hidden'))) cerrar();
+    });
+    document.getElementById('mab-btn-filtrar').addEventListener('click', () => {
+      if (_asModalData && _asModalData.asesor) {
+        _ocDashState.creador = _asModalData.asesor;
+        cerrar();
+        cargarDashOC(false);
+      }
+    });
+    document.getElementById('mab-btn-csv').addEventListener('click', _exportarCsvAsesorDet);
+  }
+
+  async function _abrirModalDetalleAsesorOC(nombreAsesor) {
+    _asegurarModalAsesorOC();
+    _asModalTab = 'lineas';
+    _asModalMod = 'todos';
+    _asModalQ = '';
+    const modal = document.getElementById('modal-bi-asesor-det');
+    const body = document.getElementById('mab-body');
+    document.getElementById('mab-titulo').textContent = nombreAsesor;
+    document.getElementById('mab-sub').textContent = `Consultando solicitudes y repuestos en Spring ERP (últimos ${_ocDashState.dias}d)...`;
+    body.innerHTML = '<div style="padding:40px;text-align:center;color:#64748b;font-weight:600">Cargando detalle de RQs, repuestos y modalidades...</div>';
+    modal.classList.remove('hidden');
+
+    const p = new URLSearchParams({
+      asesor: nombreAsesor,
+      dias_ventana: String(_ocDashState.dias),
+      solo_repuestos: String(_ocDashState.solo_rep),
+      flujo: _ocDashState.flujo,
+      unidad_negocio: _ocDashState.uneg,
+      prioridad: _ocDashState.prio,
+    });
+    try {
+      const res = await fetch('/api/ordenes-compra/dashboard-asesor-detalle?' + p.toString(), { headers: _authHeaders() });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      _asModalData = data;
+      _renderModalAsesorDet();
+    } catch (err) {
+      body.innerHTML = `<div style="padding:36px;text-align:center;color:#be123c;font-weight:700">Error cargando detalle: ${_esc(err.message || err)}</div>`;
+    }
+  }
+
+  function _renderModalAsesorDet() {
+    if (!_asModalData) return;
+    const d = _asModalData;
+    const r = d.resumen || {};
+    const vc = Boolean(d.ver_costos);
+    document.getElementById('mab-sub').textContent = `${r.total_rqs} RQs · ${r.total_lineas} líneas · ${r.skus_unicos} SKUs únicos · ${d.dias_ventana}d (${d.latency_ms} ms)`;
+
+    const body = document.getElementById('mab-body');
+    const modBtn = (k, lbl) => `<button type="button" data-mab-mod="${k}" class="${_asModalMod === k ? 'bi-btn-pri' : 'bi-btn-soft'}">${lbl}</button>`;
+    const tabBtn = (k, lbl) => `<button type="button" data-mab-tab="${k}" class="${_asModalTab === k ? 'bi-tab-btn active' : 'bi-btn-soft'}" style="${_asModalTab === k ? 'padding:5px 11px;font-size:11.5px' : ''}">${lbl}</button>`;
+
+    body.innerHTML = `
+      <div class="bi-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr))">
+        <div class="oc-kpi-card oc-kpi-slate"><p class="bi-klbl">RQs / Líneas</p><p class="bi-kval" style="font-size:18px">${_fmtN(r.total_rqs)}</p><p class="bi-ksub">${_fmtN(r.total_lineas)} líneas · ${r.conv_pct}% OC</p></div>
+        <div class="oc-kpi-card oc-kpi-teal"><p class="bi-klbl">Local / FOR</p><p class="bi-kval" style="font-size:18px">${_fmtN(r.rq_loc)} / ${_fmtN(r.rq_for)}</p><p class="bi-ksub">${_fmtN(Math.round(r.und_total || 0))} und. pedidas</p></div>
+        <div class="oc-kpi-card oc-kpi-sky"><p class="bi-klbl">Marítimo (3m)</p><p class="bi-kval" style="font-size:18px">${_fmtN(r.rq_mar)}</p><p class="bi-ksub">${vc ? _fmtUsd(r.valor_mar) : 'Normal'}</p></div>
+        <div class="oc-kpi-card oc-kpi-amber"><p class="bi-klbl">Aéreo Consol.</p><p class="bi-kval" style="font-size:18px">${_fmtN(r.rq_aer)}</p><p class="bi-ksub">${vc ? _fmtUsd(r.valor_aer) : 'Urgente'}</p></div>
+        <div class="oc-kpi-card oc-kpi-rose"><p class="bi-klbl">DHL Express</p><p class="bi-kval" style="font-size:18px">${_fmtN(r.rq_dhl)}</p><p class="bi-ksub">${vc ? _fmtUsd(r.valor_dhl) : 'Muy Urgente'}</p></div>
+        ${vc ? `<div class="oc-kpi-card oc-kpi-emerald"><p class="bi-klbl">Valor Repuesto</p><p class="bi-kval" style="font-size:18px">${_fmtUsd(r.valor_usd)}</p><p class="bi-ksub">Aduanas aparte</p></div>` : ''}
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+          ${tabBtn('lineas', `Detalle RQ / Línea (${_fmtN(r.total_lineas)})`)}
+          ${tabBtn('skus', `Por Repuesto / SKU (${_fmtN(r.skus_unicos)})`)}
+          <span style="width:1px;height:18px;background:#cbd5e1;margin:0 4px"></span>
+          ${modBtn('todos', 'Todos')}
+          ${modBtn('LOCAL', 'Local')}
+          ${modBtn('FOR', 'FOR')}
+          ${modBtn('MARITIMO', 'Marítimo')}
+          ${modBtn('AEREO', 'Aéreo')}
+          ${modBtn('DHL', 'DHL')}
+        </div>
+        <input type="search" id="mab-q" class="bi-search" value="${_esc(_asModalQ)}" placeholder="Buscar SKU, descripción, RQ, OC..." />
+      </div>
+
+      <div class="bi-table-wrap" style="max-height:54vh">
+        <table class="bi-tbl">
+          <thead id="mab-thead"></thead>
+          <tbody id="mab-tbody"></tbody>
+        </table>
+      </div>
+    `;
+
+    body.querySelectorAll('[data-mab-tab]').forEach(b => b.addEventListener('click', () => { _asModalTab = b.getAttribute('data-mab-tab'); _renderModalAsesorDet(); }));
+    body.querySelectorAll('[data-mab-mod]').forEach(b => b.addEventListener('click', () => { _asModalMod = b.getAttribute('data-mab-mod'); _renderModalAsesorDetRows(); }));
+    const inp = document.getElementById('mab-q');
+    if (inp) inp.addEventListener('input', (e) => { _asModalQ = String(e.target.value || '').trim().toLowerCase(); _renderModalAsesorDetRows(); });
+    _renderModalAsesorDetRows();
+  }
+
+  function _badgeMod(mod, lbl) {
+    if (mod === 'MARITIMO') return `<span class="bi-badge-mar">${_esc(lbl || 'Marítimo (3m)')}</span>`;
+    if (mod === 'AEREO') return `<span class="bi-badge-aer">${_esc(lbl || 'Aéreo Consol.')}</span>`;
+    if (mod === 'DHL') return `<span class="bi-badge-dhl">${_esc(lbl || 'DHL Express')}</span>`;
+    return `<span style="display:inline-block;padding:2px 7px;border-radius:6px;font-weight:700;font-size:10.5px;background:#f0fdfa;color:#0f766e;border:1px solid #99f6e4">Compra Local</span>`;
+  }
+
+  function _renderModalAsesorDetRows() {
+    if (!_asModalData) return;
+    const thead = document.getElementById('mab-thead');
+    const tbody = document.getElementById('mab-tbody');
+    if (!thead || !tbody) return;
+    const vc = Boolean(_asModalData.ver_costos);
+    const matchMod = (x) => _asModalMod === 'todos' || (_asModalMod === 'FOR' ? x.flujo === 'IMPORTACION' : x.modalidad === _asModalMod);
+
+    if (_asModalTab === 'skus') {
+      const rows = (_asModalData.top_skus || []).filter(s => {
+        if (_asModalMod === 'LOCAL' && !(s.und_loc > 0)) return false;
+        if (_asModalMod === 'FOR' && !((s.und_mar + s.und_aer + s.und_dhl) > 0)) return false;
+        if (_asModalMod === 'MARITIMO' && !(s.und_mar > 0)) return false;
+        if (_asModalMod === 'AEREO' && !(s.und_aer > 0)) return false;
+        if (_asModalMod === 'DHL' && !(s.und_dhl > 0)) return false;
+        if (!_asModalQ) return true;
+        return `${s.sku} ${s.descripcion} ${s.linea}`.toLowerCase().includes(_asModalQ);
+      });
+      thead.innerHTML = `<tr><th>#</th><th>SKU</th><th>Descripción</th><th>Línea</th><th style="text-align:right">RQs</th><th style="text-align:right">Total Und.</th><th style="text-align:right">Local</th><th style="text-align:right">Marítimo</th><th style="text-align:right">Aéreo</th><th style="text-align:right">DHL</th>${vc ? '<th style="text-align:right">Valor USD</th><th style="text-align:right">USD DHL</th>' : ''}</tr>`;
+      tbody.innerHTML = rows.length ? rows.map((s, i) => `
+        <tr>
+          <td style="color:#94a3b8;font-weight:700">${i + 1}</td>
+          <td><button type="button" data-mab-sku="${_esc(s.sku)}" style="font-family:monospace;font-weight:800;color:#0369a1;background:none;border:none;cursor:pointer;padding:0">${_esc(s.sku)}</button></td>
+          <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis" title="${_esc(s.descripcion)}">${_esc(s.descripcion)}</td>
+          <td style="font-size:10.5px;color:#64748b">${_esc(s.linea)}</td>
+          <td style="text-align:right">${_fmtN(s.rqs)}</td>
+          <td style="text-align:right;font-weight:800">${_fmtN(s.und_total)}</td>
+          <td style="text-align:right;color:#0f766e;font-weight:600">${s.und_loc > 0 ? _fmtN(s.und_loc) : '-'}</td>
+          <td style="text-align:right">${s.und_mar > 0 ? `<span class="bi-badge-mar">${_fmtN(s.und_mar)}</span>` : '-'}</td>
+          <td style="text-align:right">${s.und_aer > 0 ? `<span class="bi-badge-aer">${_fmtN(s.und_aer)}</span>` : '-'}</td>
+          <td style="text-align:right">${s.und_dhl > 0 ? `<span class="bi-badge-dhl">${_fmtN(s.und_dhl)}</span>` : '-'}</td>
+          ${vc ? `<td style="text-align:right;font-weight:700;color:#047857">${_fmtUsd(s.usd)}</td><td style="text-align:right;color:#be123c;font-weight:600">${s.usd_dhl > 0 ? _fmtUsd(s.usd_dhl) : '-'}</td>` : ''}
+        </tr>`).join('') : `<tr><td colspan="${vc ? 12 : 10}" style="text-align:center;padding:22px;color:#94a3b8">Sin repuestos para este filtro.</td></tr>`;
+    } else {
+      const rows = (_asModalData.lineas || []).filter(x => {
+        if (!matchMod(x)) return false;
+        if (!_asModalQ) return true;
+        return `${x.nro_rq} ${x.nro_oc} ${x.sku} ${x.descripcion} ${x.comentario} ${x.sede}`.toLowerCase().includes(_asModalQ);
+      }).slice(0, 800);
+      thead.innerHTML = `<tr><th>Fecha RQ</th><th>Nro RQ / PDF</th><th>OC Generada</th><th>Modalidad</th><th>Status RQ</th><th>SKU</th><th>Descripción</th><th style="text-align:right">Cant.</th><th style="text-align:right">Recib.</th>${vc ? '<th style="text-align:right">P.Unit</th><th style="text-align:right">Valor USD</th>' : ''}<th>Sede</th><th>Comentario / Motivo</th></tr>`;
+      tbody.innerHTML = rows.length ? rows.map(x => `
+        <tr>
+          <td style="color:#475569">${_esc(x.fecha_rq)}</td>
+          <td><span style="font-family:monospace;font-weight:700">${_esc(x.nro_rq)}</span> <button type="button" data-mab-pdf="RQ-${_esc(x.nro_rq)}" style="padding:1px 5px;border-radius:4px;border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;font-size:9px;font-weight:800;cursor:pointer">PDF</button></td>
+          <td>${x.nro_oc ? `<span style="font-family:monospace;font-weight:700;color:#047857">${_esc(x.nro_oc)}</span> <button type="button" data-mab-pdf="${_esc(x.nro_oc)}" style="padding:1px 5px;border-radius:4px;border:1px solid #a7f3d0;background:#ecfdf5;color:#047857;font-size:9px;font-weight:800;cursor:pointer">PDF</button>` : '<span style="color:#b45309;font-size:10px;font-weight:700">SIN OC</span>'}</td>
+          <td>${_badgeMod(x.modalidad, x.modalidad_lbl)}</td>
+          <td style="font-size:10.5px;font-weight:600">${_esc(x.estado_rq)}</td>
+          <td><button type="button" data-mab-sku="${_esc(x.sku)}" style="font-family:monospace;font-weight:800;color:#0369a1;background:none;border:none;cursor:pointer;padding:0">${_esc(x.sku)}</button></td>
+          <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis" title="${_esc(x.descripcion)}">${_esc(x.descripcion)}</td>
+          <td style="text-align:right;font-weight:800">${_fmtN(x.cantidad)}</td>
+          <td style="text-align:right;color:#047857">${x.recibida > 0 ? _fmtN(x.recibida) : '-'}</td>
+          ${vc ? `<td style="text-align:right;color:#64748b">$${Number(x.pu_usd || 0).toFixed(2)}</td><td style="text-align:right;font-weight:700;color:#047857">${_fmtUsd(x.valor_usd)}</td>` : ''}
+          <td style="font-family:monospace;font-size:10.5px">${_esc(x.sede)}</td>
+          <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;color:#64748b;font-size:10.5px" title="${_esc(x.comentario)}">${_esc(x.comentario || '-')}</td>
+        </tr>`).join('') : `<tr><td colspan="${vc ? 13 : 11}" style="text-align:center;padding:22px;color:#94a3b8">Sin solicitudes para este filtro.</td></tr>`;
+    }
+
+    tbody.querySelectorAll('[data-mab-sku]').forEach(b => b.addEventListener('click', () => {
+      const sku = b.getAttribute('data-mab-sku');
+      if (sku && typeof window.abrirConsultaItem === 'function') window.abrirConsultaItem(sku);
+    }));
+    tbody.querySelectorAll('[data-mab-pdf]').forEach(b => b.addEventListener('click', () => {
+      const docId = b.getAttribute('data-mab-pdf');
+      if (docId && typeof window.abrirVisorPdfOC === 'function') window.abrirVisorPdfOC(docId, false);
+    }));
+  }
+
+  function _exportarCsvAsesorDet() {
+    if (!_asModalData || !(_asModalData.lineas || []).length) return;
+    const vc = Boolean(_asModalData.ver_costos);
+    const hdr = ['Fecha_RQ', 'Nro_RQ', 'Nro_OC', 'Flujo', 'Modalidad', 'Via_Real', 'Prioridad', 'Status_RQ', 'SKU', 'Descripcion', 'Linea', 'Unidad', 'Cantidad', 'Recibida', ...(vc ? ['PU_USD', 'Valor_USD'] : []), 'Sede', 'Area', 'Aprobador', 'Comentario'];
+    const esc = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const lines = [hdr.join(',')].concat(_asModalData.lineas.map(x => [
+      esc(x.fecha_rq), esc(x.nro_rq), esc(x.nro_oc), esc(x.flujo), esc(x.modalidad_lbl), esc(x.via_real), esc(x.prio_lbl), esc(x.estado_rq),
+      esc(x.sku), esc(x.descripcion), esc(x.linea), esc(x.unidad), x.cantidad, x.recibida,
+      ...(vc ? [x.pu_usd, x.valor_usd] : []),
+      esc(x.sede), esc(x.area), esc(x.aprobador), esc(x.comentario)
+    ].join(',')));
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Detalle_RQ_${String(_asModalData.asesor || 'asesor').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 24)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
   }
 
   function _exportarCsvTablaAsesoresOC() {

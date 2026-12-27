@@ -814,6 +814,283 @@ def api_dashboard_analitico_oc_rq(
     }
 
 
+@oc_dash_router.get("/dashboard-asesor-detalle")
+def api_dashboard_asesor_detalle(
+    asesor: str = Query(..., min_length=2),
+    dias_ventana: int = Query(365, ge=30, le=1095),
+    solo_repuestos: int = Query(1, ge=0, le=1),
+    flujo: str = Query("todos"),
+    unidad_negocio: str = "",
+    prioridad: str = "",
+    scope: DataScope = Depends(get_data_scope),
+):
+    """Drill-down detallado por Asesor/Solicitante: que RQs y repuestos pidio, cantidades, modalidad (Mar/Aer/DHL/Local) y valorizado."""
+    t0 = time.perf_counter()
+    asesor_f = _clean_str(asesor).upper()
+    fl_f = _clean_str(flujo).lower()
+    uneg_f = _clean_str(unidad_negocio).upper()
+    pr_f = _clean_str(prioridad)
+    ver_costos = bool(getattr(scope, "ver_costos", False))
+    solo_rep = bool(solo_repuestos)
+
+    conn = open_spring_connection()
+    lineas: list[dict[str, Any]] = []
+    try:
+        cur = conn.cursor()
+        dep_map = _obtener_dep_map(cur)
+        rep_sql = (
+            "AND ISNULL(m.Linea, '') NOT IN ('01','02','03','04','05','07','08','09','10','11','12','13','14','18','22','MCNA')"
+            " AND ISNULL(rc.AlmacenCodigo, '') NOT IN ('UTILES','ALMBARINSU','ALMATOLINS','OBSOLETOS','OBSOLETOGB','OBSOLETOSH','ALMASDATE','SUMHIGER','SUMSUPTOLV','SUMTRACUSA','COMMODITIE')"
+            " AND ISNULL(rc.AlmacenCodigo, '') NOT LIKE 'HERR%'"
+            if solo_rep
+            else ""
+        )
+        cur.execute(
+            f"""
+            SELECT TOP 2500
+                LTRIM(RTRIM(rc.RequisicionNumero)) AS NroRQ,
+                LTRIM(RTRIM(ISNULL(rc.NumeroOrden, ''))) AS NroOC,
+                rc.FechaPreparacion AS FechaRQ,
+                rc.FechaAprobacion AS FechaApr,
+                LTRIM(RTRIM(ISNULL(rc.Estado, 'AP'))) AS EstRQ,
+                LTRIM(RTRIM(ISNULL(oc.Estado, ''))) AS EstOC,
+                LTRIM(RTRIM(ISNULL(rc.ClasificacionCompras, ''))) AS ClasifComp,
+                LTRIM(RTRIM(ISNULL(rc.LocalForeignFlag, 'L'))) AS LFRQ,
+                LTRIM(RTRIM(ISNULL(oc.LocalForeignFlag, ''))) AS LFOC,
+                LTRIM(RTRIM(ISNULL(rc.PrioridadCodigo, '1'))) AS PrioCod,
+                LTRIM(RTRIM(ISNULL(oc.ViaTransporte, ISNULL(rc.ViaTransporte, '')))) AS ViaReal,
+                LTRIM(RTRIM(ISNULL(rc.UnidadNegocio, ''))) AS UnidNeg,
+                LTRIM(RTRIM(ISNULL(rc.AlmacenCodigo, ''))) AS AlmCod,
+                LTRIM(RTRIM(ISNULL(rc.Departamento, ''))) AS DeptoCod,
+                LTRIM(RTRIM(ISNULL(rc.CentroCosto, ''))) AS CCCod,
+                LTRIM(RTRIM(ISNULL(cc_m.LocalName, ISNULL(rc.CentroCosto, '')))) AS CCDesc,
+                LTRIM(RTRIM(ISNULL(cro.DescripcionLocal, ISNULL(rc.Clasificacion, '')))) AS ClasifDesc,
+                LTRIM(RTRIM(ISNULL(p_apr.NombreCompleto, ''))) AS Aprobador,
+                LTRIM(RTRIM(ISNULL(p_comp.NombreCompleto, ''))) AS Comprador,
+                LTRIM(RTRIM(ISNULL(rc.Comentarios, ''))) AS Obs,
+                LTRIM(RTRIM(ISNULL(rd.Item, ''))) AS SKU,
+                LTRIM(RTRIM(ISNULL(m.DescripcionLocal, rd.Descripcion))) AS DescRep,
+                LTRIM(RTRIM(ISNULL(cl.DescripcionLocal, ISNULL(m.Linea, '')))) AS LineaDesc,
+                LTRIM(RTRIM(ISNULL(m.UnidadCodigo, rd.UnidadCodigo))) AS Und,
+                ISNULL(rd.CantidadPedida, 0) AS CantPed,
+                ISNULL(rd.CantidadRecibida, 0) AS CantRec,
+                ISNULL(m.PrecioUnitarioDolares, 0) AS PU_Mast,
+                LTRIM(RTRIM(ISNULL(oc.MonedaCodigo, 'EX'))) AS MonOC,
+                ISNULL(oc.TipodeCambio, 3.5) AS TC,
+                ISNULL(ocd.PrecioUnitario, 0) AS PU_OC
+            FROM WH_Requisiciones rc WITH (NOLOCK)
+            INNER JOIN WH_RequisicionDetalle rd WITH (NOLOCK)
+                ON rd.CompaniaSocio = rc.CompaniaSocio AND rd.RequisicionNumero = rc.RequisicionNumero
+            LEFT JOIN PersonaMast p_prep WITH (NOLOCK) ON p_prep.Persona = rc.PreparadaPor
+            LEFT JOIN PersonaMast p_apr WITH (NOLOCK) ON p_apr.Persona = rc.AprobadaPor
+            LEFT JOIN PersonaMast p_comp WITH (NOLOCK) ON p_comp.Persona = rc.Comprador
+            LEFT JOIN WH_OrdenCompra oc WITH (NOLOCK)
+                ON oc.CompaniaSocio = rc.CompaniaSocio
+               AND ISNULL(rc.NumeroOrden, '') <> ''
+               AND oc.NumeroOrden = rc.NumeroOrden
+            LEFT JOIN WH_OrdenCompraDetalle ocd WITH (NOLOCK)
+                ON ocd.CompaniaSocio = oc.CompaniaSocio
+               AND ocd.NumeroOrden = oc.NumeroOrden
+               AND ocd.Item = rd.Item
+            LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = rd.Item
+            LEFT JOIN WH_ClaseLinea cl WITH (NOLOCK) ON cl.Linea = m.Linea
+            LEFT JOIN AC_CostCenterMst cc_m WITH (NOLOCK)
+                ON cc_m.CostCenter = COALESCE(NULLIF(rc.DefaultPrime, ''), rc.CentroCosto)
+            LEFT JOIN WH_ClasificacionRequOrden cro WITH (NOLOCK)
+                ON cro.Clasificacion = rc.Clasificacion AND cro.RequisicionOrdenCompraFlag = 'R'
+            WHERE rc.CompaniaSocio IN ('00000000', '00000100', '00000200', '00000400')
+              AND rc.ComprasAlmacenFlag = 'C'
+              AND rc.FechaPreparacion >= DATEADD(DAY, -{dias_ventana}, GETDATE())
+              AND UPPER(LTRIM(RTRIM(ISNULL(p_prep.NombreCompleto, rc.UltimoUsuario)))) = ?
+              {rep_sql}
+            ORDER BY rc.FechaPreparacion DESC, rc.RequisicionNumero DESC, rd.Secuencia ASC
+            """,
+            (asesor_f,),
+        )
+        seen_keys = set()
+        for r in cur.fetchall():
+            nro_rq = _clean_str(r[0])
+            sku = _clean_str(r[20]) or "-"
+            cant_ped = round(_to_float(r[24], 0.0), 2)
+            # Evitar duplicados por join ocd cuando una OC tiene mismo SKU en 2 secuencias
+            uk = (nro_rq, sku, cant_ped, _clean_str(r[21])[:20])
+            if uk in seen_keys:
+                continue
+            seen_keys.add(uk)
+
+            nro_oc = _clean_str(r[1])
+            clasif_comp = _clean_str(r[6]).upper()
+            lf_rq = _clean_str(r[7]).upper()
+            lf_oc = _clean_str(r[8]).upper()
+            alm_cod = _clean_str(r[12])
+            es_imp = (
+                clasif_comp == "FOR"
+                or nro_oc.upper().startswith("FOR")
+                or lf_oc == "F"
+                or lf_rq == "F"
+                or alm_cod.upper() in ("TRANSITO", "ADUANERO", "ALMTEMIMPO")
+            )
+            flujo_row = "IMPORTACION" if es_imp else "LOCAL"
+            unid_neg = _clean_str(r[11]).upper() or "SIN SEDE"
+            prio_cod = _clean_str(r[9]) or "1"
+
+            if fl_f == "importacion" and flujo_row != "IMPORTACION":
+                continue
+            if fl_f == "local" and flujo_row != "LOCAL":
+                continue
+            if uneg_f and unid_neg != uneg_f:
+                continue
+            if pr_f and prio_cod != pr_f:
+                continue
+
+            mod_cod = ("DHL" if prio_cod == "3" else ("AEREO" if prio_cod == "2" else "MARITIMO")) if es_imp else "LOCAL"
+            mod_lbl = {"MARITIMO": "Marítimo (3m)", "AEREO": "Aéreo Consol.", "DHL": "DHL Express", "LOCAL": "Compra Local"}[mod_cod]
+
+            mon_oc = _clean_str(r[27]) or "EX"
+            tc = _to_float(r[28], 3.5) or 3.5
+            pu_oc = _to_float(r[29], 0.0)
+            pu_mast = _to_float(r[26], 0.0)
+            if pu_oc > 0:
+                pu_usd = round(pu_oc / tc if mon_oc == "LO" else pu_oc, 2)
+            else:
+                pu_usd = round(pu_mast, 2)
+            val_usd = round(pu_usd * cant_ped, 2)
+
+            depto_c = _clean_str(r[13])
+            obs = re.sub(r"\s+", " ", _clean_str(r[19]))
+            aprob = _clean_str(r[17])
+            compr = _clean_str(r[18])
+            area_sol = _clasificar_area_rq_oc(
+                depto_c, dep_map.get(depto_c, ""), _clean_str(r[14]), obs, alm_cod,
+                creador_rq=asesor_f, aprobador_rq=aprob, comprador_rq=compr,
+            )
+
+            est_rq_c = _clean_str(r[4]).upper()
+            est_oc_c = _clean_str(r[5]).upper()
+            lineas.append({
+                "nro_rq": nro_rq,
+                "nro_oc": nro_oc,
+                "fecha_rq": _fmt_date(r[2]),
+                "fecha_aprob": _fmt_date(r[3]),
+                "estado_rq": EST_SP_MAP.get(est_rq_c, est_rq_c),
+                "estado_oc": EST_SP_MAP.get(est_oc_c, est_oc_c) if est_oc_c else "",
+                "flujo": flujo_row,
+                "modalidad": mod_cod,
+                "modalidad_lbl": mod_lbl,
+                "via_real": _clean_str(r[10]).upper(),
+                "prio_cod": prio_cod,
+                "prio_lbl": PRIO_MAP.get(prio_cod, "Normal"),
+                "sede": unid_neg,
+                "area": area_sol,
+                "cc_desc": _clean_str(r[15]),
+                "clasif_desc": _clean_str(r[16]),
+                "aprobador": aprob,
+                "comprador": compr,
+                "comentario": obs,
+                "sku": sku,
+                "descripcion": _clean_str(r[21]),
+                "linea": _clean_str(r[22]),
+                "unidad": _clean_str(r[23]) or "UND",
+                "cantidad": cant_ped,
+                "recibida": round(_to_float(r[25], 0.0), 2),
+                "pu_usd": pu_usd if ver_costos else None,
+                "valor_usd": val_usd if ver_costos else None,
+            })
+    finally:
+        conn.close()
+
+    # Resumen KPI y agrupado por SKU
+    rqs_set = {x["nro_rq"] for x in lineas}
+    rqs_for_set = {x["nro_rq"] for x in lineas if x["flujo"] == "IMPORTACION"}
+    rqs_loc_set = rqs_set - rqs_for_set
+    rqs_mar = {x["nro_rq"] for x in lineas if x["modalidad"] == "MARITIMO"}
+    rqs_aer = {x["nro_rq"] for x in lineas if x["modalidad"] == "AEREO"}
+    rqs_dhl = {x["nro_rq"] for x in lineas if x["modalidad"] == "DHL"}
+    rqs_oc = {x["nro_rq"] for x in lineas if x["nro_oc"]}
+    skus_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {
+        "sku": "", "descripcion": "", "linea": "", "unidad": "",
+        "rqs_set": set(), "und_tot": 0.0, "und_loc": 0.0, "und_mar": 0.0, "und_aer": 0.0, "und_dhl": 0.0,
+        "usd": 0.0, "usd_dhl": 0.0,
+    })
+    val_tot = 0.0
+    val_mar = 0.0
+    val_aer = 0.0
+    val_dhl = 0.0
+    und_tot = 0.0
+    for x in lineas:
+        q = float(x["cantidad"] or 0.0)
+        v = float(x.get("valor_usd") or 0.0) if ver_costos else 0.0
+        und_tot += q
+        val_tot += v
+        if x["modalidad"] == "MARITIMO":
+            val_mar += v
+        elif x["modalidad"] == "AEREO":
+            val_aer += v
+        elif x["modalidad"] == "DHL":
+            val_dhl += v
+        sk = skus_acc[x["sku"]]
+        sk["sku"] = x["sku"]
+        sk["descripcion"] = x["descripcion"]
+        sk["linea"] = x["linea"]
+        sk["unidad"] = x["unidad"]
+        sk["rqs_set"].add(x["nro_rq"])
+        sk["und_tot"] += q
+        if x["modalidad"] == "LOCAL":
+            sk["und_loc"] += q
+        elif x["modalidad"] == "MARITIMO":
+            sk["und_mar"] += q
+        elif x["modalidad"] == "AEREO":
+            sk["und_aer"] += q
+        elif x["modalidad"] == "DHL":
+            sk["und_dhl"] += q
+            sk["usd_dhl"] += v
+        sk["usd"] += v
+
+    top_skus = []
+    for sk in sorted(skus_acc.values(), key=lambda z: -(z["usd"] if ver_costos else z["und_tot"])):
+        top_skus.append({
+            "sku": sk["sku"],
+            "descripcion": sk["descripcion"],
+            "linea": sk["linea"],
+            "unidad": sk["unidad"],
+            "rqs": len(sk["rqs_set"]),
+            "und_total": round(sk["und_tot"], 1),
+            "und_loc": round(sk["und_loc"], 1),
+            "und_mar": round(sk["und_mar"], 1),
+            "und_aer": round(sk["und_aer"], 1),
+            "und_dhl": round(sk["und_dhl"], 1),
+            "usd": round(sk["usd"], 2) if ver_costos else None,
+            "usd_dhl": round(sk["usd_dhl"], 2) if ver_costos else None,
+        })
+
+    return {
+        "ok": True,
+        "latency_ms": int((time.perf_counter() - t0) * 1000),
+        "asesor": _clean_str(asesor),
+        "ver_costos": ver_costos,
+        "dias_ventana": dias_ventana,
+        "resumen": {
+            "total_rqs": len(rqs_set),
+            "total_lineas": len(lineas),
+            "skus_unicos": len(top_skus),
+            "und_total": round(und_tot, 1),
+            "rq_for": len(rqs_for_set),
+            "rq_loc": len(rqs_loc_set),
+            "rq_mar": len(rqs_mar),
+            "rq_aer": len(rqs_aer),
+            "rq_dhl": len(rqs_dhl),
+            "rqs_con_oc": len(rqs_oc),
+            "conv_pct": round(len(rqs_oc) * 100.0 / len(rqs_set), 1) if rqs_set else 0.0,
+            "valor_usd": round(val_tot, 2) if ver_costos else None,
+            "valor_mar": round(val_mar, 2) if ver_costos else None,
+            "valor_aer": round(val_aer, 2) if ver_costos else None,
+            "valor_dhl": round(val_dhl, 2) if ver_costos else None,
+        },
+        "top_skus": top_skus,
+        "lineas": lineas,
+    }
+
+
 def _cargar_raw_transito_dashboard(dias_i: int, solo_rep: bool, forzar: bool = False) -> dict[str, Any]:
     ck = ("tr_dash", dias_i, solo_rep)
     cached = _cache_get(ck, forzar=forzar)
