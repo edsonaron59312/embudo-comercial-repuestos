@@ -741,7 +741,11 @@ def api_dashboard_analitico_oc_rq(
         tot_v = round(float(vi.get("tot_und") or 0.0), 1)
         prom_m = round(tot_v / max(1, len(meses_venta_hdr)), 1) if meses_venta_hdr else 0.0
         und_ref = s["und_for"] if fl_f == "importacion" else (s["und_loc"] if fl_f == "local" else s["und"])
-        ratio_cv = round(und_ref / tot_v, 2) if tot_v > 0 else 99.0
+        # Ratio justo: compara unidades compradas/importadas en la ventana contra la venta esperada
+        # en el mismo numero de meses (evita inflar 2x cuando ventana=365d y ventas=6m)
+        meses_ventana = max(1.0, dias_ventana / 30.4375)
+        vend_equiv = prom_m * meses_ventana
+        ratio_cv = round(und_ref / vend_equiv, 2) if vend_equiv > 0 else 99.0
         top_skus_oc.append({
             "sku": s["sku"],
             "descripcion": s["descripcion"],
@@ -763,7 +767,8 @@ def api_dashboard_analitico_oc_rq(
             "vend_prom_mes": prom_m,
             "vend_6m_usd": round(float(vi.get("tot_usd") or 0.0), 2) if ver_costos else None,
             "ratio_compra_venta": ratio_cv,
-            "alerta_rotacion": "SIN_VENTA" if tot_v <= 0 else ("EXCESO" if ratio_cv > 1.8 else "OK"),
+            "meses_cobertura": round(und_ref / prom_m, 1) if prom_m > 0 else None,
+            "alerta_rotacion": "SIN_VENTA" if tot_v <= 0 else ("EXCESO" if ratio_cv > 1.35 else "OK"),
         })
 
     return {
@@ -1332,7 +1337,9 @@ def api_dashboard_analitico_transito(
         v_info = ventas_sku_map.get(s["sku"].upper(), {})
         tot_v = round(float(v_info.get("tot_und") or 0.0), 1)
         prom_m = round(tot_v / max(1, len(meses_venta_hdr)), 1) if meses_venta_hdr else 0.0
-        ratio_tv = round(s["und"] / tot_v, 2) if tot_v > 0 else 99.0
+        meses_ventana_tr = max(1.0, dias_ventana / 30.4375)
+        vend_equiv_tr = prom_m * meses_ventana_tr
+        ratio_tv = round(s["und"] / vend_equiv_tr, 2) if vend_equiv_tr > 0 else 99.0
         top_skus.append({
             "sku": s["sku"],
             "descripcion": s["descripcion"],
@@ -1346,7 +1353,7 @@ def api_dashboard_analitico_transito(
             "vend_prom_mes": prom_m,
             "vend_6m_usd": round(float(v_info.get("tot_usd") or 0.0), 2) if ver_costos else None,
             "ratio_transf_venta": ratio_tv,
-            "alerta_rotacion": "SIN_VENTA" if tot_v <= 0 else ("EXCESO" if ratio_tv > 1.5 else "OK"),
+            "alerta_rotacion": "SIN_VENTA" if tot_v <= 0 else ("EXCESO" if ratio_tv > 1.35 else "OK"),
         })
 
     # Insights automaticos

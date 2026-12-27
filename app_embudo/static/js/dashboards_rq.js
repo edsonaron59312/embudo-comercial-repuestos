@@ -250,6 +250,13 @@
               <button type="button" id="ocd-sku-csv" class="bi-btn-soft">Exportar CSV</button>
             </div>
           </div>
+          <div class="bi-legend-box">
+            <strong>¿Cómo leer esta tabla? (Guía rápida):</strong>
+            <span><strong>UND. FOR / LOCAL:</strong> unidades compradas en el periodo elegido (Importación vs Compra Local).</span>
+            <span><strong>Modalidades FOR:</strong> <span class="bi-badge-mar">Marítimo</span> Normal (~3m) · <span class="bi-badge-aer">Aéreo</span> Urgente · <span class="bi-badge-dhl">DHL</span> Muy Urgente (aduanas aparte).</span>
+            <span><strong>26-07 … 26-12:</strong> unidades <em>vendidas reales</em> en mostrador cada mes (sin IGV).</span>
+            <span><strong>ROTACIÓN</strong> (compras ÷ venta proyectada en el <em>mismo periodo</em>): <span class="bi-badge-mar">OK ≤1.35x</span> equilibrio sano · <span class="bi-badge-aer">Exceso &gt;1.35x</span> se compra más de lo que sale en mostrador (revisar consumo taller/stock) · <span class="bi-badge-dhl">SIN VENTA</span> 0 facturas en mostrador (uso taller, garantía o proyecto).</span>
+          </div>
           <div class="bi-table-wrap">
             <table class="bi-tbl">
               <thead id="ocd-sku-head"></thead>
@@ -1027,6 +1034,13 @@
               <input type="search" id="trd-sku-search" class="bi-search" placeholder="Buscar SKU, descripción o línea..." />
               <button type="button" id="trd-sku-csv" class="bi-btn-soft">Exportar CSV</button>
             </div>
+          </div>
+          <div class="bi-legend-box">
+            <strong>¿Cómo leer esta tabla? (Guía rápida):</strong>
+            <span><strong>UND. TRANSF.:</strong> unidades movidas entre almacenes en la ventana elegida.</span>
+            <span><strong>DEST. TOP:</strong> almacén principal que más recibe ese código.</span>
+            <span><strong>26-07 … 26-12:</strong> unidades <em>vendidas reales</em> en mostrador por mes (sin IGV).</span>
+            <span><strong>ROTACIÓN</strong> (transferido ÷ venta proyectada en el <em>mismo periodo</em>): <span class="bi-badge-mar">OK ≤1.35x</span> se vende bien · <span class="bi-badge-aer">Exceso &gt;1.35x</span> se traslada más de lo que factura en mostrador (posible sobre-envío o uso taller) · <span class="bi-badge-dhl">SIN VENTA</span> 0 ventas en mostrador en 6m.</span>
           </div>
           <div class="bi-table-wrap">
             <table class="bi-tbl">

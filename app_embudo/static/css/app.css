@@ -1696,3 +1696,13 @@ html.dark-mode .bi-tbl tbody td { border-color: #1e293b; color: #e2e8f0; }
 html.dark-mode .bi-tbl tbody tr:hover { background: #1e293b; }
 html.dark-mode .bi-tbl tfoot td { background: #0c4a6e; color: #f0f9ff; border-top-color: #38bdf8; }
 html.dark-mode .bi-note-aduanas { background: #0f172a; border-color: #475569; color: #94a3b8; }
+
+.bi-legend-box {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  font-size: 10.5px; line-height: 1.45; color: #334155;
+  background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3.5px solid #0284c7;
+  border-radius: 8px; padding: 7px 11px; margin-bottom: 8px;
+}
+html.dark-mode .bi-legend-box {
+  background: #0f172a; border-color: #334155; border-left-color: #38bdf8; color: #cbd5e1;
+}
