@@ -445,9 +445,9 @@
 
     el.innerHTML = [
       card(
-        vc ? 'Valorizado Neto USD' : 'Docs Salida / Devol.',
-        vc ? _fmtUsdInt(k.usd_neto || 0) : (k.total_docs || 0).toLocaleString('en-US'),
-        vc ? `Devol.: -${_fmtUsdInt(k.usd_devoluciones || 0)} · ${(k.skus_unicos || 0).toLocaleString('en-US')} SKUs` : `${(k.skus_unicos || 0).toLocaleString('en-US')} SKUs únicos`,
+        vc ? 'Costo Total Salidas' : 'Docs Salida / Devol.',
+        vc ? _fmtUsdInt(k.costo_neto_usd || 0) : (k.total_docs || 0).toLocaleString('en-US'),
+        vc ? `100% a costo USD · ${(k.skus_unicos || 0).toLocaleString('en-US')} SKUs` : `${(k.skus_unicos || 0).toLocaleString('en-US')} SKUs únicos`,
         'bg-emerald-50/70', 'border-emerald-200/80', 'text-emerald-800'
       ),
       card(
@@ -457,25 +457,25 @@
         'bg-teal-50/70', 'border-teal-200/80', 'text-teal-800'
       ),
       card(
-        'Mostrador (Facturado)',
+        'Mostrador (Venta)',
         vc ? _fmtUsdInt(k.mostrador_asesores_rep_usd != null ? k.mostrador_asesores_rep_usd : (cMos.usd || 0)) : `${_fmtCant(cMos.und)} und`,
-        vc ? `Total c/otros: ${_fmtUsdInt(k.mostrador_total_usd || 0)} · ${cMos.docs} docs` : `${_fmtCant(cMos.und)} und · ${cMos.docs} docs`,
+        vc ? `Fact. sin IGV · ${cMos.docs} docs` : `${_fmtCant(cMos.und)} und · ${cMos.docs} docs`,
         'bg-sky-50/70', 'border-sky-200/80', 'text-sky-800'
       ),
       card(
-        'Taller',
+        'Taller OT (Costo)',
         vc ? _fmtUsdInt(cTal.usd || 0) : `${_fmtCant(cTal.und)} und`,
         `${_fmtCant(cTal.und)} und · ${cTal.docs} docs`,
         'bg-indigo-50/70', 'border-indigo-200/80', 'text-indigo-800'
       ),
       card(
-        'PDI / Pre-Entrega',
+        'PDI (Costo)',
         vc ? _fmtUsdInt(cPdi.usd || 0) : `${_fmtCant(cPdi.und)} und`,
         `${_fmtCant(cPdi.und)} und · ${cPdi.docs} docs`,
         'bg-purple-50/70', 'border-purple-200/80', 'text-purple-800'
       ),
       card(
-        'Siniestros',
+        'Siniestros (Costo)',
         vc ? _fmtUsdInt(cSin.usd || 0) : `${_fmtCant(cSin.und)} und`,
         `${_fmtCant(cSin.und)} und · ${cSin.docs} docs`,
         'bg-rose-50/70', 'border-rose-200/80', 'text-rose-800'
@@ -835,6 +835,18 @@
   };
   window.abrirModuloSalidasDiarias = function () { toggleSalidasDiarias(true); };
   window.exportarSalidasDiariasExcel = exportarSalidasDiariasExcel;
+
+  // Interceptar click en boton global Excel en captura para no depender del cache de export_utils.js
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('#btn-global-excel') : null;
+    if (!btn) return;
+    const p = document.getElementById('panel-salidas-diarias');
+    if (p && !p.classList.contains('hidden')) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      exportarSalidasDiariasExcel();
+    }
+  }, true);
 
   document.addEventListener('DOMContentLoaded', () => {
     inyectarMenuSalidasDiarias();
