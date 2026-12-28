@@ -10,7 +10,7 @@
     return { rol, ubi, esJefeZonaSurNorte: rol === 'JEFE_ZONA' && (ubi === 'SUR' || ubi === 'NORTE') };
   }
 
-  const ROLES_TRANSITO = ['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS'];
+  const ROLES_TRANSITO = ['ADMIN_MAESTRO', 'GERENCIA_REPUESTOS', 'JEFE_ABASTECIMIENTO'];
   let _panelCreado = false;
   let _lastData = null;
   let _estadoActivo = 'en_transito'; // 'en_transito' | 'rq_pendientes' | 'recibidos' | 'todos'

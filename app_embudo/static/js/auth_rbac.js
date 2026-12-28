@@ -465,6 +465,7 @@
       'nav-admin': 'admin',
       'nav-roles-cuentas': 'roles_cuentas',
       'nav-consulta-stock': 'consulta_stock',
+      'nav-salidas-diarias': 'salidas_diarias',
       'nav-transito-almacenes': 'transito_almacenes',
       'nav-ordenes-compra': 'ordenes_compra',
       'nav-radar-margen': 'radar_margen',
@@ -507,6 +508,9 @@
     });
 
     // Asegurar callbacks de modulos dinamicos (Stock, Transito, OC, Radar)
+    if (typeof window.__actualizarPermisoSalidasDiarias === 'function') {
+      window.__actualizarPermisoSalidasDiarias(user);
+    }
     if (typeof window.__actualizarPermisoStockLive === 'function') {
       window.__actualizarPermisoStockLive(user);
     }
@@ -561,6 +565,7 @@
           });
         }
         const panelMap = {
+          'salidas_diarias': 'panel-salidas-diarias',
           'consulta_stock': 'panel-consulta-stock',
           'transito_almacenes': 'panel-transito-almacenes',
           'ordenes_compra': 'panel-ordenes-compra'

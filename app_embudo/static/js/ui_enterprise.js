@@ -966,6 +966,7 @@
     roles_cuentas: 'Roles y Cuentas',
     'ext:radar_margen': 'Radar Margen',
     'ext:consulta_stock': 'Consulta Stock',
+    'ext:salidas_diarias': 'Salidas Diarias',
     'ext:transito_almacenes': 'Tránsito Almacenes',
     'ext:ordenes_compra': 'OC e Importaciones',
   };
@@ -992,6 +993,7 @@
       const navMap = {
         'ext:radar_margen': 'nav-radar-margen',
         'ext:consulta_stock': 'nav-consulta-stock',
+        'ext:salidas_diarias': 'nav-salidas-diarias',
         'ext:transito_almacenes': 'nav-transito-almacenes',
         'ext:ordenes_compra': 'nav-ordenes-compra',
       };
@@ -1057,6 +1059,7 @@
       const navMap = {
         'ext:radar_margen': 'nav-radar-margen',
         'ext:consulta_stock': 'nav-consulta-stock',
+        'ext:salidas_diarias': 'nav-salidas-diarias',
         'ext:transito_almacenes': 'nav-transito-almacenes',
         'ext:ordenes_compra': 'nav-ordenes-compra',
       };
@@ -1129,6 +1132,7 @@
       const extMap = {
         'nav-radar-margen': { key: 'ext:radar_margen', area: 'PRICING · RADAR DIARIO', code: 'MOD-RAD-15' },
         'nav-consulta-stock': { key: 'ext:consulta_stock', area: 'INVENTARIO · STOCK ERP', code: 'MOD-STK-16' },
+        'nav-salidas-diarias': { key: 'ext:salidas_diarias', area: 'ABASTECIMIENTO · SALIDAS', code: 'MOD-SAL-19' },
         'nav-transito-almacenes': { key: 'ext:transito_almacenes', area: 'LOGÍSTICA · TRÁNSITO', code: 'MOD-TRN-17' },
         'nav-ordenes-compra': { key: 'ext:ordenes_compra', area: 'ABASTECIMIENTO · OC', code: 'MOD-COM-18' },
       };

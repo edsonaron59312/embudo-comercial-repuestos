@@ -17,6 +17,7 @@ router = APIRouter(
             require_roles(
                 "ADMIN_MAESTRO",
                 "GERENCIA_REPUESTOS",
+                "JEFE_ABASTECIMIENTO",
                 "JEFE_ZONA")
         )
     ],

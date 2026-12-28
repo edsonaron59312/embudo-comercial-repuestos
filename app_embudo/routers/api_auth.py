@@ -36,6 +36,7 @@ CATALOGO_MODULOS = [
     {"key": "cotizaciones", "nav_id": "nav-cotizaciones", "nombre": "Cotizaciones (Doc)", "grupo": "Análisis Comercial", "descripcion": "Visor de documentos de cotización y conciliación.", "orden": 80},
     {"key": "comprobantes", "nav_id": "nav-comprobantes", "nombre": "Listado de Comprobantes", "grupo": "Análisis Comercial", "descripcion": "Comprobantes electrónicos emitidos y descarga PDF.", "orden": 90},
     {"key": "almacen", "nav_id": "nav-almacen", "nombre": "Evolutivo Almacén", "grupo": "Operaciones y Stock", "descripcion": "Seguimiento de ventas almacén (2025 vs 2026) y facturación USD.", "orden": 100},
+    {"key": "salidas_diarias", "nav_id": "nav-salidas-diarias", "nombre": "Salidas y Ventas Diarias", "grupo": "Operaciones y Stock", "descripcion": "Detalle diario de repuestos (Mostrador, Taller, PDI, Siniestros) con descarga Excel.", "orden": 105},
     {"key": "consulta_stock", "nav_id": "nav-consulta-stock", "nombre": "Stock y Precio (Live)", "grupo": "Operaciones y Stock", "descripcion": "Consulta de stock multialmacén y precios en vivo.", "orden": 110},
     {"key": "transito_almacenes", "nav_id": "nav-transito-almacenes", "nombre": "Tránsito Almacenes", "grupo": "Operaciones y Stock", "descripcion": "Traslados entre sedes (RQ, TIE, TII).", "orden": 120},
     {"key": "ordenes_compra", "nav_id": "nav-ordenes-compra", "nombre": "Órdenes de Compra", "grupo": "Operaciones y Stock", "descripcion": "Gestión y seguimiento de órdenes de compra.", "orden": 130},
@@ -72,14 +73,14 @@ PERMISOS_POR_ROL = {
         "editar_admin": True,
     },
     "GERENCIA_REPUESTOS": {
-        "vistas": ["general", "velocimetros", "rentabilidad", "margen_clientes", "clientes", "control15d", "historico", "calendario", "cotizaciones", "comprobantes", "promociones", "mlpricing", "radar_margen", "consulta_stock", "transito_almacenes", "ordenes_compra"],
+        "vistas": ["general", "velocimetros", "rentabilidad", "margen_clientes", "clientes", "control15d", "historico", "calendario", "cotizaciones", "comprobantes", "promociones", "mlpricing", "radar_margen", "salidas_diarias", "consulta_stock", "transito_almacenes", "ordenes_compra"],
         "ver_margen": True,
         "ver_costos": True,
         "exportar": True,
         "editar_admin": False,
     },
     "JEFE_COMERCIAL": {
-        "vistas": ["general", "velocimetros", "rentabilidad", "margen_clientes", "clientes", "control15d", "historico", "calendario", "cotizaciones", "comprobantes", "consulta_stock", "transito_almacenes", "ordenes_compra"],
+        "vistas": ["general", "velocimetros", "rentabilidad", "margen_clientes", "clientes", "control15d", "historico", "calendario", "cotizaciones", "comprobantes", "salidas_diarias", "consulta_stock", "transito_almacenes", "ordenes_compra"],
         "ver_margen": True,
         "ver_costos": True,
         "exportar": True,
@@ -93,7 +94,7 @@ PERMISOS_POR_ROL = {
         "editar_admin": False,
     },
     "JEFE_ABASTECIMIENTO": {
-        "vistas": ["general", "cotizaciones", "comprobantes", "promociones", "historico", "consulta_stock", "transito_almacenes", "ordenes_compra"],
+        "vistas": ["salidas_diarias", "transito_almacenes", "ordenes_compra", "consulta_stock", "general", "cotizaciones", "comprobantes", "promociones", "historico"],
         "ver_margen": False,
         "ver_costos": True,
         "exportar": True,
@@ -218,7 +219,7 @@ def init_rbac_db(conn: sqlite3.Connection) -> None:
             default_on = 1 if rol_cod == "ADMIN_MAESTRO" else 0
             vistas_def = set(perms.get("vistas") or [])
             for mod in CATALOGO_MODULOS:
-                val = 1 if (rol_cod == "ADMIN_MAESTRO" or (mod["key"] in vistas_def and mod["key"] in {"roles_cuentas", "margen_clientes"})) else default_on
+                val = 1 if (rol_cod == "ADMIN_MAESTRO" or (mod["key"] in vistas_def and mod["key"] in {"roles_cuentas", "margen_clientes", "salidas_diarias"})) else default_on
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO rbac_rol_modulos (rol_codigo, modulo_key, habilitado)
