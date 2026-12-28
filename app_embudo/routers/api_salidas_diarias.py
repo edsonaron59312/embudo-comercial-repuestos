@@ -63,6 +63,7 @@ LINEAS_NO_REPUESTOS_SET = {
 
 CANALES_ORDEN = [
     "MOSTRADOR",
+    "TALLER_FACT",
     "TALLER",
     "PDI",
     "SINIESTROS",
@@ -73,7 +74,8 @@ CANALES_ORDEN = [
 
 CANAL_LABEL = {
     "MOSTRADOR": "Mostrador",
-    "TALLER": "Taller",
+    "TALLER_FACT": "Taller (Facturado)",
+    "TALLER": "Taller (OT)",
     "PDI": "PDI / Pre-Entrega",
     "SINIESTROS": "Siniestros",
     "GARANTIA": "Garantía",
@@ -136,16 +138,72 @@ def _clasificar_canal_ot(cc_desc: str, alm_cod: str, comentario: str) -> str:
     return "OTROS OT"
 
 
-def _es_no_repuesto(alm_cod: str, linea_cod: str, linea_desc: str) -> bool:
+_VEHICULO_SKU_PREFIX = ("BUSTA", "FOTTM", "CAMIO", "VOLQU")
+_VEHICULO_DESC_KW = ("BUS TURISTICO", "BUS URBANO", "BUS ESCOLAR", "CHASIS DIESEL", "TRACTO CAMION", "VOLQUETE ", "CAMION BARANDA", "CAMION FURGON")
+
+
+def _es_no_repuesto(alm_cod: str, linea_cod: str, linea_desc: str, sku: str = "", item_desc: str = "") -> bool:
     a_u = (alm_cod or "").upper()
     lc_u = (linea_cod or "").upper()
     ld_u = (linea_desc or "").upper()
+    sk_u = (sku or "").upper()
+    id_u = (item_desc or "").upper()
     if a_u in ALMACENES_VEHICULOS_SET or a_u in ALMACENES_INSUMOS_SET or a_u.startswith("HERR"):
         return True
     if lc_u in LINEAS_NO_REPUESTOS_SET:
         return True
     if any(kw in ld_u for kw in ("HERRAMIENTA", "ACTIVO FIJO", "UTILES", "UNIDADES ESPECIALES")):
         return True
+    if sk_u and any(sk_u.startswith(p) for p in _VEHICULO_SKU_PREFIX):
+        return True
+    if id_u and any(kw in id_u for kw in _VEHICULO_DESC_KW):
+        return True
+    return False
+
+
+def _cargar_reglas_clientes_excluidos() -> list[tuple[str, str, str, str, str]]:
+    """Lee reglas_clientes_excluidos activas desde config_negocio.db."""
+    out = []
+    try:
+        with sqlite3.connect(settings.db_config, timeout=10) as con:
+            for pat, tmatch, vcod, p_ini, p_fin in con.execute(
+                """
+                SELECT UPPER(TRIM(COALESCE(patron,''))),
+                       UPPER(TRIM(COALESCE(tipo_match,'CONTIENE'))),
+                       TRIM(COALESCE(cod_asesor,'')),
+                       TRIM(COALESCE(periodo_desde,'')),
+                       TRIM(COALESCE(periodo_hasta,''))
+                FROM reglas_clientes_excluidos
+                WHERE activo = 1
+                """
+            ).fetchall():
+                if pat:
+                    out.append((pat, tmatch, vcod, p_ini, p_fin))
+    except Exception:
+        pass
+    return out
+
+
+def _cliente_excluido_por_regla(
+    cli_nom: str, cli_ruc: str, vend_cod: str, fecha_iso: str, reglas: list[tuple[str, str, str, str, str]]
+) -> bool:
+    if not reglas:
+        return False
+    per = (fecha_iso or "")[:7]
+    blob = f"{cli_nom or ''} {cli_ruc or ''}".upper()
+    vc = (vend_cod or "").strip().lstrip("0") or "0"
+    for pat, tmatch, r_vcod, p_ini, p_fin in reglas:
+        if p_ini and per < p_ini:
+            continue
+        if p_fin and per > p_fin:
+            continue
+        if r_vcod and (r_vcod.lstrip("0") or "0") != vc:
+            continue
+        if tmatch == "EXACTO":
+            if (cli_nom or "").strip().upper() == pat or (cli_ruc or "").strip().upper() == pat:
+                return True
+        elif pat in blob:
+            return True
     return False
 
 
@@ -278,6 +336,7 @@ def _cargar_mostrador_facturado(f_desde: date, f_hasta: date, cur_spring) -> lis
         except Exception:
             pass
 
+    reglas_cli = _cargar_reglas_clientes_excluidos()
     out: list[dict[str, Any]] = []
     for r in rows_vel:
         fecha_s = _clean_str(r[0])[:10]
@@ -292,6 +351,7 @@ def _cargar_mostrador_facturado(f_desde: date, f_hasta: date, cur_spring) -> lis
         suc = _clean_str(r[7]).upper()
         reg_m = _clean_str(r[8]).upper()
         cli_nom = _clean_str(r[9])
+        cli_ruc = _clean_str(r[10])
         sku = _clean_str(r[11])
         desc_rep = _clean_str(r[12])
         cant_raw = _to_float(r[13], 0.0)
@@ -311,6 +371,11 @@ def _cargar_mostrador_facturado(f_desde: date, f_hasta: date, cur_spring) -> lis
         l_cod, l_desc, nro_parte = sku_meta.get(sku.upper(), ("", "REPUESTOS", ""))
         zona = reg_m if reg_m in ("CENTRO", "NORTE", "SUR") else _normalizar_zona_almacen(alm_cod, alm_desc, reg_m)
 
+        # Separar facturacion directa de TALLER (TALLER_LIMA, TALLER_AQP, TALLER_TRUJILLO) de MOSTRADOR puro
+        es_taller_fact = (not es_asesor_rep) and ("TALLER" in vend_nom.upper())
+        canal_k = "TALLER_FACT" if es_taller_fact else "MOSTRADOR"
+        excluido_regla = _cliente_excluido_por_regla(cli_nom, cli_ruc, id_vend, fecha_s, reglas_cli)
+
         out.append({
             "fecha": fecha_s,
             "hora": hora_s,
@@ -321,19 +386,20 @@ def _cargar_mostrador_facturado(f_desde: date, f_hasta: date, cur_spring) -> lis
             "nro_factura": nro_factura,
             "comprobante_id": comp_id,
             "doc_ref": ped_ref,
-            "canal": "MOSTRADOR",
-            "canal_lbl": "Mostrador",
+            "canal": canal_k,
+            "canal_lbl": CANAL_LABEL.get(canal_k, canal_k),
             "almacen_cod": alm_cod,
             "almacen": alm_desc,
             "zona": zona,
             "unidad_negocio": suc or zona,
             "cc_cod": "",
-            "cc_desc": "Venta Mostrador",
+            "cc_desc": "Taller Facturado" if es_taller_fact else "Venta Mostrador",
             "cliente": cli_nom,
             "solicitante": vend_nom,
             "usuario": vend_nom,
             "es_asesor_repuestos": es_asesor_rep,
-            "comentario": f"RUC: {_clean_str(r[10])}" if _clean_str(r[10]) else "",
+            "excluido_regla": excluido_regla,
+            "comentario": f"RUC: {cli_ruc}" if cli_ruc else "",
             "codigo_repuesto": sku,
             "descripcion_repuesto": desc_rep,
             "numero_parte": nro_parte,
@@ -384,7 +450,11 @@ def _cargar_raw_salidas_spring(
         # 1. MOSTRADOR: facturas/boletas/NC exactas (cuadra con Facturado Neto del Tablero General)
         rows_mos = _cargar_mostrador_facturado(f_desde, f_hasta, cur)
         if solo_repuestos:
-            rows_mos = [r for r in rows_mos if not _es_no_repuesto(r["almacen_cod"], r["linea_cod"], r["linea"])]
+            rows_mos = [
+                r for r in rows_mos
+                if not _es_no_repuesto(r["almacen_cod"], r["linea_cod"], r["linea"], r["codigo_repuesto"], r["descripcion_repuesto"])
+                and not r.get("excluido_regla")
+            ]
         rows_out.extend(rows_mos)
 
         # 2. TALLER / PDI / SINIESTROS / GARANTIA / PROYECTOS: salidas internas MEE y devoluciones MEI
@@ -438,7 +508,7 @@ def _cargar_raw_salidas_spring(
             alm_cod = _clean_str(r[5])
             linea_cod = _clean_str(r[19])
             linea_desc = _clean_str(r[20]) or linea_cod or "SIN LINEA"
-            if solo_repuestos and _es_no_repuesto(alm_cod, linea_cod, linea_desc):
+            if solo_repuestos and _es_no_repuesto(alm_cod, linea_cod, linea_desc, _clean_str(r[16]), _clean_str(r[17])):
                 continue
 
             tc = _clean_str(r[2]).upper()

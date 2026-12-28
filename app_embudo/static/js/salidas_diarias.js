@@ -88,6 +88,7 @@
     const c = String(canal || '').toUpperCase();
     const map = {
       MOSTRADOR: 'bg-sky-50 text-sky-800 border-sky-200',
+      TALLER_FACT: 'bg-cyan-50 text-cyan-800 border-cyan-200',
       TALLER: 'bg-indigo-50 text-indigo-800 border-indigo-200',
       PDI: 'bg-purple-50 text-purple-800 border-purple-200',
       SINIESTROS: 'bg-rose-50 text-rose-700 border-rose-200',
