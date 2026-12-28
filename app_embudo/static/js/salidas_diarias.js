@@ -128,8 +128,8 @@
             </div>
             <h2 class="text-base sm:text-lg font-extrabold text-slate-900 mt-1">Ventas y Salidas Diarias de Repuestos</h2>
             <p class="text-[11.5px] text-slate-500 mt-0.5">
-              Consolidado diario de salidas y devoluciones de <strong>Mostrador, Taller, PDI, Siniestros, Garantía y Proyectos</strong>.
-              Valorizado a <strong>costo USD sin IGV</strong> (para movimientos del día aún sin cierre usa costo maestro vigente).
+              <strong>Mostrador</strong> = Venta real facturada sin IGV (cuadra con <em>Facturado Neto Zona</em>) con número de factura exacto (FA/BV/NC).
+              <strong>Taller, PDI, Siniestros, Garantía y Proyectos</strong> = Salidas netas de almacén (MEE − MEI) a costo USD sin IGV.
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -456,9 +456,9 @@
         'bg-teal-50/70', 'border-teal-200/80', 'text-teal-800'
       ),
       card(
-        'Mostrador',
-        vc ? _fmtUsdInt(cMos.usd || 0) : `${_fmtCant(cMos.und)} und`,
-        `${_fmtCant(cMos.und)} und · ${cMos.docs} docs`,
+        'Mostrador (Facturado)',
+        vc ? _fmtUsdInt(k.mostrador_asesores_rep_usd != null ? k.mostrador_asesores_rep_usd : (cMos.usd || 0)) : `${_fmtCant(cMos.und)} und`,
+        vc ? `Total c/otros: ${_fmtUsdInt(k.mostrador_total_usd || 0)} · ${cMos.docs} docs` : `${_fmtCant(cMos.und)} und · ${cMos.docs} docs`,
         'bg-sky-50/70', 'border-sky-200/80', 'text-sky-800'
       ),
       card(
@@ -489,7 +489,10 @@
     const serie = data.por_dia || [];
     if (note) {
       const est = data.kpis?.lineas_valor_estimado || 0;
-      note.textContent = est > 0 ? `${est.toLocaleString('en-US')} líneas del día valorizadas con costo maestro vigente` : '';
+      const mRep = data.kpis?.mostrador_asesores_rep_usd;
+      const mTot = data.kpis?.mostrador_total_usd;
+      const cuadre = (mRep != null && mTot != null) ? `Cuadre Mostrador → Asesores Rep.: ${_fmtUsd(mRep)} | Total FA+BV-NC: ${_fmtUsd(mTot)}` : '';
+      note.textContent = cuadre + (est > 0 ? ` · ${est.toLocaleString('en-US')} ítems OT con costo maestro` : '');
     }
     if (!serie.length) {
       if (_chartDia) { _chartDia.clear(); }
@@ -598,8 +601,8 @@
       }
       cols.push(
         { k: 'almacen_cod', lbl: 'Sede / Almacén', cls: 'text-left' },
-        { k: 'doc_label', lbl: 'Doc / Ref', cls: 'text-left' },
-        { k: 'cc_desc', lbl: 'Área / Cliente', cls: 'text-left' }
+        { k: 'nro_factura', lbl: 'Nro Factura / Doc', cls: 'text-left' },
+        { k: 'cc_desc', lbl: 'Cliente / Área', cls: 'text-left' }
       );
     }
 
@@ -679,7 +682,12 @@
             ${vc ? `<td class="px-2.5 py-1.5 text-right tabular-nums text-slate-600">${_fmtUsd(r.pu_usd)}</td>` : ''}
             ${vc ? `<td class="px-2.5 py-1.5 text-right tabular-nums font-bold ${esDev ? 'text-rose-700' : 'text-teal-800'} whitespace-nowrap">${_fmtUsd(r.valorizado_usd)}${estBadge}</td>` : ''}
             <td class="px-2.5 py-1.5 whitespace-nowrap"><span class="font-mono font-bold text-slate-800">${_esc(r.almacen_cod)}</span><div class="text-[9.5px] text-slate-400 truncate max-w-[150px]">${_esc(r.almacen)}</div></td>
-            <td class="px-2.5 py-1.5 whitespace-nowrap font-mono text-[10.5px] text-slate-700">${_esc(r.doc_label)}${r.doc_ref ? `<div class="text-[9.5px] text-slate-400">${_esc(r.doc_ref)}</div>` : ''}</td>
+            <td class="px-2.5 py-1.5 whitespace-nowrap font-mono text-[10.5px] text-slate-800">
+              ${r.nro_factura
+                ? `<span class="font-extrabold text-sky-900">${_esc(r.nro_factura)}</span>${r.es_asesor_repuestos ? '' : ' <span class="text-[8.5px] px-1 rounded bg-slate-200 text-slate-700 font-sans font-bold" title="No asignado a asesor de repuestos">Otro</span>'}`
+                : `<span>${_esc(r.doc_label)}</span>`}
+              ${r.doc_ref ? `<div class="text-[9.5px] text-slate-400">${_esc(r.doc_ref)}</div>` : ''}
+            </td>
             <td class="px-2.5 py-1.5 text-[10.5px] text-slate-600 max-w-[210px] truncate" title="${_esc(areaCli)}">${_esc(areaCli)}</td>
           </tr>
         `;

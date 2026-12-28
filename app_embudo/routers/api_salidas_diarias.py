@@ -1,21 +1,23 @@
 """Modulo en vivo: Ventas y Salidas Diarias de Repuestos (Mostrador, Taller, PDI, Siniestros, Garantia).
 
-Fuente en tiempo real: Spring ERP (WH_TransaccionHeader + WH_TransaccionDetalle).
-Incluye:
-  - COE (Comercializacion Egreso -> Mostrador)
-  - DEV / CEI (Devoluciones de venta -> Mostrador, resta cantidad/USD)
-  - MEE (Egresos por Mant. de Equipo -> Taller / PDI / Siniestros / Garantia / Proyectos)
-  - MEI (Ingresos/Devoluciones de OT -> resta cantidad/USD)
+Arquitectura hibrida de maxima exactitud y velocidad:
+  - MOSTRADOR (Venta Real Facturada sin IGV):
+      Lee `velocimetro_oficial_detalle` (SQLite cache) + lookup PK en Spring ERP `IN_Comprobante`
+      para obtener el numero fiscal exacto (ej. FF03-107659, BB41-10, FC03-xxxx).
+      Cuadra al centavo con `Facturado Neto` del Tablero General (FA + BV - NC).
+      Incluye columna `es_asesor_repuestos` (SI/NO) para conciliar Facturado Neto Zona vs Total.
+  - TALLER, PDI, SINIESTROS, GARANTIA, PROYECTOS, OTROS OT:
+      Lee en tiempo real Spring ERP (`WH_TransaccionHeader` MEE/MEI + `WH_TransaccionDetalle`).
+      Valorizado a costo USD sin IGV (si aun no hay cierre contable del dia, usa costo maestro vigente).
 
-Valorizacion (sin IGV):
-  - Si Spring ya valorizo la transaccion (MontoTotalDolares > 0), usa el valor real contable.
-  - Para movimientos recientes (ej. hoy) aun en 0.00, usa Cantidad * WH_ItemMast.PrecioUnitarioDolares
-    (costo promedio vigente en Spring) y marca valor_estimado=True.
+Nota Excel: las columnas numericas (Cantidad, Valor Unit., Valorizado, Costo) se exportan
+como NUMERO LIMPIO (`#,##0.00`, sin simbolo `$`) para facilitar sumas, cruces y tablas dinamicas.
 """
 from __future__ import annotations
 
 import io
 import re
+import sqlite3
 import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta
@@ -25,6 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from app_embudo.core.security import DataScope, get_data_scope, require_roles
+from app_embudo.core.settings import settings
 from app_embudo.integrations.spring_erp import open_spring_connection
 
 router = APIRouter(
@@ -118,10 +121,7 @@ def _normalizar_zona_almacen(alm_cod: str, alm_desc: str = "", reg_sql: str = ""
     return "CENTRO"
 
 
-def _clasificar_canal(tc: str, cc_desc: str, alm_cod: str, comentario: str) -> str:
-    tc_u = (tc or "").upper()
-    if tc_u in ("COE", "DEV", "CEI"):
-        return "MOSTRADOR"
+def _clasificar_canal_ot(cc_desc: str, alm_cod: str, comentario: str) -> str:
     blob = f"{cc_desc or ''} {alm_cod or ''} {comentario or ''}".upper()
     if "SINIESTRO" in blob:
         return "SINIESTROS"
@@ -169,6 +169,188 @@ def _zona_jefe(scope) -> str:
     return ubi if ubi in ("SUR", "NORTE", "CENTRO") else ""
 
 
+def _cargar_mostrador_facturado(f_desde: date, f_hasta: date, cur_spring) -> list[dict[str, Any]]:
+    """Lee facturas/boletas/NC reales desde `velocimetro_oficial_detalle` y adjunta numero fiscal + almacen."""
+    fd_s = f_desde.isoformat()
+    fh_s = f_hasta.isoformat()
+    rows_vel = []
+    rep_ids: set[str] = set()
+    try:
+        with sqlite3.connect(settings.db_cache, timeout=15) as con:
+            try:
+                for (cv,) in con.execute("SELECT C_Vendedor FROM dim_asesores_repuestos WHERE C_Vendedor IS NOT NULL").fetchall():
+                    s_cv = str(cv or "").replace("C_", "").strip().lstrip("0") or "0"
+                    rep_ids.add(s_cv)
+            except Exception:
+                pass
+            rows_vel = con.execute(
+                """
+                SELECT
+                    fecha, fecha_hora, comprobante, tipo_comprobante, doc_fiscal,
+                    id_vendedor, vendedor, sucursal, region_mayor,
+                    cliente_nombre, cliente_ruc, codigo_repuesto, descripcion_repuesto,
+                    cantidad, venta_bruta_usd, notas_credito_usd, venta_neta_usd, costo_usd
+                FROM velocimetro_oficial_detalle
+                WHERE fecha >= ? AND fecha <= ?
+                ORDER BY fecha_hora DESC, comprobante DESC
+                """,
+                (fd_s, fh_s),
+            ).fetchall()
+    except Exception:
+        return []
+
+    if not rows_vel:
+        return []
+
+    # 1. Lookup rapido por PK en IN_Comprobante para numero fiscal exacto (ej. FF03-107659) y pedido ref
+    comps = sorted({int(r[2]) for r in rows_vel if r[2] and str(r[2]).strip().isdigit()})
+    comp_map: dict[str, tuple[str, str, str]] = {}
+    for i in range(0, len(comps), 800):
+        chunk = comps[i : i + 800]
+        ph = ",".join("?" for _ in chunk)
+        try:
+            cur_spring.execute(
+                f"""
+                SELECT
+                    C.Comprobante,
+                    LTRIM(RTRIM(ISNULL(C.SerieDocumento, ''))),
+                    C.NumeroDocumento,
+                    LTRIM(RTRIM(ISNULL(C.PedidoReferencia, '')))
+                FROM IN_Comprobante C WITH (NOLOCK)
+                WHERE C.Comprobante IN ({ph})
+                """,
+                tuple(chunk),
+            )
+            for comp_id, serie, num, ped in cur_spring.fetchall():
+                num_s = str(int(num)) if num is not None and str(num).replace(".", "", 1).isdigit() else _clean_str(num)
+                doc_f = f"{serie}-{num_s}" if serie else num_s
+                comp_map[str(comp_id)] = (doc_f, _clean_str(ped), _clean_str(serie))
+        except Exception:
+            pass
+
+    # 2. Lookup rapido de Linea y Descripcion oficial por SKU (WH_ItemMast)
+    skus = sorted({_clean_str(r[11]) for r in rows_vel if _clean_str(r[11])})
+    sku_meta: dict[str, tuple[str, str, str]] = {}
+    for i in range(0, len(skus), 500):
+        chunk = skus[i : i + 500]
+        ph = ",".join("?" for _ in chunk)
+        try:
+            cur_spring.execute(
+                f"""
+                SELECT
+                    LTRIM(RTRIM(m.Item)),
+                    LTRIM(RTRIM(ISNULL(m.Linea, ''))),
+                    LTRIM(RTRIM(ISNULL(cl.DescripcionLocal, ISNULL(m.Linea, '')))),
+                    LTRIM(RTRIM(ISNULL(m.NumeroDeParte, '')))
+                FROM WH_ItemMast m WITH (NOLOCK)
+                LEFT JOIN WH_ClaseLinea cl WITH (NOLOCK) ON cl.Linea = m.Linea
+                WHERE m.Item IN ({ph})
+                """,
+                tuple(chunk),
+            )
+            for it_cod, l_cod, l_desc, np in cur_spring.fetchall():
+                sku_meta[it_cod.upper()] = (l_cod, l_desc or l_cod or "REPUESTOS", np)
+        except Exception:
+            pass
+
+    # 3. Lookup rapido de almacen de salida desde IN_ComprobanteDetalle por comprobante+item
+    comp_alm_map: dict[tuple[str, str], tuple[str, str]] = {}
+    for i in range(0, len(comps), 800):
+        chunk = comps[i : i + 800]
+        ph = ",".join("?" for _ in chunk)
+        try:
+            cur_spring.execute(
+                f"""
+                SELECT
+                    CD.Comprobante,
+                    LTRIM(RTRIM(ISNULL(CD.Componente, ''))),
+                    LTRIM(RTRIM(ISNULL(NULLIF(CD.almacencodigo, ''), ISNULL(CD.Almacen, '')))),
+                    LTRIM(RTRIM(ISNULL(a.DescripcionLocal, '')))
+                FROM IN_ComprobanteDetalle CD WITH (NOLOCK)
+                LEFT JOIN WH_AlmacenMast a WITH (NOLOCK) ON a.AlmacenCodigo = NULLIF(CD.almacencodigo, '')
+                WHERE CD.Comprobante IN ({ph})
+                """,
+                tuple(chunk),
+            )
+            for comp_id, sku_c, alm_c, alm_d in cur_spring.fetchall():
+                if sku_c and alm_c:
+                    comp_alm_map[(str(comp_id), sku_c.upper())] = (alm_c, alm_d or alm_c)
+        except Exception:
+            pass
+
+    out: list[dict[str, Any]] = []
+    for r in rows_vel:
+        fecha_s = _clean_str(r[0])[:10]
+        fh_s = _clean_str(r[1])
+        hora_s = fh_s[11:16] if len(fh_s) >= 16 else ""
+        comp_id = _clean_str(r[2])
+        tipo_c = _clean_str(r[3]).upper() or "FA"
+        es_dev = tipo_c == "NC"
+        id_vend = _clean_str(r[5]).lstrip("0") or "0"
+        es_asesor_rep = id_vend in rep_ids
+        vend_nom = _clean_str(r[6])
+        suc = _clean_str(r[7]).upper()
+        reg_m = _clean_str(r[8]).upper()
+        cli_nom = _clean_str(r[9])
+        sku = _clean_str(r[11])
+        desc_rep = _clean_str(r[12])
+        cant_raw = _to_float(r[13], 0.0)
+        cant_abs = abs(cant_raw)
+        cant_net = round(-cant_abs if es_dev else cant_abs, 2)
+        venta_neta = round(_to_float(r[16], 0.0), 2)
+        costo_val = round(_to_float(r[17], 0.0), 2)
+        if es_dev and venta_neta > 0:
+            venta_neta = -abs(venta_neta)
+        if es_dev and costo_val > 0:
+            costo_val = -abs(costo_val)
+        pu_venta = round(abs(venta_neta) / cant_abs, 4) if cant_abs > 0 else 0.0
+
+        doc_f, ped_ref, _ = comp_map.get(comp_id, (_clean_str(r[4]) or comp_id, "", ""))
+        nro_factura = f"{tipo_c}-{doc_f}" if doc_f else comp_id
+        alm_cod, alm_desc = comp_alm_map.get((comp_id, sku.upper()), (suc or "LIMA", suc or "LIMA"))
+        l_cod, l_desc, nro_parte = sku_meta.get(sku.upper(), ("", "REPUESTOS", ""))
+        zona = reg_m if reg_m in ("CENTRO", "NORTE", "SUR") else _normalizar_zona_almacen(alm_cod, alm_desc, reg_m)
+
+        out.append({
+            "fecha": fecha_s,
+            "hora": hora_s,
+            "trans_cod": tipo_c,
+            "tipo_mov": "DEVOLUCION" if es_dev else "VENTA",
+            "es_devolucion": es_dev,
+            "doc_label": nro_factura,
+            "nro_factura": nro_factura,
+            "comprobante_id": comp_id,
+            "doc_ref": ped_ref,
+            "canal": "MOSTRADOR",
+            "canal_lbl": "Mostrador",
+            "almacen_cod": alm_cod,
+            "almacen": alm_desc,
+            "zona": zona,
+            "unidad_negocio": suc or zona,
+            "cc_cod": "",
+            "cc_desc": "Venta Mostrador",
+            "cliente": cli_nom,
+            "solicitante": vend_nom,
+            "usuario": vend_nom,
+            "es_asesor_repuestos": es_asesor_rep,
+            "comentario": f"RUC: {_clean_str(r[10])}" if _clean_str(r[10]) else "",
+            "codigo_repuesto": sku,
+            "descripcion_repuesto": desc_rep,
+            "numero_parte": nro_parte,
+            "linea_cod": l_cod,
+            "linea": l_desc,
+            "unidad": "UND",
+            "cantidad": cant_net,
+            "cantidad_abs": round(cant_abs, 2),
+            "pu_usd": pu_venta,
+            "valorizado_usd": venta_neta,
+            "costo_usd": costo_val,
+            "valor_estimado": False,
+            "base_valor": "Venta Facturada",
+        })
+    return out
+
+
 def _cargar_raw_salidas_spring(
     f_desde: date,
     f_hasta: date,
@@ -181,7 +363,6 @@ def _cargar_raw_salidas_spring(
         f_hasta = hoy
     if f_desde > f_hasta:
         f_desde = f_hasta
-    # Limite maximo de seguridad: 120 dias por consulta en vivo
     if (f_hasta - f_desde).days > 120:
         f_desde = f_hasta - timedelta(days=120)
 
@@ -199,14 +380,21 @@ def _cargar_raw_salidas_spring(
     rows_out: list[dict[str, Any]] = []
     try:
         cur = conn.cursor()
-        sql = """
+
+        # 1. MOSTRADOR: facturas/boletas/NC exactas (cuadra con Facturado Neto del Tablero General)
+        rows_mos = _cargar_mostrador_facturado(f_desde, f_hasta, cur)
+        if solo_repuestos:
+            rows_mos = [r for r in rows_mos if not _es_no_repuesto(r["almacen_cod"], r["linea_cod"], r["linea"])]
+        rows_out.extend(rows_mos)
+
+        # 2. TALLER / PDI / SINIESTROS / GARANTIA / PROYECTOS: salidas internas MEE y devoluciones MEI
+        sql_ot = """
             SELECT
                 CAST(h.FechaDocumento AS DATE) AS FechaDoc,
                 h.FechaDocumento AS FechaHora,
                 LTRIM(RTRIM(ISNULL(h.TransaccionCodigo, ''))) AS TC,
                 LTRIM(RTRIM(ISNULL(h.TipoDocumento, ''))) AS TipoDoc,
                 LTRIM(RTRIM(ISNULL(h.NumeroDocumento, ''))) AS NroDoc,
-                ISNULL(d.Secuencia, 1) AS Sec,
                 LTRIM(RTRIM(ISNULL(h.AlmacenCodigo, ''))) AS AlmCod,
                 LTRIM(RTRIM(ISNULL(ao.DescripcionLocal, ISNULL(h.AlmacenCodigo, '')))) AS AlmDesc,
                 LTRIM(RTRIM(ISNULL(ao.AlmacenRegion, ''))) AS AlmReg,
@@ -215,9 +403,6 @@ def _cargar_raw_salidas_spring(
                 LTRIM(RTRIM(ISNULL(cc.LocalName, ''))) AS CCDesc,
                 LTRIM(RTRIM(ISNULL(h.ReferenciaTipoDocumento, ''))) AS RefTipo,
                 LTRIM(RTRIM(ISNULL(h.ReferenciaNumeroDocumento, ''))) AS RefNro,
-                LTRIM(RTRIM(ISNULL(h.ComercialPedidoNumero, ''))) AS PedidoNro,
-                LTRIM(RTRIM(ISNULL(h.ComercialGuiaNumero, ''))) AS GuiaNro,
-                LTRIM(RTRIM(ISNULL(p_cli.NombreCompleto, ''))) AS Cliente,
                 LTRIM(RTRIM(ISNULL(p_sol.NombreCompleto, ISNULL(h.UltimoUsuario, '')))) AS Solicitante,
                 LTRIM(RTRIM(ISNULL(h.UltimoUsuario, ''))) AS Usuario,
                 LTRIM(RTRIM(ISNULL(h.Comentario, ''))) AS Comentario,
@@ -240,55 +425,54 @@ def _cargar_raw_salidas_spring(
             LEFT JOIN AC_CostCenterMst cc WITH (NOLOCK) ON cc.CostCenter = h.CentroCostoConsumo
             LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = d.Item
             LEFT JOIN WH_ClaseLinea cl WITH (NOLOCK) ON cl.Linea = m.Linea
-            LEFT JOIN PersonaMast p_cli WITH (NOLOCK) ON p_cli.Persona = h.ComercialCliente
             LEFT JOIN PersonaMast p_sol WITH (NOLOCK) ON p_sol.Persona = h.SolicitadoPor
             WHERE h.FechaDocumento >= ?
               AND h.FechaDocumento < ?
               AND ISNULL(h.Estado, '') <> 'AN'
-              AND h.TransaccionCodigo IN ('COE', 'DEV', 'CEI', 'MEE', 'MEI')
+              AND h.TransaccionCodigo IN ('MEE', 'MEI')
               AND ISNULL(d.Cantidad, 0) <> 0
             ORDER BY h.FechaDocumento DESC, h.NumeroDocumento DESC, d.Secuencia ASC
         """
-        cur.execute(sql, (f_desde_s, f_hasta_excl_s))
+        cur.execute(sql_ot, (f_desde_s, f_hasta_excl_s))
         for r in cur.fetchall():
-            alm_cod = _clean_str(r[6])
-            linea_cod = _clean_str(r[23])
-            linea_desc = _clean_str(r[24]) or linea_cod or "SIN LINEA"
+            alm_cod = _clean_str(r[5])
+            linea_cod = _clean_str(r[19])
+            linea_desc = _clean_str(r[20]) or linea_cod or "SIN LINEA"
             if solo_repuestos and _es_no_repuesto(alm_cod, linea_cod, linea_desc):
                 continue
 
             tc = _clean_str(r[2]).upper()
-            es_dev = tc in ("DEV", "CEI", "MEI")
+            es_dev = tc == "MEI"
             signo = -1.0 if es_dev else 1.0
-            cant_abs = abs(_to_float(r[26], 0.0))
+            cant_abs = abs(_to_float(r[22], 0.0))
             cant_net = round(cant_abs * signo, 2)
 
-            pu_tx = abs(_to_float(r[27], 0.0))
-            tot_tx = abs(_to_float(r[28], 0.0))
-            pu_mast = abs(_to_float(r[29], 0.0))
+            pu_tx = abs(_to_float(r[23], 0.0))
+            tot_tx = abs(_to_float(r[24], 0.0))
+            pu_mast = abs(_to_float(r[25], 0.0))
             if tot_tx > 0:
                 pu_eff = pu_tx if pu_tx > 0 else (tot_tx / cant_abs if cant_abs > 0 else 0.0)
                 val_abs = tot_tx
                 val_est = False
+                base_val = "Costo Contable"
             else:
                 pu_eff = pu_mast
                 val_abs = cant_abs * pu_mast
                 val_est = pu_mast > 0
+                base_val = "Est. Maestro" if val_est else "Sin Costo"
             val_net = round(val_abs * signo, 2)
 
-            alm_desc = _clean_str(r[7]) or alm_cod
-            alm_reg = _clean_str(r[8])
-            cc_desc = _clean_str(r[11])
-            comentario = re.sub(r"\s+", " ", _clean_str(r[19]))
-            canal = _clasificar_canal(tc, cc_desc, alm_cod, comentario)
+            alm_desc = _clean_str(r[6]) or alm_cod
+            alm_reg = _clean_str(r[7])
+            cc_desc = _clean_str(r[10])
+            comentario = re.sub(r"\s+", " ", _clean_str(r[15]))
+            canal = _clasificar_canal_ot(cc_desc, alm_cod, comentario)
             zona = _normalizar_zona_almacen(alm_cod, alm_desc, alm_reg)
 
-            ref_tipo = _clean_str(r[12])
-            ref_nro = _clean_str(r[13])
-            ped_nro = _clean_str(r[14])
-            guia_nro = _clean_str(r[15])
-            doc_ref = ped_nro or (f"{ref_tipo}-{ref_nro}" if ref_nro else guia_nro)
-
+            ref_tipo = _clean_str(r[11])
+            ref_nro = _clean_str(r[12])
+            doc_ref = f"{ref_tipo}-{ref_nro}" if ref_nro else ""
+            doc_lbl = f"{_clean_str(r[3])}-{_clean_str(r[4])}"
             f_dt = r[1]
             hora_txt = f_dt.strftime("%H:%M") if hasattr(f_dt, "strftime") else ""
 
@@ -298,36 +482,41 @@ def _cargar_raw_salidas_spring(
                 "trans_cod": tc,
                 "tipo_mov": "DEVOLUCION" if es_dev else "SALIDA",
                 "es_devolucion": es_dev,
-                "doc_label": f"{_clean_str(r[3])}-{_clean_str(r[4])}",
-                "secuencia": int(_to_float(r[5], 1)),
+                "doc_label": doc_lbl,
+                "nro_factura": "",
+                "comprobante_id": "",
                 "doc_ref": doc_ref,
                 "canal": canal,
                 "canal_lbl": CANAL_LABEL.get(canal, canal),
                 "almacen_cod": alm_cod,
                 "almacen": alm_desc,
                 "zona": zona,
-                "unidad_negocio": _clean_str(r[9]).upper() or zona,
-                "cc_cod": _clean_str(r[10]),
+                "unidad_negocio": _clean_str(r[8]).upper() or zona,
+                "cc_cod": _clean_str(r[9]),
                 "cc_desc": cc_desc,
-                "cliente": _clean_str(r[16]),
-                "solicitante": _clean_str(r[17]),
-                "usuario": _clean_str(r[18]),
+                "cliente": "",
+                "solicitante": _clean_str(r[13]),
+                "usuario": _clean_str(r[14]),
+                "es_asesor_repuestos": False,
                 "comentario": comentario[:180],
-                "codigo_repuesto": _clean_str(r[20]),
-                "descripcion_repuesto": _clean_str(r[21]),
-                "numero_parte": _clean_str(r[22]),
+                "codigo_repuesto": _clean_str(r[16]),
+                "descripcion_repuesto": _clean_str(r[17]),
+                "numero_parte": _clean_str(r[18]),
                 "linea_cod": linea_cod,
                 "linea": linea_desc,
-                "unidad": _clean_str(r[25]) or "UND",
+                "unidad": _clean_str(r[21]) or "UND",
                 "cantidad": cant_net,
                 "cantidad_abs": round(cant_abs, 2),
                 "pu_usd": round(pu_eff, 4),
                 "valorizado_usd": val_net,
+                "costo_usd": val_net,
                 "valor_estimado": val_est,
+                "base_valor": base_val,
             })
     finally:
         conn.close()
 
+    rows_out.sort(key=lambda r: (r["fecha"], r["hora"], r["nro_factura"] or r["doc_label"]), reverse=True)
     if len(_CACHE_SALIDAS) >= 12:
         oldest = min(_CACHE_SALIDAS, key=lambda k: _CACHE_SALIDAS[k]["ts"])
         _CACHE_SALIDAS.pop(oldest, None)
@@ -342,6 +531,7 @@ def _filtrar_y_agregar(
     almacen: str = "",
     linea: str = "",
     tipo_mov: str = "todos",
+    solo_asesores_rep: bool = False,
     q: str = "",
     zona_jefe: str = "",
     ver_costos: bool = False,
@@ -354,7 +544,11 @@ def _filtrar_y_agregar(
 
     base = raw_rows if not zona_jefe else [r for r in raw_rows if r["zona"] == zona_jefe]
 
-    # Opciones de filtros sobre el rango base
+    # Conciliacion global de Mostrador (independiente del filtro de canal para mostrar siempre el cuadre)
+    mos_total_usd = sum(r["valorizado_usd"] for r in base if r["canal"] == "MOSTRADOR")
+    mos_ases_usd = sum(r["valorizado_usd"] for r in base if r["canal"] == "MOSTRADOR" and r.get("es_asesor_repuestos"))
+    mos_otros_usd = mos_total_usd - mos_ases_usd
+
     alm_opts_map: dict[str, str] = {}
     lin_opts_set: set[str] = set()
     for r in base:
@@ -375,11 +569,13 @@ def _filtrar_y_agregar(
             continue
         if tm_f == "devoluciones" and not r["es_devolucion"]:
             continue
+        if solo_asesores_rep and r["canal"] == "MOSTRADOR" and not r.get("es_asesor_repuestos"):
+            continue
         if q_f:
             hay = (
                 f"{r['codigo_repuesto']} {r['descripcion_repuesto']} {r['numero_parte']} "
-                f"{r['linea']} {r['doc_label']} {r['doc_ref']} {r['almacen_cod']} {r['almacen']} "
-                f"{r['cc_desc']} {r['cliente']} {r['solicitante']} {r['comentario']}"
+                f"{r['linea']} {r['nro_factura']} {r['comprobante_id']} {r['doc_label']} {r['doc_ref']} "
+                f"{r['almacen_cod']} {r['almacen']} {r['cc_desc']} {r['cliente']} {r['solicitante']} {r['comentario']}"
             ).lower()
             if q_f not in hay:
                 continue
@@ -391,19 +587,20 @@ def _filtrar_y_agregar(
     und_dev = 0.0
     usd_sal = 0.0
     usd_dev = 0.0
+    costo_net = 0.0
     est_cnt = 0
 
-    por_canal_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"docs": set(), "lineas": 0, "und": 0.0, "usd": 0.0, "dev_und": 0.0})
-    por_sede_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"almacen": "", "zona": "", "docs": set(), "und": 0.0, "usd": 0.0, "mostrador": 0.0, "taller": 0.0, "pdi": 0.0, "siniestros": 0.0})
+    por_canal_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"docs": set(), "lineas": 0, "und": 0.0, "usd": 0.0, "costo": 0.0, "dev_und": 0.0})
+    por_sede_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"almacen": "", "zona": "", "docs": set(), "und": 0.0, "usd": 0.0, "costo": 0.0, "mostrador": 0.0, "taller": 0.0, "pdi": 0.0, "siniestros": 0.0})
     por_dia_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {"mostrador": 0.0, "taller": 0.0, "pdi": 0.0, "siniestros": 0.0, "otros": 0.0, "und": 0.0, "usd": 0.0})
     por_sku_acc: dict[str, dict[str, Any]] = defaultdict(lambda: {
         "sku": "", "descripcion": "", "nro_parte": "", "linea": "", "unidad": "UND",
         "canales": set(), "sedes": set(), "docs": set(),
-        "und_sal": 0.0, "und_dev": 0.0, "und_net": 0.0, "usd_net": 0.0,
+        "und_sal": 0.0, "und_dev": 0.0, "und_net": 0.0, "usd_net": 0.0, "costo_net": 0.0,
     })
 
     for r in filtrados:
-        docs_set.add(r["doc_label"])
+        docs_set.add(r["nro_factura"] or r["doc_label"])
         sk = r["codigo_repuesto"]
         if sk:
             skus_set.add(sk)
@@ -413,15 +610,17 @@ def _filtrar_y_agregar(
         else:
             und_sal += r["cantidad_abs"]
             usd_sal += abs(r["valorizado_usd"])
+        costo_net += r["costo_usd"]
         if r["valor_estimado"]:
             est_cnt += 1
 
         ck = r["canal"]
         bc = por_canal_acc[ck]
-        bc["docs"].add(r["doc_label"])
+        bc["docs"].add(r["nro_factura"] or r["doc_label"])
         bc["lineas"] += 1
         bc["und"] += r["cantidad"]
         bc["usd"] += r["valorizado_usd"]
+        bc["costo"] += r["costo_usd"]
         if r["es_devolucion"]:
             bc["dev_und"] += r["cantidad_abs"]
 
@@ -429,9 +628,10 @@ def _filtrar_y_agregar(
         bs = por_sede_acc[ak]
         bs["almacen"] = r["almacen"]
         bs["zona"] = r["zona"]
-        bs["docs"].add(r["doc_label"])
+        bs["docs"].add(r["nro_factura"] or r["doc_label"])
         bs["und"] += r["cantidad"]
         bs["usd"] += r["valorizado_usd"]
+        bs["costo"] += r["costo_usd"]
         if ck == "MOSTRADOR":
             bs["mostrador"] += r["cantidad"]
         elif ck == "TALLER":
@@ -465,13 +665,14 @@ def _filtrar_y_agregar(
             bsk["unidad"] = r["unidad"]
             bsk["canales"].add(CANAL_LABEL.get(ck, ck))
             bsk["sedes"].add(r["almacen_cod"])
-            bsk["docs"].add(r["doc_label"])
+            bsk["docs"].add(r["nro_factura"] or r["doc_label"])
             if r["es_devolucion"]:
                 bsk["und_dev"] += r["cantidad_abs"]
             else:
                 bsk["und_sal"] += r["cantidad_abs"]
             bsk["und_net"] += r["cantidad"]
             bsk["usd_net"] += r["valorizado_usd"]
+            bsk["costo_net"] += r["costo_usd"]
 
     por_canal = []
     for ck in CANALES_ORDEN:
@@ -486,6 +687,7 @@ def _filtrar_y_agregar(
             "und": round(v["und"], 2),
             "dev_und": round(v["dev_und"], 2),
             "usd": round(v["usd"], 2) if ver_costos else None,
+            "costo_usd": round(v["costo"], 2) if ver_costos else None,
         })
 
     por_sede = sorted(
@@ -501,6 +703,7 @@ def _filtrar_y_agregar(
                 "pdi": round(v["pdi"], 2),
                 "siniestros": round(v["siniestros"], 2),
                 "usd": round(v["usd"], 2) if ver_costos else None,
+                "costo_usd": round(v["costo"], 2) if ver_costos else None,
             }
             for k, v in por_sede_acc.items()
         ],
@@ -536,6 +739,7 @@ def _filtrar_y_agregar(
                 "und_dev": round(v["und_dev"], 2),
                 "und_net": round(v["und_net"], 2),
                 "usd_net": round(v["usd_net"], 2) if ver_costos else None,
+                "costo_net": round(v["costo_net"], 2) if ver_costos else None,
             }
             for v in por_sku_acc.values()
         ],
@@ -552,6 +756,10 @@ def _filtrar_y_agregar(
         "usd_salidas": round(usd_sal, 2) if ver_costos else None,
         "usd_devoluciones": round(usd_dev, 2) if ver_costos else None,
         "usd_neto": round(usd_sal - usd_dev, 2) if ver_costos else None,
+        "costo_neto_usd": round(costo_net, 2) if ver_costos else None,
+        "mostrador_asesores_rep_usd": round(mos_ases_usd, 2) if ver_costos else None,
+        "mostrador_otros_usd": round(mos_otros_usd, 2) if ver_costos else None,
+        "mostrador_total_usd": round(mos_total_usd, 2) if ver_costos else None,
         "lineas_valor_estimado": est_cnt,
     }
 
@@ -572,6 +780,7 @@ def api_listar_salidas_diarias(
     almacen: str = "",
     linea: str = "",
     tipo_mov: str = Query("todos"),
+    solo_asesores_rep: int = Query(0, ge=0, le=1),
     q: str = "",
     solo_repuestos: int = Query(1, ge=0, le=1),
     forzar: int = Query(0, ge=0, le=1),
@@ -595,6 +804,7 @@ def api_listar_salidas_diarias(
         almacen=almacen,
         linea=linea,
         tipo_mov=tipo_mov,
+        solo_asesores_rep=bool(solo_asesores_rep),
         q=q,
         zona_jefe=zj,
         ver_costos=ver_costos,
@@ -608,6 +818,7 @@ def api_listar_salidas_diarias(
             cp = dict(r)
             cp.pop("pu_usd", None)
             cp.pop("valorizado_usd", None)
+            cp.pop("costo_usd", None)
             items_out.append(cp)
 
     return {
@@ -637,6 +848,7 @@ def api_exportar_salidas_diarias_xlsx(
     almacen: str = "",
     linea: str = "",
     tipo_mov: str = Query("todos"),
+    solo_asesores_rep: int = Query(0, ge=0, le=1),
     q: str = "",
     solo_repuestos: int = Query(1, ge=0, le=1),
     scope: DataScope = Depends(get_data_scope),
@@ -664,6 +876,7 @@ def api_exportar_salidas_diarias_xlsx(
         almacen=almacen,
         linea=linea,
         tipo_mov=tipo_mov,
+        solo_asesores_rep=bool(solo_asesores_rep),
         q=q,
         zona_jefe=zj,
         ver_costos=ver_costos,
@@ -673,76 +886,76 @@ def api_exportar_salidas_diarias_xlsx(
     wb = xlsxwriter.Workbook(output, {"in_memory": True, "strings_to_urls": False})
     fmts = _crear_formatos_corporativos(wb)
 
+    # Formatos NUMERICOS LIMPIOS (sin simbolo '$' en la celda, tal como solicito el usuario)
     f_hdr = fmts["hdr_center"]
-    f_dev = wb.add_format({"font_name": "Calibri", "font_size": 9, "bg_color": "#FFF1F2", "font_color": "#BE123C", "border": 1, "border_color": "#FECDD3", "valign": "vcenter"})
-    f_dev_num = wb.add_format({"font_name": "Calibri", "font_size": 9, "bg_color": "#FFF1F2", "font_color": "#BE123C", "border": 1, "border_color": "#FECDD3", "num_format": "#,##0.00", "align": "right", "valign": "vcenter"})
-    f_dev_usd = wb.add_format({"font_name": "Calibri", "font_size": 9, "bg_color": "#FFF1F2", "font_color": "#BE123C", "border": 1, "border_color": "#FECDD3", "num_format": "$#,##0.00", "align": "right", "valign": "vcenter"})
     f_ctr = wb.add_format({"font_name": "Calibri", "font_size": 9, "align": "center", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0"})
     f_ctr_z = wb.add_format({"font_name": "Calibri", "font_size": 9, "align": "center", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0", "bg_color": "#F8FAFC"})
     f_txt = wb.add_format({"font_name": "Calibri", "font_size": 9, "align": "left", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0"})
     f_txt_z = wb.add_format({"font_name": "Calibri", "font_size": 9, "align": "left", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0", "bg_color": "#F8FAFC"})
-    f_dec = wb.add_format({"font_name": "Calibri", "font_size": 9, "num_format": "#,##0.00", "align": "right", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0"})
-    f_dec_z = wb.add_format({"font_name": "Calibri", "font_size": 9, "num_format": "#,##0.00", "align": "right", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0", "bg_color": "#F8FAFC"})
-    f_usd = wb.add_format({"font_name": "Calibri", "font_size": 9, "num_format": "$#,##0.00", "align": "right", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0"})
-    f_usd_z = wb.add_format({"font_name": "Calibri", "font_size": 9, "num_format": "$#,##0.00", "align": "right", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0", "bg_color": "#F8FAFC"})
+    f_num = wb.add_format({"font_name": "Calibri", "font_size": 9, "num_format": "#,##0.00", "align": "right", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0"})
+    f_num_z = wb.add_format({"font_name": "Calibri", "font_size": 9, "num_format": "#,##0.00", "align": "right", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0", "bg_color": "#F8FAFC"})
+    f_num_4 = wb.add_format({"font_name": "Calibri", "font_size": 9, "num_format": "#,##0.0000", "align": "right", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0"})
+    f_num_4z = wb.add_format({"font_name": "Calibri", "font_size": 9, "num_format": "#,##0.0000", "align": "right", "valign": "vcenter", "border": 1, "border_color": "#E2E8F0", "bg_color": "#F8FAFC"})
+    f_dev = wb.add_format({"font_name": "Calibri", "font_size": 9, "bg_color": "#FFF1F2", "font_color": "#BE123C", "border": 1, "border_color": "#FECDD3", "valign": "vcenter"})
+    f_dev_c = wb.add_format({"font_name": "Calibri", "font_size": 9, "bg_color": "#FFF1F2", "font_color": "#BE123C", "border": 1, "border_color": "#FECDD3", "align": "center", "valign": "vcenter"})
+    f_dev_n = wb.add_format({"font_name": "Calibri", "font_size": 9, "bg_color": "#FFF1F2", "font_color": "#BE123C", "border": 1, "border_color": "#FECDD3", "num_format": "#,##0.00", "align": "right", "valign": "vcenter"})
     f_tot_t = fmts["tot_txt"]
-    f_tot_d = fmts["tot_dec"]
-    f_tot_u = fmts["tot_usd"]
+    f_tot_n = wb.add_format({"font_name": "Calibri", "font_size": 10, "bold": True, "font_color": "#0B192C", "bg_color": "#E0F2FE", "num_format": "#,##0.00", "align": "right", "top": 1, "top_color": "#074F69", "bottom": 6, "bottom_color": "#074F69", "valign": "vcenter"})
 
-    def _init_ws(name: str, color: str, cols: list[tuple[str, int, str]], titulo: str, sub: str, freeze_c: int = 3):
+    sub_txt = f"Rango: {fd.isoformat()} al {fh.isoformat()} | Canal: {canal or 'TODOS'} | Sede/Alm: {almacen or 'TODOS'} | Registros: {len(filtrados):,} | Valores en USD sin IGV (formato numerico limpio)"
+    kpi_banner = (
+        f"Docs: {kpis['total_docs']:,}   ·   SKUs: {kpis['skus_unicos']:,}   ·   "
+        f"Und Netas: {kpis['und_netas']:,.2f}"
+        + (f"   ·   Mostrador Asesores Rep.: {(kpis['mostrador_asesores_rep_usd'] or 0):,.2f}   ·   Mostrador Total: {(kpis['mostrador_total_usd'] or 0):,.2f}   ·   Total General: {(kpis['usd_neto'] or 0):,.2f}" if ver_costos else "")
+    )
+
+    def _init_ws(name: str, color: str, cols: list[tuple[str, int, str]], titulo: str, freeze_c: int = 3):
         ws = wb.add_worksheet(name[:31])
         ws.set_tab_color(color)
         ws.hide_gridlines(2)
         for i, (_, w, _) in enumerate(cols):
             ws.set_column(i, i, w)
-        _escribir_cabecera_ejecutiva(ws, len(cols), titulo, sub, kpi_banner, fmts)
-        ws.set_row(3, 24)
+        _escribir_cabecera_ejecutiva(ws, len(cols), titulo, sub_txt, kpi_banner, fmts)
+        ws.set_row(3, 25)
         for i, (cn, _, _) in enumerate(cols):
             ws.write(3, i, cn, f_hdr)
         ws.freeze_panes(4, freeze_c)
         return ws
 
-    sub_txt = f"Rango: {fd.isoformat()} al {fh.isoformat()} | Canal: {canal or 'TODOS'} | Sede/Alm: {almacen or 'TODOS'} | Registros: {len(filtrados):,} | Valorizado costo USD sin IGV (Spring ERP en vivo)"
-    kpi_banner = (
-        f"Docs: {kpis['total_docs']:,}   ·   SKUs: {kpis['skus_unicos']:,}   ·   "
-        f"Salidas: {kpis['und_salidas']:,.2f} und   ·   Devol.: -{kpis['und_devoluciones']:,.2f} und   ·   "
-        f"Neto: {kpis['und_netas']:,.2f} und"
-        + (f"   ·   Valorizado Neto: ${(kpis['usd_neto'] or 0):,.2f} USD" if ver_costos else "")
-    )
-
-    # HOJA 1: DETALLE DIARIO
+    # HOJA 1: DETALLE COMPLETO DE ITEMS + NRO FACTURA
     cols1 = [
-        ("Fecha", 12, "ctr"),
-        ("Hora", 8, "ctr"),
+        ("Fecha", 11, "ctr"),
+        ("Hora", 7, "ctr"),
         ("Canal", 16, "ctr"),
         ("Mov.", 11, "ctr"),
-        ("Tx", 6, "ctr"),
-        ("Documento", 14, "ctr"),
-        ("Doc. Ref / OT", 15, "ctr"),
+        ("Tipo", 6, "ctr"),
+        ("Nro Factura / Comp.", 17, "ctr"),
+        ("ID Comp.", 10, "ctr"),
+        ("Doc. Ref / Pedido / OT", 17, "ctr"),
         ("Código (SKU)", 18, "txt"),
-        ("Nombre del Repuesto", 40, "txt"),
-        ("Nro Parte", 18, "txt"),
+        ("Nombre del Repuesto", 42, "txt"),
+        ("Nro Parte", 17, "txt"),
         ("Línea", 20, "txt"),
-        ("Und", 7, "ctr"),
-        ("Cantidad Neta", 13, "dec"),
+        ("Cantidad Neta", 13, "num"),
     ]
     if ver_costos:
         cols1.extend([
-            ("Costo Unit. USD", 14, "usd"),
-            ("Valorizado USD", 15, "usd"),
-            ("Base Val.", 10, "ctr"),
+            ("Valor Unit.", 12, "num4"),
+            ("Valorizado Neto", 15, "num"),
+            ("Costo USD", 13, "num"),
+            ("Base Valor.", 15, "ctr"),
         ])
     cols1.extend([
-        ("Cód. Almacén", 14, "ctr"),
-        ("Sede / Almacén Salida", 28, "txt"),
+        ("Cód. Sede/Alm", 14, "ctr"),
+        ("Sede / Almacén Salida", 27, "txt"),
         ("Zona", 10, "ctr"),
-        ("Centro Costo / Área", 24, "txt"),
-        ("Cliente / Referencia", 28, "txt"),
-        ("Solicitante / Usuario", 22, "txt"),
-        ("Observaciones", 34, "txt"),
+        ("Asesor Rep.?", 11, "ctr"),
+        ("Vendedor / Solicitante", 24, "txt"),
+        ("Cliente / Área", 30, "txt"),
+        ("Observaciones", 30, "txt"),
     ])
 
-    ws1 = _init_ws("Salidas_Diarias_Detalle", "#0F766E", cols1, "Salidas y Ventas Diarias de Repuestos (Todos los Canales)", sub_txt, freeze_c=3)
+    ws1 = _init_ws("Salidas_Diarias_Detalle", "#0F766E", cols1, "Detalle Diario de Ventas y Salidas de Repuestos (Con Factura)", freeze_c=6)
     r_idx = 4
     rows_xl = filtrados[:30000]
     for idx, it in enumerate(rows_xl):
@@ -750,25 +963,34 @@ def api_exportar_salidas_diarias_xlsx(
         es_d = it["es_devolucion"]
         vals = [
             it["fecha"], it["hora"], it["canal_lbl"], it["tipo_mov"], it["trans_cod"],
-            it["doc_label"], it["doc_ref"], it["codigo_repuesto"], it["descripcion_repuesto"],
-            it["numero_parte"], it["linea"], it["unidad"], it["cantidad"],
+            it["nro_factura"] or it["doc_label"], it["comprobante_id"], it["doc_ref"],
+            it["codigo_repuesto"], it["descripcion_repuesto"], it["numero_parte"], it["linea"],
+            float(it["cantidad"]),
         ]
         if ver_costos:
-            vals.extend([it["pu_usd"], it["valorizado_usd"], "Est. Mast" if it["valor_estimado"] else "Contable"])
+            vals.extend([
+                float(it["pu_usd"]),
+                float(it["valorizado_usd"]),
+                float(it["costo_usd"]),
+                it.get("base_valor", ""),
+            ])
         vals.extend([
-            it["almacen_cod"], it["almacen"], it["zona"], it["cc_desc"],
-            it["cliente"], it["solicitante"] or it["usuario"], it["comentario"],
+            it["almacen_cod"], it["almacen"], it["zona"],
+            "SI" if it.get("es_asesor_repuestos") else ("NO" if it["canal"] == "MOSTRADOR" else "-"),
+            it["solicitante"] or it["usuario"],
+            it["cliente"] or it["cc_desc"],
+            it["comentario"],
         ])
         for ci, v in enumerate(vals):
             ct = cols1[ci][2]
             if es_d:
-                fmt = f_dev_usd if ct == "usd" else (f_dev_num if ct == "dec" else f_dev)
+                fmt = f_dev_n if ct in ("num", "num4") else (f_dev_c if ct == "ctr" else f_dev)
             elif ct == "ctr":
                 fmt = f_ctr_z if z else f_ctr
-            elif ct == "dec":
-                fmt = f_dec_z if z else f_dec
-            elif ct == "usd":
-                fmt = f_usd_z if z else f_usd
+            elif ct == "num":
+                fmt = f_num_z if z else f_num
+            elif ct == "num4":
+                fmt = f_num_4z if z else f_num_4
             else:
                 fmt = f_txt_z if z else f_txt
             ws1.write(r_idx, ci, v, fmt)
@@ -779,43 +1001,83 @@ def api_exportar_salidas_diarias_xlsx(
         for ci, (cname, _, ct) in enumerate(cols1):
             if ci == 0:
                 ws1.write(r_idx, ci, "TOTAL", f_tot_t)
-            elif ci == 8:
+            elif ci == 9:
                 ws1.write(r_idx, ci, f"{len(rows_xl):,} líneas", f_tot_t)
-            elif cname == "Cantidad Neta":
+            elif cname in ("Cantidad Neta", "Valorizado Neto", "Costo USD"):
                 cl = xl_col_to_name(ci)
-                ws1.write_formula(r_idx, ci, f"=SUM({cl}5:{cl}{r_idx})", f_tot_d, kpis["und_netas"])
-            elif cname == "Valorizado USD":
-                cl = xl_col_to_name(ci)
-                ws1.write_formula(r_idx, ci, f"=SUM({cl}5:{cl}{r_idx})", f_tot_u, kpis["usd_neto"] or 0.0)
+                ws1.write_formula(r_idx, ci, f"=SUM({cl}5:{cl}{r_idx})", f_tot_n)
             else:
                 ws1.write(r_idx, ci, "", f_tot_t)
         ws1.set_row(r_idx, 22)
     ws1.autofilter(3, 0, max(3, r_idx - 1), len(cols1) - 1)
 
-    # HOJA 2: RESUMEN POR SEDE Y CANAL
+    # HOJA 2: CUADRE MOSTRADOR (FACTURADO NETO) Y CANALES
+    cols_c = [("Canal / Concepto", 34, "txt"), ("Docs", 10, "num"), ("Líneas", 10, "num"), ("Und. Netas", 14, "num")]
+    if ver_costos:
+        cols_c.extend([("Valorizado Neto (Num)", 20, "num"), ("Costo USD (Num)", 17, "num")])
+    cols_c.append(("Nota", 40, "txt"))
+    ws_c = _init_ws("Cuadre_Mostrador_y_Canales", "#0284C7", cols_c, "Cuadre Ejecutivo: Mostrador (Facturado Neto) y Salidas Internas", freeze_c=1)
+    rc = 4
+    base_all = raw_rows if not zj else [r for r in raw_rows if r["zona"] == zj]
+    mos_si_rows = [r for r in base_all if r["canal"] == "MOSTRADOR" and r.get("es_asesor_repuestos")]
+    mos_no_rows = [r for r in base_all if r["canal"] == "MOSTRADOR" and not r.get("es_asesor_repuestos")]
+
+    def _w_cuadre(lbl: str, subset: list[dict], nota: str, bold: bool = False):
+        nonlocal rc
+        docs_n = len({r["nro_factura"] or r["doc_label"] for r in subset})
+        und_n = round(sum(r["cantidad"] for r in subset), 2)
+        val_n = round(sum(r["valorizado_usd"] for r in subset), 2)
+        cos_n = round(sum(r["costo_usd"] for r in subset), 2)
+        ft = f_tot_t if bold else f_txt
+        fn = f_tot_n if bold else f_num
+        ws_c.write(rc, 0, lbl, ft)
+        ws_c.write(rc, 1, docs_n, fn)
+        ws_c.write(rc, 2, len(subset), fn)
+        ws_c.write(rc, 3, und_n, fn)
+        ci_n = 4
+        if ver_costos:
+            ws_c.write(rc, 4, val_n, fn)
+            ws_c.write(rc, 5, cos_n, fn)
+            ci_n = 6
+        ws_c.write(rc, ci_n, nota, ft)
+        ws_c.set_row(rc, 20)
+        rc += 1
+
+    _w_cuadre("MOSTRADOR · Asesores Repuestos (SI)", mos_si_rows, "Cuadra con 'Facturado Neto Zona' del Tablero General", bold=True)
+    _w_cuadre("MOSTRADOR · Otros / No Asignados (NO)", mos_no_rows, "Facturas/BV de usuarios fuera de dim_asesores_repuestos")
+    _w_cuadre("TOTAL MOSTRADOR (FA + BV - NC)", mos_si_rows + mos_no_rows, "Venta neta sin IGV (Spring IN_Comprobante)", bold=True)
+    for ck in CANALES_ORDEN:
+        if ck == "MOSTRADOR":
+            continue
+        sub = [r for r in base_all if r["canal"] == ck]
+        if sub:
+            _w_cuadre(f"SALIDA INTERNA · {CANAL_LABEL.get(ck, ck)}", sub, "Valorizado a costo USD sin IGV (MEE - MEI)")
+    _w_cuadre("TOTAL CONSOLIDADO TODOS LOS CANALES", base_all, "Mostrador (Venta Neta) + Internos (Costo USD)", bold=True)
+
+    # HOJA 3: RESUMEN POR SEDE Y CANAL
     cols2 = [
         ("Cód. Almacén", 15, "ctr"),
         ("Sede / Almacén Salida", 30, "txt"),
         ("Zona", 10, "ctr"),
-        ("Docs", 10, "dec"),
-        ("Mostrador (Und)", 15, "dec"),
-        ("Taller (Und)", 13, "dec"),
-        ("PDI (Und)", 12, "dec"),
-        ("Siniestros (Und)", 14, "dec"),
-        ("Total Und. Netas", 16, "dec"),
+        ("Docs", 10, "num"),
+        ("Mostrador (Und)", 15, "num"),
+        ("Taller (Und)", 13, "num"),
+        ("PDI (Und)", 12, "num"),
+        ("Siniestros (Und)", 14, "num"),
+        ("Total Und. Netas", 16, "num"),
     ]
     if ver_costos:
-        cols2.append(("Valorizado USD", 16, "usd"))
-    ws2 = _init_ws("Resumen_Por_Sede", "#2563EB", cols2, "Resumen de Salidas por Sede / Almacén y Canal", sub_txt, freeze_c=2)
+        cols2.extend([("Valorizado Neto", 16, "num"), ("Costo USD", 15, "num")])
+    ws2 = _init_ws("Resumen_Por_Sede", "#2563EB", cols2, "Resumen de Salidas por Sede / Almacén y Canal", freeze_c=2)
     r2 = 4
     for idx, s in enumerate(por_sede):
         z = idx % 2 == 1
         vals = [s["almacen_cod"], s["almacen"], s["zona"], s["docs"], s["mostrador"], s["taller"], s["pdi"], s["siniestros"], s["und"]]
         if ver_costos:
-            vals.append(s["usd"] or 0.0)
+            vals.extend([s["usd"] or 0.0, s["costo_usd"] or 0.0])
         for ci, v in enumerate(vals):
             ct = cols2[ci][2]
-            fmt = (f_ctr_z if z else f_ctr) if ct == "ctr" else ((f_dec_z if z else f_dec) if ct == "dec" else ((f_usd_z if z else f_usd) if ct == "usd" else (f_txt_z if z else f_txt)))
+            fmt = (f_ctr_z if z else f_ctr) if ct == "ctr" else ((f_num_z if z else f_num) if ct == "num" else (f_txt_z if z else f_txt))
             ws2.write(r2, ci, v, fmt)
         ws2.set_row(r2, 18.5)
         r2 += 1
@@ -823,14 +1085,14 @@ def api_exportar_salidas_diarias_xlsx(
         for ci, (cname, _, ct) in enumerate(cols2):
             if ci == 0:
                 ws2.write(r2, ci, "TOTAL", f_tot_t)
-            elif ct in ("dec", "usd"):
+            elif ct == "num":
                 cl = xl_col_to_name(ci)
-                ws2.write_formula(r2, ci, f"=SUM({cl}5:{cl}{r2})", f_tot_u if ct == "usd" else f_tot_d)
+                ws2.write_formula(r2, ci, f"=SUM({cl}5:{cl}{r2})", f_tot_n)
             else:
                 ws2.write(r2, ci, "", f_tot_t)
     ws2.autofilter(3, 0, max(3, r2 - 1), len(cols2) - 1)
 
-    # HOJA 3: RESUMEN POR SKU
+    # HOJA 4: RESUMEN POR SKU
     cols3 = [
         ("Código (SKU)", 18, "txt"),
         ("Nombre del Repuesto", 42, "txt"),
@@ -838,23 +1100,23 @@ def api_exportar_salidas_diarias_xlsx(
         ("Línea", 20, "txt"),
         ("Canales", 24, "txt"),
         ("Sedes / Almacenes", 24, "txt"),
-        ("Docs", 9, "dec"),
-        ("Salidas Und", 13, "dec"),
-        ("Devol. Und", 12, "dec"),
-        ("Neto Und", 13, "dec"),
+        ("Docs", 9, "num"),
+        ("Salidas Und", 13, "num"),
+        ("Devol. Und", 12, "num"),
+        ("Neto Und", 13, "num"),
     ]
     if ver_costos:
-        cols3.append(("Valorizado Neto USD", 17, "usd"))
-    ws3 = _init_ws("Resumen_Por_SKU", "#7C3AED", cols3, "Ranking de Repuestos Consumidos / Vendidos", sub_txt, freeze_c=2)
+        cols3.extend([("Valorizado Neto", 16, "num"), ("Costo USD", 15, "num")])
+    ws3 = _init_ws("Resumen_Por_SKU", "#7C3AED", cols3, "Ranking de Repuestos Vendidos / Consumidos", freeze_c=2)
     r3 = 4
-    for idx, s in enumerate(por_sku[:2000]):
+    for idx, s in enumerate(por_sku[:2500]):
         z = idx % 2 == 1
         vals = [s["sku"], s["descripcion"], s["nro_parte"], s["linea"], s["canales"], s["sedes"], s["docs"], s["und_sal"], s["und_dev"], s["und_net"]]
         if ver_costos:
-            vals.append(s["usd_net"] or 0.0)
+            vals.extend([s["usd_net"] or 0.0, s["costo_net"] or 0.0])
         for ci, v in enumerate(vals):
             ct = cols3[ci][2]
-            fmt = (f_dec_z if z else f_dec) if ct == "dec" else ((f_usd_z if z else f_usd) if ct == "usd" else (f_txt_z if z else f_txt))
+            fmt = (f_num_z if z else f_num) if ct == "num" else (f_txt_z if z else f_txt)
             ws3.write(r3, ci, v, fmt)
         ws3.set_row(r3, 18.5)
         r3 += 1
@@ -862,9 +1124,9 @@ def api_exportar_salidas_diarias_xlsx(
         for ci, (cname, _, ct) in enumerate(cols3):
             if ci == 0:
                 ws3.write(r3, ci, "TOTAL", f_tot_t)
-            elif cname in ("Salidas Und", "Devol. Und", "Neto Und", "Valorizado Neto USD"):
+            elif cname in ("Salidas Und", "Devol. Und", "Neto Und", "Valorizado Neto", "Costo USD"):
                 cl = xl_col_to_name(ci)
-                ws3.write_formula(r3, ci, f"=SUM({cl}5:{cl}{r3})", f_tot_u if ct == "usd" else f_tot_d)
+                ws3.write_formula(r3, ci, f"=SUM({cl}5:{cl}{r3})", f_tot_n)
             else:
                 ws3.write(r3, ci, "", f_tot_t)
     ws3.autofilter(3, 0, max(3, r3 - 1), len(cols3) - 1)

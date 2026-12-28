@@ -476,6 +476,10 @@
     const vAct = (typeof vistaActual !== 'undefined') ? vistaActual : 'general';
 
     // 2. Modulos con exportadores dedicados sin limite de paginacion/DOM
+    const salPanel = document.getElementById('panel-salidas-diarias');
+    if ((vAct === 'salidas_diarias' || (salPanel && !salPanel.classList.contains('hidden'))) && typeof window.exportarSalidasDiariasExcel === 'function') {
+      return await window.exportarSalidasDiariasExcel();
+    }
     const transPanel = document.getElementById('panel-transito-almacenes');
     if ((vAct === 'transito_almacenes' || (transPanel && !transPanel.classList.contains('hidden'))) && typeof window.exportarTransitoAlmacenesExcel === 'function') {
       return await window.exportarTransitoAlmacenesExcel();
