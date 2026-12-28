@@ -627,10 +627,10 @@ def _filtrar_y_agregar(
         if r["linea"]:
             lin_opts_set.add(r["linea"])
 
+    # Base sin filtro de canal -> alimenta la Tabla Global de Segmentacion (siempre muestra todos los canales)
+    base_sin_canal: list[dict[str, Any]] = []
     filtrados: list[dict[str, Any]] = []
     for r in base:
-        if c_f and r["canal"] != c_f:
-            continue
         if a_f and r["almacen_cod"].upper() != a_f:
             continue
         if l_f and r["linea"].upper() != l_f:
@@ -649,7 +649,74 @@ def _filtrar_y_agregar(
             ).lower()
             if q_f not in hay:
                 continue
+        base_sin_canal.append(r)
+        if c_f and r["canal"] != c_f:
+            continue
         filtrados.append(r)
+
+    # Tabla Global de Segmentacion por Canal (sobre base_sin_canal)
+    g_acc: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"docs": set(), "skus": set(), "lineas": 0, "und_sal": 0.0, "und_dev": 0.0, "und": 0.0, "val": 0.0, "costo": 0.0}
+    )
+    g_docs_all: set[str] = set()
+    g_skus_all: set[str] = set()
+    for r in base_sin_canal:
+        ck = r["canal"]
+        gb = g_acc[ck]
+        dk_doc = r["nro_factura"] or r["doc_label"]
+        gb["docs"].add(dk_doc)
+        g_docs_all.add(dk_doc)
+        if r["codigo_repuesto"]:
+            gb["skus"].add(r["codigo_repuesto"])
+            g_skus_all.add(r["codigo_repuesto"])
+        gb["lineas"] += 1
+        if r["es_devolucion"]:
+            gb["und_dev"] += r["cantidad_abs"]
+        else:
+            gb["und_sal"] += r["cantidad_abs"]
+        gb["und"] += r["cantidad"]
+        gb["val"] += r["valorizado_usd"]
+        gb["costo"] += r["costo_usd"]
+
+    g_tot_und = sum(v["und"] for v in g_acc.values())
+    g_tot_val = sum(v["val"] for v in g_acc.values())
+    g_tot_costo = sum(v["costo"] for v in g_acc.values())
+    g_tot_lineas = sum(v["lineas"] for v in g_acc.values())
+    g_tot_sal = sum(v["und_sal"] for v in g_acc.values())
+    g_tot_dev = sum(v["und_dev"] for v in g_acc.values())
+
+    resumen_global_canales = []
+    for ck in CANALES_ORDEN:
+        if ck not in g_acc:
+            continue
+        v = g_acc[ck]
+        es_fact = ck in ("MOSTRADOR", "TALLER_FACT")
+        resumen_global_canales.append({
+            "canal": ck,
+            "label": CANAL_LABEL.get(ck, ck),
+            "base_tipo": "Venta Fact. (sin IGV)" if es_fact else "Costo OT (MEE−MEI)",
+            "docs": len(v["docs"]),
+            "skus": len(v["skus"]),
+            "lineas": v["lineas"],
+            "und_sal": round(v["und_sal"], 2),
+            "und_dev": round(v["und_dev"], 2),
+            "und": round(v["und"], 2),
+            "pct_und": round(v["und"] * 100.0 / g_tot_und, 1) if g_tot_und > 0 else 0.0,
+            "val_usd": round(v["val"], 2) if ver_costos else None,
+            "costo_usd": round(v["costo"], 2) if ver_costos else None,
+            "pct_costo": round(v["costo"] * 100.0 / g_tot_costo, 1) if (ver_costos and g_tot_costo > 0) else 0.0,
+        })
+
+    total_global_canales = {
+        "docs": len(g_docs_all),
+        "skus": len(g_skus_all),
+        "lineas": g_tot_lineas,
+        "und_sal": round(g_tot_sal, 2),
+        "und_dev": round(g_tot_dev, 2),
+        "und": round(g_tot_und, 2),
+        "val_usd": round(g_tot_val, 2) if ver_costos else None,
+        "costo_usd": round(g_tot_costo, 2) if ver_costos else None,
+    }
 
     docs_set: set[str] = set()
     skus_set: set[str] = set()
@@ -831,6 +898,8 @@ def _filtrar_y_agregar(
         "mostrador_otros_usd": round(mos_otros_usd, 2) if ver_costos else None,
         "mostrador_total_usd": round(mos_total_usd, 2) if ver_costos else None,
         "lineas_valor_estimado": est_cnt,
+        "resumen_global_canales": resumen_global_canales,
+        "total_global_canales": total_global_canales,
     }
 
     filtros = {

@@ -83,19 +83,21 @@
     return Boolean(u.permisos && u.permisos.exportar);
   }
 
+  const CANAL_STYLE = {
+    MOSTRADOR: { bg: '#e0f2fe', fg: '#0369a1', bd: '#bae6fd', bar: '#0284c7' },
+    TALLER_FACT: { bg: '#cffafe', fg: '#0e7490', bd: '#a5f3fc', bar: '#0891b2' },
+    TALLER: { bg: '#e0e7ff', fg: '#3730a3', bd: '#c7d2fe', bar: '#4f46e5' },
+    PDI: { bg: '#f3e8ff', fg: '#6b21a8', bd: '#e9d5ff', bar: '#9333ea' },
+    SINIESTROS: { bg: '#ffe4e6', fg: '#be123c', bd: '#fecdd3', bar: '#e11d48' },
+    GARANTIA: { bg: '#fef3c7', fg: '#92400e', bd: '#fde68a', bar: '#d97706' },
+    PROYECTOS: { bg: '#ccfbf1', fg: '#115e59', bd: '#99f6e4', bar: '#0d9488' },
+    'OTROS OT': { bg: '#f1f5f9', fg: '#334155', bd: '#cbd5e1', bar: '#64748b' },
+  };
+
   function _badgeCanal(canal, lbl) {
     const c = String(canal || '').toUpperCase();
-    const map = {
-      MOSTRADOR: 'bg-sky-50 text-sky-800 border-sky-200',
-      TALLER_FACT: 'bg-cyan-50 text-cyan-800 border-cyan-200',
-      TALLER: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-      PDI: 'bg-purple-50 text-purple-800 border-purple-200',
-      SINIESTROS: 'bg-rose-50 text-rose-700 border-rose-200',
-      GARANTIA: 'bg-amber-50 text-amber-800 border-amber-200',
-      PROYECTOS: 'bg-teal-50 text-teal-800 border-teal-200',
-    };
-    const cls = map[c] || 'bg-slate-100 text-slate-700 border-slate-200';
-    return `<span class="inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold whitespace-nowrap ${cls}">${_esc(lbl || c)}</span>`;
+    const st = CANAL_STYLE[c] || CANAL_STYLE['OTROS OT'];
+    return `<span style="background:${st.bg};color:${st.fg};border:1px solid ${st.bd};" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold whitespace-nowrap"><span style="width:6px;height:6px;border-radius:999px;background:${st.bar};display:inline-block;"></span>${_esc(lbl || c)}</span>`;
   }
 
   function _authHeaders() {
@@ -147,6 +149,25 @@
         <!-- KPIs Pasteles -->
         <div id="sd-kpis" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 mt-3"></div>
 
+        <!-- TABLA 1: RESUMEN GLOBAL Y SEGMENTACIÓN POR CANAL -->
+        <div id="sd-seg-card" class="mt-3.5 rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden bg-white">
+          <div class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80" style="background:linear-gradient(90deg,#f8fafc 0%,#f0fdfa 100%);">
+            <div class="flex items-center gap-2">
+              <span style="width:8px;height:8px;border-radius:999px;background:#0f766e;display:inline-block;"></span>
+              <h3 class="text-xs sm:text-[13px] font-extrabold text-slate-900 tracking-tight">Resumen Global de Repuestos y Segmentación por Canal</h3>
+              <span class="text-[10.5px] text-slate-500 hidden sm:inline">· Clic en cualquier fila para filtrar el detalle abajo</span>
+            </div>
+            <div id="sd-seg-badge" class="text-[11px] font-semibold text-slate-600"></div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[11.5px]">
+              <thead id="sd-seg-thead" style="background:#0f172a;color:#e2e8f0;" class="uppercase text-[10px] tracking-wider"></thead>
+              <tbody id="sd-seg-tbody" class="divide-y divide-slate-100"></tbody>
+              <tfoot id="sd-seg-tfoot"></tfoot>
+            </table>
+          </div>
+        </div>
+
         <!-- Controles y Filtros -->
         <div class="mt-4 space-y-2.5">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -193,16 +214,16 @@
           </div>
         </div>
 
-        <!-- Tabla -->
-        <div class="mt-3 border border-slate-200 rounded-xl overflow-hidden bg-white">
-          <div id="sd-table-info" class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600"></div>
-          <div class="overflow-x-auto">
+        <!-- TABLA 2: DETALLE / SKU / SEDE -->
+        <div class="mt-3.5 rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden bg-white">
+          <div id="sd-table-info" class="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600" style="background:#f8fafc;"></div>
+          <div class="overflow-x-auto" style="max-height:62vh;">
             <table class="w-full text-[11.5px]">
-              <thead id="sd-thead" class="bg-slate-100/90 text-slate-700 uppercase text-[10px] tracking-wider sticky top-0"></thead>
+              <thead id="sd-thead" style="background:#0f172a;color:#e2e8f0;" class="uppercase text-[10px] tracking-wider sticky top-0 z-10"></thead>
               <tbody id="sd-tbody" class="divide-y divide-slate-100"></tbody>
             </table>
           </div>
-          <div id="sd-paginacion" class="px-3 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]"></div>
+          <div id="sd-paginacion" class="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]"></div>
         </div>
       </div>
     `;
@@ -358,6 +379,7 @@
 
       _renderFiltros(data);
       _renderKpis(data);
+      _renderTablaSegmentacion(data);
       _renderTabla();
     } catch (err) {
       if (err && err.name === 'AbortError') return;
@@ -381,21 +403,24 @@
     }
     const pillsEl = document.getElementById('sd-canal-pills');
     if (pillsEl) {
+      const segRows = (data.kpis && data.kpis.resumen_global_canales) || data.por_canal || [];
+      const totGlobal = (data.kpis && data.kpis.total_global_canales) || { lineas: data.kpis?.total_lineas || 0 };
       const byC = {};
-      (data.por_canal || []).forEach(c => { byC[c.canal] = c; });
-      const todosCls = !_canalSel
-        ? 'bg-slate-900 text-white border-slate-900'
-        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50';
-      let html = `<button type="button" data-sd-canal="" class="sd-canal-pill px-2.5 py-1 rounded-full border text-[11px] font-bold transition ${todosCls}">Todos (${(data.kpis?.total_lineas || 0).toLocaleString('en-US')})</button>`;
+      segRows.forEach(c => { byC[c.canal] = c; });
+      const stTodos = !_canalSel
+        ? 'background:#0f172a;color:#ffffff;border:1px solid #0f172a;'
+        : 'background:#ffffff;color:#334155;border:1px solid #cbd5e1;';
+      let html = `<button type="button" data-sd-canal="" style="${stTodos}" class="sd-canal-pill px-3 py-1 rounded-full text-[11px] font-bold transition shadow-sm">Todos (${(totGlobal.lineas || 0).toLocaleString('en-US')})</button>`;
       (f.canales || []).forEach(c => {
         const info = byC[c.codigo];
         if (!info && _canalSel !== c.codigo) return;
         const act = _canalSel === c.codigo;
-        const cls = act
-          ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
-          : 'bg-white text-slate-700 border-slate-200 hover:bg-teal-50';
+        const cs = CANAL_STYLE[c.codigo] || CANAL_STYLE['OTROS OT'];
+        const stBtn = act
+          ? `background:${cs.bar};color:#ffffff;border:1px solid ${cs.bar};box-shadow:0 2px 6px rgba(15,23,42,.18);`
+          : `background:${cs.bg};color:${cs.fg};border:1px solid ${cs.bd};`;
         const cntTxt = info ? `${_fmtCant(info.und)} und.` : '0';
-        html += `<button type="button" data-sd-canal="${_esc(c.codigo)}" class="sd-canal-pill px-2.5 py-1 rounded-full border text-[11px] font-bold transition ${cls}">${_esc(c.label)} <span class="opacity-75 font-semibold">· ${cntTxt}</span></button>`;
+        html += `<button type="button" data-sd-canal="${_esc(c.codigo)}" style="${stBtn}" class="sd-canal-pill px-3 py-1 rounded-full text-[11px] font-bold transition">${_esc(c.label)} <span style="opacity:.85;font-weight:600;">· ${cntTxt}</span></button>`;
       });
       pillsEl.innerHTML = html;
       pillsEl.querySelectorAll('.sd-canal-pill').forEach(btn => {
@@ -467,6 +492,115 @@
         'bg-rose-50/70', 'border-rose-200/80', 'text-rose-800'
       ),
     ].join('');
+  }
+
+  function _renderTablaSegmentacion(data) {
+    const thead = document.getElementById('sd-seg-thead');
+    const tbody = document.getElementById('sd-seg-tbody');
+    const tfoot = document.getElementById('sd-seg-tfoot');
+    const badge = document.getElementById('sd-seg-badge');
+    if (!thead || !tbody || !tfoot) return;
+
+    const vc = Boolean(data.ver_costos);
+    const rows = (data.kpis && data.kpis.resumen_global_canales) || [];
+    const tot = (data.kpis && data.kpis.total_global_canales) || {};
+
+    if (badge) {
+      badge.innerHTML = _canalSel
+        ? `Filtro activo: ${_badgeCanal(_canalSel, CANAL_STYLE[_canalSel] ? _canalSel : _canalSel)} <button type="button" id="sd-seg-clear" style="margin-left:6px;color:#0f766e;text-decoration:underline;font-weight:700;">Ver todos</button>`
+        : `<span>${rows.length} canales · ${(tot.docs || 0).toLocaleString('en-US')} docs · ${(tot.skus || 0).toLocaleString('en-US')} SKUs</span>`;
+      document.getElementById('sd-seg-clear')?.addEventListener('click', () => {
+        _canalSel = '';
+        _paginaActual = 1;
+        cargarSalidasDiarias(false);
+      });
+    }
+
+    thead.innerHTML = `
+      <tr>
+        <th class="px-3.5 py-2.5 text-left font-bold">Canal / Segmento</th>
+        <th class="px-3 py-2.5 text-left font-bold">Base</th>
+        <th class="px-3 py-2.5 text-right font-bold">Docs</th>
+        <th class="px-3 py-2.5 text-right font-bold">Ítems</th>
+        <th class="px-3 py-2.5 text-right font-bold">SKUs</th>
+        <th class="px-3 py-2.5 text-right font-bold">Und. Netas</th>
+        <th class="px-3 py-2.5 text-left font-bold" style="min-width:130px;">% Unidades</th>
+        ${vc ? '<th class="px-3 py-2.5 text-right font-bold">Valorizado USD</th>' : ''}
+        ${vc ? '<th class="px-3 py-2.5 text-right font-bold">Costo USD</th>' : ''}
+        ${vc ? '<th class="px-3 py-2.5 text-left font-bold" style="min-width:130px;">% Costo</th>' : ''}
+      </tr>
+    `;
+
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="${vc ? 10 : 7}" class="py-6 text-center text-slate-400">Sin movimientos en el rango seleccionado.</td></tr>`;
+      tfoot.innerHTML = '';
+      return;
+    }
+
+    tbody.innerHTML = rows.map((r, idx) => {
+      const cs = CANAL_STYLE[r.canal] || CANAL_STYLE['OTROS OT'];
+      const isAct = _canalSel === r.canal;
+      const rowStyle = isAct
+        ? `background:${cs.bg};box-shadow:inset 4px 0 0 ${cs.bar};`
+        : (idx % 2 === 1 ? 'background:#f8fafc;' : 'background:#ffffff;');
+      const pctU = Math.max(0, Math.min(100, Number(r.pct_und || 0)));
+      const pctC = Math.max(0, Math.min(100, Number(r.pct_costo || 0)));
+      const devSub = r.und_dev > 0 ? `<div class="text-[9.5px] text-rose-600 font-semibold">dev: -${_fmtCant(r.und_dev)}</div>` : '';
+      return `
+        <tr data-seg-canal="${_esc(r.canal)}" style="${rowStyle}cursor:pointer;" class="transition hover:brightness-95">
+          <td class="px-3.5 py-2 whitespace-nowrap">${_badgeCanal(r.canal, r.label)}</td>
+          <td class="px-3 py-2 text-[10.5px] text-slate-500 whitespace-nowrap">${_esc(r.base_tipo)}</td>
+          <td class="px-3 py-2 text-right tabular-nums font-semibold text-slate-700">${(r.docs || 0).toLocaleString('en-US')}</td>
+          <td class="px-3 py-2 text-right tabular-nums text-slate-600">${(r.lineas || 0).toLocaleString('en-US')}</td>
+          <td class="px-3 py-2 text-right tabular-nums text-slate-600">${(r.skus || 0).toLocaleString('en-US')}</td>
+          <td class="px-3 py-2 text-right tabular-nums font-extrabold text-slate-900">${_fmtCant(r.und)}${devSub}</td>
+          <td class="px-3 py-2">
+            <div class="flex items-center gap-2">
+              <div style="flex:1;height:7px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+                <div style="width:${pctU}%;height:100%;background:${cs.bar};border-radius:999px;"></div>
+              </div>
+              <span class="text-[10.5px] font-bold text-slate-700 tabular-nums w-10 text-right">${pctU.toFixed(1)}%</span>
+            </div>
+          </td>
+          ${vc ? `<td class="px-3 py-2 text-right tabular-nums font-extrabold text-slate-900 whitespace-nowrap">${_fmtUsd(r.val_usd)}</td>` : ''}
+          ${vc ? `<td class="px-3 py-2 text-right tabular-nums font-bold text-teal-800 whitespace-nowrap">${_fmtUsd(r.costo_usd)}</td>` : ''}
+          ${vc ? `
+            <td class="px-3 py-2">
+              <div class="flex items-center gap-2">
+                <div style="flex:1;height:7px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+                  <div style="width:${pctC}%;height:100%;background:${cs.bar};border-radius:999px;"></div>
+                </div>
+                <span class="text-[10.5px] font-bold text-slate-700 tabular-nums w-10 text-right">${pctC.toFixed(1)}%</span>
+              </div>
+            </td>
+          ` : ''}
+        </tr>
+      `;
+    }).join('');
+
+    tfoot.innerHTML = `
+      <tr style="background:#e0f2fe;border-top:2px solid #0f766e;color:#0b192c;" class="font-black text-[12px]">
+        <td class="px-3.5 py-2.5 whitespace-nowrap">TOTAL GLOBAL (TODOS LOS CANALES)</td>
+        <td class="px-3 py-2.5 text-[10.5px] font-semibold text-slate-600">Consolidado</td>
+        <td class="px-3 py-2.5 text-right tabular-nums">${(tot.docs || 0).toLocaleString('en-US')}</td>
+        <td class="px-3 py-2.5 text-right tabular-nums">${(tot.lineas || 0).toLocaleString('en-US')}</td>
+        <td class="px-3 py-2.5 text-right tabular-nums">${(tot.skus || 0).toLocaleString('en-US')}</td>
+        <td class="px-3 py-2.5 text-right tabular-nums">${_fmtCant(tot.und || 0)}</td>
+        <td class="px-3 py-2.5 text-right tabular-nums text-[11px]">100.0%</td>
+        ${vc ? `<td class="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">${_fmtUsd(tot.val_usd || 0)}</td>` : ''}
+        ${vc ? `<td class="px-3 py-2.5 text-right tabular-nums text-teal-900 whitespace-nowrap">${_fmtUsd(tot.costo_usd || 0)}</td>` : ''}
+        ${vc ? `<td class="px-3 py-2.5 text-right tabular-nums text-[11px]">100.0%</td>` : ''}
+      </tr>
+    `;
+
+    tbody.querySelectorAll('tr[data-seg-canal]').forEach(tr => {
+      tr.addEventListener('click', () => {
+        const ck = tr.getAttribute('data-seg-canal') || '';
+        _canalSel = (_canalSel === ck) ? '' : ck;
+        _paginaActual = 1;
+        cargarSalidasDiarias(false);
+      });
+    });
   }
 
   function _cuadreText(data) {
@@ -558,7 +692,7 @@
 
     thead.innerHTML = `<tr>${cols.map(c => {
       const arrow = _sortCol === c.k ? (_sortDir === 'asc' ? ' ▲' : ' ▼') : '';
-      return `<th data-sd-sort="${c.k}" class="px-2.5 py-2 font-extrabold cursor-pointer select-none whitespace-nowrap hover:bg-slate-200/60 ${c.cls}">${_esc(c.lbl)}${arrow}</th>`;
+      return `<th data-sd-sort="${c.k}" class="px-3 py-2.5 font-bold cursor-pointer select-none whitespace-nowrap hover:bg-slate-800 transition ${c.cls}">${_esc(c.lbl)}${arrow}</th>`;
     }).join('')}</tr>`;
 
     thead.querySelectorAll('th[data-sd-sort]').forEach(th => {
@@ -617,29 +751,31 @@
         </tr>
       `).join('');
     } else {
-      tbody.innerHTML = pageRows.map(r => {
+      tbody.innerHTML = pageRows.map((r, idx) => {
         const esDev = Boolean(r.es_devolucion);
-        const rowCls = esDev ? 'bg-rose-50/50 hover:bg-rose-50' : 'hover:bg-teal-50/40';
+        const rowStyle = esDev
+          ? 'background:#fff1f2;box-shadow:inset 3px 0 0 #e11d48;'
+          : (idx % 2 === 1 ? 'background:#f8fafc;' : 'background:#ffffff;');
         const areaCli = r.cliente || r.cc_desc || r.solicitante || '';
-        const estBadge = r.valor_estimado ? ' <span class="text-[9px] px-1 rounded bg-amber-100 text-amber-800 font-bold" title="Valorizado con costo promedio maestro (sin cierre contable aún)">Est.</span>' : '';
+        const estBadge = r.valor_estimado ? ' <span style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;" class="text-[9px] px-1.5 py-0.2 rounded font-bold" title="Valorizado con costo promedio maestro (sin cierre contable aún)">Est.</span>' : '';
         return `
-          <tr class="${rowCls}">
-            <td class="px-2.5 py-1.5 whitespace-nowrap font-mono text-[11px] text-slate-700">${_esc(r.fecha)} <span class="text-slate-400 text-[10px]">${_esc(r.hora)}</span></td>
-            <td class="px-2.5 py-1.5 text-center">${_badgeCanal(r.canal, r.canal_lbl)}${esDev ? '<div class="text-[9px] font-extrabold text-rose-600 mt-0.5">DEVOLUCIÓN</div>' : ''}</td>
-            <td class="px-2.5 py-1.5 font-mono font-bold text-slate-900 whitespace-nowrap">${_esc(r.codigo_repuesto)}</td>
-            <td class="px-2.5 py-1.5 text-slate-800 max-w-[270px] truncate" title="${_esc(r.descripcion_repuesto)}">${_esc(r.descripcion_repuesto)}</td>
-            <td class="px-2.5 py-1.5 text-slate-500 whitespace-nowrap text-[10.5px]">${_esc(r.linea)}</td>
-            <td class="px-2.5 py-1.5 text-right tabular-nums font-extrabold ${esDev ? 'text-rose-700' : 'text-slate-900'}">${_fmtCant(r.cantidad)}</td>
-            ${vc ? `<td class="px-2.5 py-1.5 text-right tabular-nums text-slate-600">${_fmtUsd(r.pu_usd)}</td>` : ''}
-            ${vc ? `<td class="px-2.5 py-1.5 text-right tabular-nums font-bold ${esDev ? 'text-rose-700' : 'text-teal-800'} whitespace-nowrap">${_fmtUsd(r.valorizado_usd)}${estBadge}</td>` : ''}
-            <td class="px-2.5 py-1.5 whitespace-nowrap"><span class="font-mono font-bold text-slate-800">${_esc(r.almacen_cod)}</span><div class="text-[9.5px] text-slate-400 truncate max-w-[150px]">${_esc(r.almacen)}</div></td>
-            <td class="px-2.5 py-1.5 whitespace-nowrap font-mono text-[10.5px] text-slate-800">
+          <tr style="${rowStyle}" class="hover:bg-teal-50/60 transition">
+            <td class="px-3 py-2 whitespace-nowrap font-mono text-[11px] text-slate-700">${_esc(r.fecha)} <span class="text-slate-400 text-[10px]">${_esc(r.hora)}</span></td>
+            <td class="px-3 py-2 text-center">${_badgeCanal(r.canal, r.canal_lbl)}${esDev ? '<div class="text-[9px] font-extrabold text-rose-600 mt-0.5">DEVOLUCIÓN</div>' : ''}</td>
+            <td class="px-3 py-2 font-mono font-bold text-sky-900 whitespace-nowrap">${_esc(r.codigo_repuesto)}</td>
+            <td class="px-3 py-2 text-slate-800 font-medium max-w-[280px] truncate" title="${_esc(r.descripcion_repuesto)}">${_esc(r.descripcion_repuesto)}</td>
+            <td class="px-3 py-2 text-slate-500 whitespace-nowrap text-[10.5px]">${_esc(r.linea)}</td>
+            <td class="px-3 py-2 text-right tabular-nums font-extrabold ${esDev ? 'text-rose-700' : 'text-slate-900'}">${_fmtCant(r.cantidad)}</td>
+            ${vc ? `<td class="px-3 py-2 text-right tabular-nums text-slate-600">${_fmtUsd(r.pu_usd)}</td>` : ''}
+            ${vc ? `<td class="px-3 py-2 text-right tabular-nums font-extrabold ${esDev ? 'text-rose-700' : 'text-teal-800'} whitespace-nowrap">${_fmtUsd(r.valorizado_usd)}${estBadge}</td>` : ''}
+            <td class="px-3 py-2 whitespace-nowrap"><span class="font-mono font-bold text-slate-800">${_esc(r.almacen_cod)}</span><div class="text-[9.5px] text-slate-400 truncate max-w-[155px]">${_esc(r.almacen)}</div></td>
+            <td class="px-3 py-2 whitespace-nowrap font-mono text-[10.5px] text-slate-800">
               ${r.nro_factura
-                ? `<span class="font-extrabold text-sky-900">${_esc(r.nro_factura)}</span>${r.es_asesor_repuestos ? '' : ' <span class="text-[8.5px] px-1 rounded bg-slate-200 text-slate-700 font-sans font-bold" title="No asignado a asesor de repuestos">Otro</span>'}`
-                : `<span>${_esc(r.doc_label)}</span>`}
-              ${r.doc_ref ? `<div class="text-[9.5px] text-slate-400">${_esc(r.doc_ref)}</div>` : ''}
+                ? `<span style="background:#f0f9ff;color:#075985;border:1px solid #bae6fd;" class="px-2 py-0.5 rounded-md font-extrabold">${_esc(r.nro_factura)}</span>${r.es_asesor_repuestos ? '' : ' <span class="text-[8.5px] px-1 rounded bg-slate-200 text-slate-700 font-sans font-bold" title="No asignado a asesor de repuestos">Otro</span>'}`
+                : `<span class="text-slate-700 font-semibold">${_esc(r.doc_label)}</span>`}
+              ${r.doc_ref ? `<div class="text-[9.5px] text-slate-400 mt-0.5">${_esc(r.doc_ref)}</div>` : ''}
             </td>
-            <td class="px-2.5 py-1.5 text-[10.5px] text-slate-600 max-w-[210px] truncate" title="${_esc(areaCli)}">${_esc(areaCli)}</td>
+            <td class="px-3 py-2 text-[10.5px] text-slate-600 max-w-[220px] truncate" title="${_esc(areaCli)}">${_esc(areaCli)}</td>
           </tr>
         `;
       }).join('');
