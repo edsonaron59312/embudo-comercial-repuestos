@@ -17,7 +17,6 @@
   let _sortDir = 'desc';
   let _debounceTimer = null;
   let _abortCtrl = null;
-  let _chartDia = null;
 
   function _esc(s) {
     return String(s == null ? '' : s)
@@ -146,19 +145,7 @@
         </div>
 
         <!-- KPIs Pasteles -->
-        <div id="sd-kpis" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 mt-4"></div>
-
-        <!-- Mini Chart ECharts: Salidas diarias por canal -->
-        <div id="sd-chart-wrap" class="mt-4 rounded-xl border border-slate-200/80 bg-slate-50/40 p-3">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
-            <div>
-              <h3 class="text-xs font-extrabold text-slate-800">Demanda Diaria de Repuestos por Canal (Unidades Netas)</h3>
-              <p class="text-[10.5px] text-slate-500">Incluye salidas menos devoluciones (DEV / CEI / MEI). Clic en una barra para filtrar ese día.</p>
-            </div>
-            <span id="sd-chart-note" class="text-[10.5px] text-slate-400"></span>
-          </div>
-          <div id="sd-chart-dia" style="height:210px;width:100%;"></div>
-        </div>
+        <div id="sd-kpis" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 mt-3"></div>
 
         <!-- Controles y Filtros -->
         <div class="mt-4 space-y-2.5">
@@ -371,7 +358,6 @@
 
       _renderFiltros(data);
       _renderKpis(data);
-      _renderChartDia(data);
       _renderTabla();
     } catch (err) {
       if (err && err.name === 'AbortError') return;
@@ -483,54 +469,17 @@
     ].join('');
   }
 
-  function _renderChartDia(data) {
-    const dom = document.getElementById('sd-chart-dia');
-    const note = document.getElementById('sd-chart-note');
-    if (!dom || typeof window.echarts === 'undefined') return;
-    const serie = data.por_dia || [];
-    if (note) {
-      const est = data.kpis?.lineas_valor_estimado || 0;
-      const mRep = data.kpis?.mostrador_asesores_rep_usd;
-      const mTot = data.kpis?.mostrador_total_usd;
-      const cuadre = (mRep != null && mTot != null) ? `Cuadre Mostrador → Asesores Rep.: ${_fmtUsd(mRep)} | Total FA+BV-NC: ${_fmtUsd(mTot)}` : '';
-      note.textContent = cuadre + (est > 0 ? ` · ${est.toLocaleString('en-US')} ítems OT con costo maestro` : '');
+  function _cuadreText(data) {
+    if (!data || !data.kpis) return '';
+    const mRep = data.kpis.mostrador_asesores_rep_usd;
+    const mTot = data.kpis.mostrador_total_usd;
+    const est = data.kpis.lineas_valor_estimado || 0;
+    const parts = [];
+    if (mRep != null && mTot != null) {
+      parts.push(`Cuadre Mostrador → Asesores Rep.: <strong>${_fmtUsd(mRep)}</strong> · Total FA+BV-NC: <strong>${_fmtUsd(mTot)}</strong>`);
     }
-    if (!serie.length) {
-      if (_chartDia) { _chartDia.clear(); }
-      return;
-    }
-    if (!_chartDia) {
-      _chartDia = window.echarts.init(dom);
-      _chartDia.on('click', (params) => {
-        if (params && params.name && /^\d{4}-\d{2}-\d{2}$/.test(params.name)) {
-          _fechaDesde = params.name;
-          _fechaHasta = params.name;
-          const fd = document.getElementById('sd-f-desde');
-          const fh = document.getElementById('sd-f-hasta');
-          if (fd) fd.value = _fechaDesde;
-          if (fh) fh.value = _fechaHasta;
-          _paginaActual = 1;
-          cargarSalidasDiarias(false);
-        }
-      });
-      window.addEventListener('resize', () => { try { _chartDia && _chartDia.resize(); } catch (_) {} });
-    }
-    const labels = serie.map(x => x.fecha);
-    _chartDia.setOption({
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-      legend: { top: 0, textStyle: { fontSize: 11 } },
-      grid: { left: 48, right: 18, top: 30, bottom: 26 },
-      xAxis: { type: 'category', data: labels, axisLabel: { fontSize: 10.5 } },
-      yAxis: { type: 'value', axisLabel: { fontSize: 10.5 } },
-      series: [
-        { name: 'Mostrador', type: 'bar', stack: 'tot', itemStyle: { color: '#0ea5e9' }, data: serie.map(x => x.mostrador) },
-        { name: 'Taller', type: 'bar', stack: 'tot', itemStyle: { color: '#6366f1' }, data: serie.map(x => x.taller) },
-        { name: 'PDI', type: 'bar', stack: 'tot', itemStyle: { color: '#a855f7' }, data: serie.map(x => x.pdi) },
-        { name: 'Siniestros', type: 'bar', stack: 'tot', itemStyle: { color: '#f43f5e' }, data: serie.map(x => x.siniestros) },
-        { name: 'Otros OT', type: 'bar', stack: 'tot', itemStyle: { color: '#94a3b8' }, data: serie.map(x => x.otros) },
-      ],
-    }, true);
-    setTimeout(() => { try { _chartDia && _chartDia.resize(); } catch (_) {} }, 60);
+    if (est > 0) parts.push(`${est.toLocaleString('en-US')} ítems OT con costo maestro`);
+    return parts.join(' · ');
   }
 
   function _sortRows(rows) {
@@ -631,7 +580,8 @@
       const truncTxt = (_vistaModo === 'detalle' && _lastData.truncado)
         ? ` <span class="text-amber-700 font-bold">(mostrando primeros 5,000 de ${_lastData.total_disponible.toLocaleString('en-US')} — descarga Excel para ver todo)</span>`
         : '';
-      info.innerHTML = `<span>Mostrando <strong>${pageRows.length ? (start + 1) : 0}–${start + pageRows.length}</strong> de <strong>${total.toLocaleString('en-US')}</strong> registros.${truncTxt}</span>`;
+      const cNote = _cuadreText(_lastData);
+      info.innerHTML = `<span>Mostrando <strong>${pageRows.length ? (start + 1) : 0}–${start + pageRows.length}</strong> de <strong>${total.toLocaleString('en-US')}</strong> registros.${truncTxt}</span>${cNote ? `<span class="text-[10.5px] text-slate-500">${cNote}</span>` : ''}`;
     }
 
     if (!pageRows.length) {
@@ -779,7 +729,6 @@
       });
       if (navBtn) navBtn.className = clsAct;
       cargarSalidasDiarias(!_lastData);
-      if (_chartDia) setTimeout(() => { try { _chartDia.resize(); } catch (_) {} }, 100);
     } else {
       if (panel) panel.classList.add('hidden');
       if (navBtn) navBtn.className = clsInact;
