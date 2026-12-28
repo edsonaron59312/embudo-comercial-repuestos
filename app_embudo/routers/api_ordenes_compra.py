@@ -8,6 +8,7 @@ from fastapi.responses import Response, StreamingResponse
 
 from app_embudo.core.security import DataScope, get_data_scope, require_roles
 from app_embudo.core.settings import settings
+from app_embudo.core.zona_asesores_scope import coincide_asesor_zona, obtener_zona_jefe_scope
 from app_embudo.integrations.spring_erp import open_spring_connection
 
 router = APIRouter(
@@ -62,13 +63,7 @@ VIA_LABELS = {
 
 
 def _zona_jefe_oc(scope) -> str:
-    if not scope:
-        return ""
-    rol = str(getattr(scope, "rol", "") or "").strip().upper()
-    if rol != "JEFE_ZONA":
-        return ""
-    ubi = str(getattr(scope, "ubi_scope", "") or "").strip().upper()
-    return ubi if ubi in ("SUR", "NORTE") else ""
+    return obtener_zona_jefe_scope(scope)
 
 
 def _map_almacenes_zona_spring(conn) -> dict:
@@ -510,6 +505,8 @@ def _consultar_ordenes_compra_spring(
     dias_i = max(7, min(1825, int(dias_ventana or 365)))
     solo_rep_b = bool(solo_repuestos) and area_f != "LOGISTICA" and "LOGISTICA" not in area_cons_f
     solo_ped_b = bool(solo_con_pedidos)
+    zf = _clean_str(zona_filtro).upper()
+    es_jefe_zona = zf in ("SUR", "NORTE")
 
     t0 = time.perf_counter()
     items = []
@@ -846,6 +843,9 @@ def _consultar_ordenes_compra_spring(
                 continue
             if alm_f and alm_cod.upper() != alm_f:
                 continue
+            # Stock global aduana/transito no tiene creador RQ por asesor -> no exponer a JEFE_ZONA
+            if es_jefe_zona:
+                continue
 
             almacenes_map[alm_cod] = alm_desc
             ped_info = ped_map.get(sku.upper(), {})
@@ -932,6 +932,8 @@ def _consultar_ordenes_compra_spring(
             depto_d = dep_map.get(depto_c, "")
             cc_c = _clean_str(r[11]) or _clean_str(r[12])
             creador_rq = _clean_str(r[13])
+            if es_jefe_zona and not coincide_asesor_zona(creador_rq, zf):
+                continue
             aprobador_rq = _clean_str(r[14])
             comprador_rq = _clean_str(r[15])
             preparador_oc = _clean_str(r[16])
@@ -1252,6 +1254,8 @@ def _consultar_ordenes_compra_spring(
                 item_desc=desc,
             )
 
+            if es_jefe_zona and not coincide_asesor_zona(creador_rq, zf):
+                continue
             if area_f and area_sol != area_f:
                 continue
             if solo_rep_b and _es_no_repuesto_oc(alm_cod, lcod, ldesc):
@@ -1624,6 +1628,7 @@ def api_detalle_orden_compra(
         raise HTTPException(status_code=400, detail="Codigo de documento invalido")
 
     ver_costos = bool(getattr(scope, "ver_costos", False))
+    zona_jefe = _zona_jefe_oc(scope)
     conn = open_spring_connection()
     try:
         cur = conn.cursor()
@@ -1672,6 +1677,8 @@ def api_detalle_orden_compra(
             via_c = _clean_str(cab_rq[2]).upper()
             mon, tc = "EX", 1.0
             creador_rq = _clean_str(cab_rq[11])
+            if zona_jefe and not coincide_asesor_zona(creador_rq, zona_jefe):
+                raise HTTPException(status_code=403, detail="Requisicion fuera del alcance de tus asesores de zona")
             aprobador_rq = _clean_str(cab_rq[12])
             comprador_rq = _clean_str(cab_rq[13])
             preparador_oc = _clean_str(cab_rq[14])
@@ -1810,6 +1817,13 @@ def api_detalle_orden_compra(
             if "/" in req_nro_cab:
                 rqs_oc = {t.strip() for t in req_nro_cab.split("/") if len(t.strip()) >= 6}
                 rq_item_map = _resolver_multi_rq_items_pk(cur, rqs_oc)
+
+            if zona_jefe:
+                _ok_z = coincide_asesor_zona(creador_rq, zona_jefe)
+                if not _ok_z and rq_item_map:
+                    _ok_z = any(coincide_asesor_zona(hit[0], zona_jefe) for hit in rq_item_map.values() if hit)
+                if not _ok_z:
+                    raise HTTPException(status_code=403, detail="Orden de Compra fuera del alcance de tus asesores de zona")
 
             cur.execute(
                 f"""
@@ -1992,6 +2006,7 @@ def api_pdf_orden_compra(
         raise HTTPException(status_code=400, detail="Codigo de documento invalido")
 
     ver_costos = bool(getattr(scope, "ver_costos", False))
+    zona_jefe = _zona_jefe_oc(scope)
     conn = open_spring_connection()
     try:
         cur = conn.cursor()
@@ -2059,6 +2074,8 @@ def api_pdf_orden_compra(
             alm_cod = _clean_str(cr[6])
             depto_c = _clean_str(cr[10])
             creador_rq = _clean_str(cr[12])
+            if zona_jefe and not coincide_asesor_zona(creador_rq, zona_jefe):
+                raise HTTPException(status_code=403, detail="Requisicion fuera del alcance de tus asesores de zona")
             aprobador_rq = _clean_str(cr[13])
             comprador_rq = _clean_str(cr[14])
             preparador_oc = _clean_str(cr[15])
@@ -2256,6 +2273,13 @@ def api_pdf_orden_compra(
                 rqs_oc = {t.strip() for t in req_nro_cab.split("/") if len(t.strip()) >= 6}
                 rq_item_map = _resolver_multi_rq_items_pk(cur, rqs_oc)
 
+            if zona_jefe:
+                _ok_z = coincide_asesor_zona(creador_rq, zona_jefe)
+                if not _ok_z and rq_item_map:
+                    _ok_z = any(coincide_asesor_zona(hit[0], zona_jefe) for hit in rq_item_map.values() if hit)
+                if not _ok_z:
+                    raise HTTPException(status_code=403, detail="Orden de Compra fuera del alcance de tus asesores de zona")
+
             cur.execute(
                 f"""
                 SELECT
@@ -2428,6 +2452,7 @@ def api_exportar_ordenes_compra_xlsx(
             solo_repuestos=bool(solo_repuestos),
             solo_con_pedidos=bool(solo_con_pedidos),
             ver_costos=ver_costos,
+            zona_filtro=_zona_jefe_oc(scope),
         )
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Error exportando reporte: {exc}")

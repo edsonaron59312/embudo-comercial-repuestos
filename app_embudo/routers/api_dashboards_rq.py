@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app_embudo.core.security import DataScope, get_data_scope, require_roles
+from app_embudo.core.zona_asesores_scope import coincide_asesor_zona, obtener_zona_jefe_scope
 from app_embudo.integrations.spring_erp import open_spring_connection
 from app_embudo.routers.api_ordenes_compra import (
     _clasificar_area_consulta_oc,
@@ -37,6 +38,7 @@ oc_dash_router = APIRouter(
                 "GERENCIA_REPUESTOS",
                 "JEFE_ABASTECIMIENTO",
                 "JEFE_COMERCIAL",
+                "JEFE_ZONA",
             )
         )
     ],
@@ -395,12 +397,16 @@ def api_dashboard_analitico_oc_rq(
 ):
     t0 = time.perf_counter()
     ver_costos = bool(getattr(scope, "ver_costos", False))
+    zona_jefe = obtener_zona_jefe_scope(scope)
     try:
         base_docs = _cargar_raw_oc_rq_dashboard(dias_ventana, bool(solo_repuestos), forzar=bool(forzar))
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Error cargando dashboard analitico OC/RQ: {exc}")
 
-    # Opciones globales de filtros (sobre la ventana completa)
+    if zona_jefe:
+        base_docs = [d for d in base_docs if coincide_asesor_zona(d.get("creador", ""), zona_jefe)]
+
+    # Opciones globales de filtros (sobre la ventana completa / zona del jefe)
     areas_opts = sorted({d["area_sol"] for d in base_docs if d["area_sol"]})
     sedes_cnt = Counter(d["unid_neg"] for d in base_docs if d["unid_neg"])
     cread_cnt = Counter(d["creador"] for d in base_docs if d["creador"])
@@ -730,10 +736,14 @@ def api_dashboard_analitico_oc_rq(
                 insights.append(f"Área más reactiva: <strong>{ar_u['area']}</strong> con <strong>{pct_u}%</strong> de RQs urgentes.")
 
     # 10. Top repuestos mas importados / comprados (cruzado con ventas mensuales reales)
-    try:
-        top_skus_raw = _cargar_top_skus_oc_dashboard(dias_ventana, bool(solo_repuestos), forzar=bool(forzar))
-    except Exception:
+    # Para JEFE_ZONA se oculta el top global (contiene SKUs de todas las zonas/Lima sin dueño por asesor)
+    if zona_jefe:
         top_skus_raw = []
+    else:
+        try:
+            top_skus_raw = _cargar_top_skus_oc_dashboard(dias_ventana, bool(solo_repuestos), forzar=bool(forzar))
+        except Exception:
+            top_skus_raw = []
     if fl_f == "importacion":
         top_skus_filt = [s for s in top_skus_raw if s["und_for"] > 0]
     elif fl_f == "local":
@@ -836,6 +846,9 @@ def api_dashboard_asesor_detalle(
     """Drill-down detallado por Asesor/Solicitante: que RQs y repuestos pidio, cantidades, modalidad (Mar/Aer/DHL/Local) y valorizado."""
     t0 = time.perf_counter()
     asesor_f = _clean_str(asesor).upper()
+    zona_jefe = obtener_zona_jefe_scope(scope)
+    if zona_jefe and not coincide_asesor_zona(asesor_f, zona_jefe):
+        raise HTTPException(status_code=403, detail="Asesor fuera del alcance de tu zona")
     fl_f = _clean_str(flujo).lower()
     uneg_f = _clean_str(unidad_negocio).upper()
     pr_f = _clean_str(prioridad)
@@ -1430,11 +1443,7 @@ def api_dashboard_analitico_transito(
 
     base_docs = raw["docs"]
     if zona_jefe in ("SUR", "NORTE"):
-        base_docs = [
-            d for d in base_docs
-            if _normalizar_zona_almacen(d["orig_cod"], d["orig_desc"], d["reg_orig"]) == zona_jefe
-            or _normalizar_zona_almacen(d["dest_cod"], d["dest_desc"], d["reg_dest"]) == zona_jefe
-        ]
+        base_docs = [d for d in base_docs if coincide_asesor_zona(d.get("creador", ""), zona_jefe)]
 
     sedes_cnt = Counter(d["unid_neg"] for d in base_docs if d["unid_neg"])
     areas_cnt = Counter(d["cc_desc"] for d in base_docs if d["cc_desc"])
@@ -1627,7 +1636,8 @@ def api_dashboard_analitico_transito(
     ]
 
     # 6. Top 25 SKUs cruzados contra ventas reales mensuales (velocimetro_oficial_detalle)
-    skus_raw = raw["top_skus"][:25]
+    # Para JEFE_ZONA se oculta el top global (contiene movimientos de Lima/otras zonas)
+    skus_raw = [] if zona_jefe in ("SUR", "NORTE") else raw["top_skus"][:25]
     meses_venta_hdr, ventas_sku_map = _cruzar_ventas_mensuales_skus([s["sku"] for s in skus_raw], n_meses=6)
     top_skus = []
     for s in skus_raw:

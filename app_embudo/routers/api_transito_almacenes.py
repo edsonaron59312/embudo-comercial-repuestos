@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
 
 from app_embudo.core.security import DataScope, get_data_scope, require_roles
+from app_embudo.core.zona_asesores_scope import coincide_asesor_zona, obtener_zona_jefe_scope
 from app_embudo.integrations.spring_erp import open_spring_connection
 
 router = APIRouter(
@@ -55,13 +56,7 @@ PRIORIDAD_MAP = {
 
 
 def _resolver_zona_jefe_scope(scope) -> str:
-    if not scope:
-        return ""
-    rol = str(getattr(scope, "rol", "") or "").strip().upper()
-    if rol != "JEFE_ZONA":
-        return ""
-    ubi = str(getattr(scope, "ubi_scope", "") or "").strip().upper()
-    return ubi if ubi in ("SUR", "NORTE") else ""
+    return obtener_zona_jefe_scope(scope)
 
 
 def _normalizar_zona_almacen(alm_cod: str, alm_desc: str = "", reg_sql: str = "") -> str:
@@ -407,30 +402,66 @@ def _consultar_transito_spring(
     try:
         cur = conn.cursor()
 
-        # Conteo rapido de RQ pendientes para el badge/KPI superior
+        # Conteo rapido de RQ pendientes para el badge/KPI superior (estricto por zona si aplica)
+        zf_pre = _clean_str(zona_filtro).upper()
         try:
-            cur.execute(
-                f"""
-                SELECT
-                    COUNT(DISTINCT rc.RequisicionNumero),
-                    SUM(ISNULL(rd.CantidadPedida, 0) - ISNULL(rd.CantidadRecibida, 0))
-                FROM WH_Requisiciones rc WITH (NOLOCK)
-                INNER JOIN WH_RequisicionDetalle rd WITH (NOLOCK)
-                    ON rd.CompaniaSocio = rc.CompaniaSocio AND rd.RequisicionNumero = rc.RequisicionNumero
-                LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = rd.Item
-                WHERE rc.ComprasAlmacenFlag = 'A'
-                  AND ISNULL(rc.Estado, '') IN ('AP', 'RV')
-                  AND ISNULL(rd.Estado, '') NOT IN ('AN', 'CE', 'CO')
-                  AND (ISNULL(rd.CantidadPedida, 0) - ISNULL(rd.CantidadRecibida, 0)) > 0
-                  AND ISNULL(rc.DireccionDestino, '') <> ''
-                  AND rc.FechaPreparacion >= DATEADD(DAY, -{min(dias_i, 180)}, GETDATE())
-                  {"AND ISNULL(m.Linea, '') NOT IN ('03','04','05','07','08','09','10','11','12','13','14','18','22','MCNA') AND rc.AlmacenCodigo NOT LIKE 'HERR%' AND rc.DireccionDestino NOT LIKE 'HERR%'" if solo_rep_b else ""}
-                """
+            _rep_sql = (
+                "AND ISNULL(m.Linea, '') NOT IN ('03','04','05','07','08','09','10','11','12','13','14','18','22','MCNA') AND rc.AlmacenCodigo NOT LIKE 'HERR%' AND rc.DireccionDestino NOT LIKE 'HERR%'"
+                if solo_rep_b
+                else ""
             )
-            rr_cnt = cur.fetchone()
-            if rr_cnt:
-                rq_kpis_extra["rq_pendientes_docs"] = int(_to_float(rr_cnt[0], 0))
-                rq_kpis_extra["rq_pendientes_und"] = round(_to_float(rr_cnt[1], 0.0), 2)
+            if zf_pre in ("SUR", "NORTE"):
+                cur.execute(
+                    f"""
+                    SELECT
+                        LTRIM(RTRIM(rc.RequisicionNumero)),
+                        LTRIM(RTRIM(ISNULL(p_prep.NombreCompleto, rc.UltimoUsuario))),
+                        ISNULL(rd.CantidadPedida, 0) - ISNULL(rd.CantidadRecibida, 0)
+                    FROM WH_Requisiciones rc WITH (NOLOCK)
+                    INNER JOIN WH_RequisicionDetalle rd WITH (NOLOCK)
+                        ON rd.CompaniaSocio = rc.CompaniaSocio AND rd.RequisicionNumero = rc.RequisicionNumero
+                    LEFT JOIN PersonaMast p_prep WITH (NOLOCK) ON p_prep.Persona = rc.PreparadaPor
+                    LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = rd.Item
+                    WHERE rc.ComprasAlmacenFlag = 'A'
+                      AND ISNULL(rc.Estado, '') IN ('AP', 'RV')
+                      AND ISNULL(rd.Estado, '') NOT IN ('AN', 'CE', 'CO')
+                      AND (ISNULL(rd.CantidadPedida, 0) - ISNULL(rd.CantidadRecibida, 0)) > 0
+                      AND ISNULL(rc.DireccionDestino, '') <> ''
+                      AND rc.FechaPreparacion >= DATEADD(DAY, -{min(dias_i, 180)}, GETDATE())
+                      {_rep_sql}
+                    """
+                )
+                _rq_z_set = set()
+                _rq_z_und = 0.0
+                for _rn, _cr_n, _pq in cur.fetchall():
+                    if coincide_asesor_zona(_clean_str(_cr_n), zf_pre):
+                        _rq_z_set.add(_clean_str(_rn))
+                        _rq_z_und += _to_float(_pq, 0.0)
+                rq_kpis_extra["rq_pendientes_docs"] = len(_rq_z_set)
+                rq_kpis_extra["rq_pendientes_und"] = round(_rq_z_und, 2)
+            else:
+                cur.execute(
+                    f"""
+                    SELECT
+                        COUNT(DISTINCT rc.RequisicionNumero),
+                        SUM(ISNULL(rd.CantidadPedida, 0) - ISNULL(rd.CantidadRecibida, 0))
+                    FROM WH_Requisiciones rc WITH (NOLOCK)
+                    INNER JOIN WH_RequisicionDetalle rd WITH (NOLOCK)
+                        ON rd.CompaniaSocio = rc.CompaniaSocio AND rd.RequisicionNumero = rc.RequisicionNumero
+                    LEFT JOIN WH_ItemMast m WITH (NOLOCK) ON m.Item = rd.Item
+                    WHERE rc.ComprasAlmacenFlag = 'A'
+                      AND ISNULL(rc.Estado, '') IN ('AP', 'RV')
+                      AND ISNULL(rd.Estado, '') NOT IN ('AN', 'CE', 'CO')
+                      AND (ISNULL(rd.CantidadPedida, 0) - ISNULL(rd.CantidadRecibida, 0)) > 0
+                      AND ISNULL(rc.DireccionDestino, '') <> ''
+                      AND rc.FechaPreparacion >= DATEADD(DAY, -{min(dias_i, 180)}, GETDATE())
+                      {_rep_sql}
+                    """
+                )
+                rr_cnt = cur.fetchone()
+                if rr_cnt:
+                    rq_kpis_extra["rq_pendientes_docs"] = int(_to_float(rr_cnt[0], 0))
+                    rq_kpis_extra["rq_pendientes_und"] = round(_to_float(rr_cnt[1], 0.0), 2)
         except Exception:
             pass
 
@@ -778,11 +809,14 @@ def _consultar_transito_spring(
     # KPIs, Resumen de Rutas (Origen -> Destino) y Resumen por Documento (Guia / NT / RQ)
     zf = _clean_str(zona_filtro).upper()
     if zf in ("SUR", "NORTE"):
-        items = [
-            it for it in items
-            if _normalizar_zona_almacen(it.get("almacen_origen_cod", ""), it.get("almacen_origen", ""), it.get("region_origen", "")) == zf
-            or _normalizar_zona_almacen(it.get("almacen_destino_cod", ""), it.get("almacen_destino", ""), it.get("region_destino", "")) == zf
-        ]
+        items = [it for it in items if coincide_asesor_zona(it.get("creador_rq", ""), zf)]
+        almacenes_origen_map = {}
+        almacenes_destino_map = {}
+        for _it in items:
+            if _it.get("almacen_origen_cod"):
+                almacenes_origen_map[_it["almacen_origen_cod"]] = _it.get("almacen_origen") or _it["almacen_origen_cod"]
+            if _it.get("almacen_destino_cod"):
+                almacenes_destino_map[_it["almacen_destino_cod"]] = _it.get("almacen_destino") or _it["almacen_destino_cod"]
 
     docs_unicos = {it["doc_label"] for it in items}
     skus_unicos = {it["codigo_repuesto"] for it in items if it["codigo_repuesto"]}
@@ -1344,11 +1378,8 @@ def api_pdf_requisicion_transito(
         orig_desc = _clean_str(cr[4])
         dest_cod = _clean_str(cr[6])
         dest_desc = _clean_str(cr[7])
-        if zona_jefe in ("SUR", "NORTE"):
-            zo = _normalizar_zona_almacen(orig_cod, orig_desc, _clean_str(cr[5]))
-            zd = _normalizar_zona_almacen(dest_cod, dest_desc, _clean_str(cr[8]))
-            if zo != zona_jefe and zd != zona_jefe:
-                raise HTTPException(status_code=403, detail="Requisicion fuera del alcance de tu zona")
+        if zona_jefe in ("SUR", "NORTE") and not coincide_asesor_zona(_clean_str(cr[13]), zona_jefe):
+            raise HTTPException(status_code=403, detail="Requisicion fuera del alcance de tus asesores de zona")
 
         comp_socio = _clean_str(cr[0]) or "00000000"
         nro_real = _clean_str(cr[1])
@@ -1452,6 +1483,7 @@ def api_detalle_documento_transferencia(
         raise HTTPException(status_code=400, detail="Numero de documento requerido")
 
     ver_costos = bool(getattr(scope, "ver_costos", False))
+    zona_jefe = _resolver_zona_jefe_scope(scope)
     conn = open_spring_connection()
     try:
         cur = conn.cursor()
@@ -1472,10 +1504,12 @@ def api_detalle_documento_transferencia(
                     LTRIM(RTRIM(ISNULL(rc.DireccionDestino, ''))) AS DestCod,
                     LTRIM(RTRIM(ISNULL(ad.DescripcionLocal, rc.DireccionDestino))) AS DestDesc,
                     LTRIM(RTRIM(ISNULL(rc.UltimoUsuario, ''))) AS Usuario,
-                    LTRIM(RTRIM(ISNULL(rc.Comentarios, ''))) AS Comentarios
+                    LTRIM(RTRIM(ISNULL(rc.Comentarios, ''))) AS Comentarios,
+                    LTRIM(RTRIM(ISNULL(p_prep.NombreCompleto, rc.UltimoUsuario))) AS CreadorRQ
                 FROM WH_Requisiciones rc WITH (NOLOCK)
                 LEFT JOIN WH_AlmacenMast ao WITH (NOLOCK) ON ao.AlmacenCodigo = rc.AlmacenCodigo
                 LEFT JOIN WH_AlmacenMast ad WITH (NOLOCK) ON ad.AlmacenCodigo = rc.DireccionDestino
+                LEFT JOIN PersonaMast p_prep WITH (NOLOCK) ON p_prep.Persona = rc.PreparadaPor
                 WHERE LTRIM(RTRIM(rc.RequisicionNumero)) = ?
                    OR LTRIM(RTRIM(rc.RequisicionNumero)) = RIGHT('0000000000' + ?, 10)
                 """,
@@ -1484,6 +1518,8 @@ def api_detalle_documento_transferencia(
             cab_r = cur.fetchone()
             if not cab_r:
                 raise HTTPException(status_code=404, detail=f"Requisicion RQ-{nro} no encontrada en Spring ERP")
+            if zona_jefe and not coincide_asesor_zona(_clean_str(cab_r[13]), zona_jefe):
+                raise HTTPException(status_code=403, detail="Requisicion fuera del alcance de tus asesores de zona")
 
             nro_real = _clean_str(cab_r[0])
             orig_cod = _clean_str(cab_r[7])
@@ -1631,9 +1667,15 @@ def api_detalle_documento_transferencia(
                 LTRIM(RTRIM(ISNULL(h.RecibidoPor, ''))) AS RecibidoPor,
                 LTRIM(RTRIM(ISNULL(h.Comentario, ''))) AS Comentario,
                 h_in.FechaDocumento AS FechaRecepcion,
-                LTRIM(RTRIM(ISNULL(h_in.UltimoUsuario, ''))) AS UsuarioRecepcion
+                LTRIM(RTRIM(ISNULL(h_in.UltimoUsuario, ''))) AS UsuarioRecepcion,
+                LTRIM(RTRIM(ISNULL(p_rq.NombreCompleto, ISNULL(rc_nt.UltimoUsuario, '')))) AS CreadorRQ
             FROM WH_TransaccionHeader h WITH (NOLOCK)
             LEFT JOIN WH_AlmacenMast ao WITH (NOLOCK) ON ao.AlmacenCodigo = h.AlmacenCodigo
+            LEFT JOIN WH_Requisiciones rc_nt WITH (NOLOCK)
+                ON rc_nt.CompaniaSocio = h.CompaniaSocio
+               AND h.ReferenciaTipoDocumento = 'RQ'
+               AND LTRIM(RTRIM(rc_nt.RequisicionNumero)) = LTRIM(RTRIM(ISNULL(h.ReferenciaNumeroDocumento, '')))
+            LEFT JOIN PersonaMast p_rq WITH (NOLOCK) ON p_rq.Persona = rc_nt.PreparadaPor
             OUTER APPLY (
                 SELECT TOP 1 tii.FechaDocumento, tii.UltimoUsuario
                 FROM WH_TransaccionHeader tii WITH (NOLOCK)
@@ -1653,6 +1695,8 @@ def api_detalle_documento_transferencia(
         cab_nt = cur.fetchone()
         if not cab_nt:
             raise HTTPException(status_code=404, detail=f"Transferencia {tdoc}-{nro} no encontrada en Spring ERP")
+        if zona_jefe and not coincide_asesor_zona(_clean_str(cab_nt[19]), zona_jefe):
+            raise HTTPException(status_code=403, detail="Transferencia fuera del alcance de tus asesores de zona")
 
         trans_cod = _clean_str(cab_nt[0])
         nro_nt_real = _clean_str(cab_nt[2])
