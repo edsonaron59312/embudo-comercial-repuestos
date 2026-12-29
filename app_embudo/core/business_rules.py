@@ -78,7 +78,12 @@ def aplicar_exclusion_productos(df, reglas_prod):
         return df, 0
 
     excluir = pd.Series(False, index=df.index)
-    for r in activas:
+    # Evaluar primero CODIGO exacto para que tenga prioridad de campaña sobre DESCRIPCION generica (ej. ENJPAN01 vs PANETON)
+    activas_ord = sorted(
+        activas,
+        key=lambda r: 0 if str(r.get("tipo_match") or "").upper() in ("CODIGO", "CODIGO_CONTIENE") else 1,
+    )
+    for r in activas_ord:
         tmatch = str(r.get("tipo_match") or "DESCRIPCION").upper()
         if tmatch == "CODIGO" and "Codigo_Repuesto" in df.columns:
             m = _match_texto(df["Codigo_Repuesto"], r["patron_producto"], "EXACTO")
@@ -107,7 +112,12 @@ def filtrar_items_promocion(df, reglas_prod):
     incluir = pd.Series(False, index=df.index)
     campana = pd.Series("", index=df.index, dtype="object")
 
-    for r in activas:
+    # Evaluar primero CODIGO exacto para que tenga prioridad de campaña sobre DESCRIPCION generica (ej. ENJPAN01 vs PANETON)
+    activas_ord = sorted(
+        activas,
+        key=lambda r: 0 if str(r.get("tipo_match") or "").upper() in ("CODIGO", "CODIGO_CONTIENE") else 1,
+    )
+    for r in activas_ord:
         tmatch = str(r.get("tipo_match") or "DESCRIPCION").upper()
         if tmatch == "CODIGO" and "Codigo_Repuesto" in df.columns:
             m = _match_texto(df["Codigo_Repuesto"], r["patron_producto"], "EXACTO")

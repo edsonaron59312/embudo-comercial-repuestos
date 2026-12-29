@@ -162,6 +162,44 @@ def _es_no_repuesto(alm_cod: str, linea_cod: str, linea_desc: str, sku: str = ""
     return False
 
 
+def _cargar_reglas_productos_excluidos() -> list[tuple[str, str]]:
+    """Lee reglas_productos_especiales activas con excluir_de_embudo=1 desde config_negocio.db."""
+    out = []
+    try:
+        with sqlite3.connect(settings.db_config, timeout=10) as con:
+            for pat, tmatch in con.execute(
+                """
+                SELECT UPPER(TRIM(COALESCE(patron_producto,''))),
+                       UPPER(TRIM(COALESCE(tipo_match,'DESCRIPCION')))
+                FROM reglas_productos_especiales
+                WHERE activo = 1 AND excluir_de_embudo = 1
+                """
+            ).fetchall():
+                if pat:
+                    out.append((pat, tmatch))
+    except Exception:
+        pass
+    return out
+
+
+def _producto_excluido_por_regla(sku: str, desc: str, reglas: list[tuple[str, str]]) -> bool:
+    if not reglas:
+        return False
+    sk_u = (sku or "").strip().upper()
+    ds_u = (desc or "").strip().upper()
+    for pat, tmatch in reglas:
+        if tmatch == "CODIGO":
+            if sk_u == pat:
+                return True
+        elif tmatch == "CODIGO_CONTIENE":
+            if pat in sk_u:
+                return True
+        else:
+            if pat in ds_u or pat in sk_u:
+                return True
+    return False
+
+
 def _cargar_reglas_clientes_excluidos() -> list[tuple[str, str, str, str, str]]:
     """Lee reglas_clientes_excluidos activas desde config_negocio.db."""
     out = []
@@ -449,12 +487,14 @@ def _cargar_raw_salidas_spring(
         cur = conn.cursor()
 
         # 1. MOSTRADOR: facturas/boletas/NC exactas (cuadra con Facturado Neto del Tablero General)
+        reglas_prod_exc = _cargar_reglas_productos_excluidos()
         rows_mos = _cargar_mostrador_facturado(f_desde, f_hasta, cur)
         if solo_repuestos:
             rows_mos = [
                 r for r in rows_mos
                 if not _es_no_repuesto(r["almacen_cod"], r["linea_cod"], r["linea"], r["codigo_repuesto"], r["descripcion_repuesto"])
                 and not r.get("excluido_regla")
+                and not _producto_excluido_por_regla(r["codigo_repuesto"], r["descripcion_repuesto"], reglas_prod_exc)
             ]
         rows_out.extend(rows_mos)
 
@@ -509,7 +549,10 @@ def _cargar_raw_salidas_spring(
             alm_cod = _clean_str(r[5])
             linea_cod = _clean_str(r[19])
             linea_desc = _clean_str(r[20]) or linea_cod or "SIN LINEA"
-            if solo_repuestos and _es_no_repuesto(alm_cod, linea_cod, linea_desc, _clean_str(r[16]), _clean_str(r[17])):
+            if solo_repuestos and (
+                _es_no_repuesto(alm_cod, linea_cod, linea_desc, _clean_str(r[16]), _clean_str(r[17]))
+                or _producto_excluido_por_regla(_clean_str(r[16]), _clean_str(r[17]), reglas_prod_exc)
+            ):
                 continue
 
             tc = _clean_str(r[2]).upper()
