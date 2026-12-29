@@ -128,6 +128,7 @@
     btn.id = 'nav-admin-insumos';
     btn.type = 'button';
     btn.classList.remove('hidden', 'bg-brand-teal', 'bg-sky-700', 'text-white', 'shadow-sm');
+    btn.style.display = '';
     _aiNavInactiveCls = btn.className;
     btn.removeAttribute('onclick');
     btn.addEventListener('click', function () {

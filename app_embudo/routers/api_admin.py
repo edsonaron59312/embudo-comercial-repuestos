@@ -8,7 +8,7 @@ from app_embudo.config import ASESORES_REPUESTOS
 from app_embudo.core.business_rules import obtener_reglas_activas
 from app_embudo.core.db import get_config_conn
 from app_embudo.core.logging_config import log_event, tail_structured_logs
-from app_embudo.core.security import require_editar_admin, require_roles
+from app_embudo.core.security import require_editar_admin, require_module_or_roles, require_roles
 from app_embudo.core.settings import settings
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -413,7 +413,7 @@ import io as _io_alm
 import sqlite3 as _sq_alm
 from fastapi.responses import StreamingResponse as _StreamRespAlm
 
-_require_solo_admin_maestro = require_roles("ADMIN_MAESTRO")
+_require_solo_admin_maestro = require_module_or_roles("admin_almacenes", "ADMIN_MAESTRO")
 
 SEDE_COL_KEYS = [
     ("LIMA_ATE", "ALMATER (Ate)", "LIMA"),
@@ -969,7 +969,7 @@ import io as _io_ins
 import sqlite3 as _sq_ins
 from fastapi.responses import StreamingResponse as _StreamRespIns
 
-_require_solo_admin_insumos = require_roles("ADMIN_MAESTRO")
+_require_solo_admin_insumos = require_module_or_roles("admin_insumos", "ADMIN_MAESTRO")
 
 SEDE_LOG_COL_KEYS = [
     ("LIMA_ATE", "Ate (HERRAM / ALMATER)", "LIMA"),

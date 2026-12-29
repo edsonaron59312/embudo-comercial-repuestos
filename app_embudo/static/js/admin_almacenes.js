@@ -105,6 +105,7 @@
     btn.id = 'nav-admin-almacenes';
     btn.type = 'button';
     btn.classList.remove('hidden', 'bg-brand-teal', 'bg-sky-700', 'text-white', 'shadow-sm');
+    btn.style.display = '';
     _aaNavInactiveCls = btn.className;
     btn.removeAttribute('onclick');
     btn.addEventListener('click', function () {
