@@ -276,6 +276,26 @@ def require_roles(*allowed_roles: str) -> Callable:
     return _dep
 
 
+def require_module_or_roles(modulo_key: str, *allowed_roles: str) -> Callable:
+    """Permite acceso si el rol esta en allowed_roles O si el modulo dinamico esta habilitado en RBAC."""
+    allowed_upper = {r.strip().upper() for r in allowed_roles}
+    mod_k = str(modulo_key or "").strip().lower()
+
+    def _dep(user: dict = Depends(get_current_user)) -> dict:
+        rol = str(user.get("rol") or "").strip().upper()
+        if rol in allowed_upper:
+            return user
+        vistas = (user.get("permisos") or {}).get("vistas") or []
+        if mod_k and mod_k in {str(v).strip().lower() for v in vistas}:
+            return user
+        raise HTTPException(
+            status_code=403,
+            detail=f"Permiso denegado para el rol {rol or 'DESCONOCIDO'} en modulo {mod_k}",
+        )
+
+    return _dep
+
+
 def require_editar_admin(user: dict = Depends(get_current_user)) -> dict:
     rol = str(user.get("rol") or "").strip().upper()
     permisos = user.get("permisos") or {}

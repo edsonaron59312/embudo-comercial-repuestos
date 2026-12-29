@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app_embudo.core.security import DataScope, get_data_scope, require_roles
+from app_embudo.core.security import DataScope, get_data_scope, require_module_or_roles
 from app_embudo.core.zona_asesores_scope import coincide_asesor_zona, obtener_zona_jefe_scope
 from app_embudo.integrations.spring_erp import open_spring_connection
 from app_embudo.routers.api_ordenes_compra import (
@@ -33,7 +33,8 @@ oc_dash_router = APIRouter(
     tags=["Dashboard Analitico OC y RQ"],
     dependencies=[
         Depends(
-            require_roles(
+            require_module_or_roles(
+                "ordenes_compra",
                 "ADMIN_MAESTRO",
                 "GERENCIA_REPUESTOS",
                 "JEFE_ABASTECIMIENTO",
@@ -49,7 +50,8 @@ tr_dash_router = APIRouter(
     tags=["Dashboard Analitico Transito Almacenes"],
     dependencies=[
         Depends(
-            require_roles(
+            require_module_or_roles(
+                "transito_almacenes",
                 "ADMIN_MAESTRO",
                 "GERENCIA_REPUESTOS",
                 "JEFE_ABASTECIMIENTO",

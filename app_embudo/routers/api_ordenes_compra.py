@@ -6,7 +6,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
 
-from app_embudo.core.security import DataScope, get_data_scope, require_roles
+from app_embudo.core.security import DataScope, get_data_scope, require_module_or_roles
 from app_embudo.core.settings import settings
 from app_embudo.core.zona_asesores_scope import coincide_asesor_zona, obtener_zona_jefe_scope
 from app_embudo.integrations.spring_erp import open_spring_connection
@@ -16,7 +16,8 @@ router = APIRouter(
     tags=["Ordenes de Compra e Importaciones"],
     dependencies=[
         Depends(
-            require_roles(
+            require_module_or_roles(
+                "ordenes_compra",
                 "ADMIN_MAESTRO",
                 "GERENCIA_REPUESTOS",
                 "JEFE_ABASTECIMIENTO",

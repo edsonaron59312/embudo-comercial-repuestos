@@ -450,9 +450,9 @@
       { k: 'editar_admin', label: 'Admin / RBAC', val: r.editar_admin },
     ];
     caps.innerHTML = capItems.map(c => `
-      <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border ${c.val ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-slate-50/60'} cursor-pointer">
-        <span class="text-[11px] font-semibold text-slate-700">${c.label}</span>
-        <input type="checkbox" ${c.val ? 'checked' : ''} ${esAdminMaestro && c.k === 'editar_admin' ? 'disabled' : ''} onchange="window.rcToggleCapacidadRol('${_esc(r.codigo)}', '${c.k}', this.checked)" class="rounded accent-teal-700" />
+      <label class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border ${c.val ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-slate-50/60'} cursor-pointer min-w-0">
+        <span class="text-[11.5px] font-semibold text-slate-700 whitespace-nowrap">${c.label}</span>
+        <input type="checkbox" ${c.val ? 'checked' : ''} ${esAdminMaestro && c.k === 'editar_admin' ? 'disabled' : ''} onchange="window.rcToggleCapacidadRol('${_esc(r.codigo)}', '${c.k}', this.checked)" class="rounded accent-teal-700 shrink-0" />
       </label>
     `).join('');
 
@@ -460,7 +460,7 @@
     grid.innerHTML = Object.entries(grupos).map(([grupo, mods]) => `
       <div>
         <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">${_esc(grupo)}</p>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div class="rc-mods-grid">
           ${mods.map(m => {
             const checked = _state.rolModulosDraft.has(m.key);
             const lock = esAdminMaestro && m.key === 'roles_cuentas';

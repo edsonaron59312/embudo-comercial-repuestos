@@ -85,31 +85,37 @@
 
   <!-- TAB 2: ROLES Y PERMISOS -->
   <section id="rc-panel-roles" class="hidden space-y-4">
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <style>
+      .rc-roles-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
+      .rc-caps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+      .rc-mods-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 10px; }
+      @media (max-width: 900px) { .rc-roles-layout { grid-template-columns: 1fr; } }
+    </style>
+    <div class="rc-roles-layout">
       <!-- Lista de Roles -->
-      <div class="lg:col-span-4 bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
-        <div class="flex items-center justify-between">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3 min-w-0">
+        <div class="flex items-center justify-between gap-2">
           <h3 class="text-sm font-bold text-slate-900">Roles</h3>
-          <button type="button" onclick="window.rcAbrirModalRol(null)" class="text-[11px] font-bold text-brand-teal hover:underline">+ Crear rol</button>
+          <button type="button" onclick="window.rcAbrirModalRol(null)" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-brand-teal text-white hover:opacity-90 whitespace-nowrap">+ Crear rol</button>
         </div>
-        <div id="rc-lista-roles" class="space-y-2 max-h-[560px] overflow-y-auto thin-scroll pr-1"></div>
+        <div id="rc-lista-roles" class="space-y-2 max-h-[640px] overflow-y-auto thin-scroll pr-1"></div>
       </div>
 
       <!-- Detalle y Matriz de Modulos del Rol seleccionado -->
-      <div class="lg:col-span-8 bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-4 min-w-0">
         <div id="rc-rol-detalle-header" class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
           <div>
             <h3 class="text-sm font-bold text-slate-900">Selecciona un rol</h3>
             <p class="text-xs text-slate-500">Elige un rol de la lista para agregar o quitar sus módulos y permisos.</p>
           </div>
         </div>
-        <div id="rc-rol-capacidades" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+        <div id="rc-rol-capacidades" class="rc-caps-grid"></div>
         <div id="rc-rol-modulos-toolbar" class="hidden flex flex-wrap items-center justify-between gap-2 pt-1">
           <p class="text-xs font-bold text-slate-700">Módulos habilitados para este rol</p>
-          <div class="flex items-center gap-2">
-            <button type="button" onclick="window.rcRolMarcarTodos(true)" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100">Activar todos</button>
-            <button type="button" onclick="window.rcRolMarcarTodos(false)" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100">Quitar todos</button>
-            <button type="button" onclick="window.rcGuardarModulosRol()" class="px-3 py-1 rounded text-[11px] font-bold bg-brand-teal text-white hover:opacity-90 shadow-sm">Guardar cambios</button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="window.rcRolMarcarTodos(true)" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 whitespace-nowrap">Activar todos</button>
+            <button type="button" onclick="window.rcRolMarcarTodos(false)" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 whitespace-nowrap">Quitar todos</button>
+            <button type="button" onclick="window.rcGuardarModulosRol()" class="px-3 py-1 rounded text-[11px] font-bold bg-brand-teal text-white hover:opacity-90 shadow-sm whitespace-nowrap">Guardar cambios</button>
           </div>
         </div>
         <div id="rc-rol-modulos-grid" class="space-y-4"></div>

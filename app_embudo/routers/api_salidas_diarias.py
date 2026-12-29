@@ -26,7 +26,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from app_embudo.core.security import DataScope, get_data_scope, require_roles
+from app_embudo.core.security import DataScope, get_data_scope, require_module_or_roles
 from app_embudo.core.settings import settings
 from app_embudo.integrations.spring_erp import open_spring_connection
 
@@ -35,7 +35,8 @@ router = APIRouter(
     tags=["Salidas y Ventas Diarias de Repuestos"],
     dependencies=[
         Depends(
-            require_roles(
+            require_module_or_roles(
+                "salidas_diarias",
                 "ADMIN_MAESTRO",
                 "GERENCIA_REPUESTOS",
                 "JEFE_ABASTECIMIENTO",
