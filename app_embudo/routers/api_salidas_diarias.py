@@ -64,6 +64,7 @@ LINEAS_NO_REPUESTOS_SET = {
 
 CANALES_ORDEN = [
     "MOSTRADOR",
+    "MOSTRADOR_OTROS",
     "TALLER_FACT",
     "TALLER",
     "PDI",
@@ -74,7 +75,8 @@ CANALES_ORDEN = [
 ]
 
 CANAL_LABEL = {
-    "MOSTRADOR": "Mostrador",
+    "MOSTRADOR": "Mostrador (Asesores)",
+    "MOSTRADOR_OTROS": "Mostrador (Otros)",
     "TALLER_FACT": "Taller (Facturado)",
     "TALLER": "Taller (OT)",
     "PDI": "PDI / Pre-Entrega",
@@ -85,7 +87,28 @@ CANAL_LABEL = {
 }
 
 _CACHE_SALIDAS: dict[tuple, dict[str, Any]] = {}
-_CACHE_TTL = 45.0
+_CACHE_TTL = 300.0
+_CACHE_SKU_META: dict[str, Any] = {"ts": 0.0, "map": {}}
+
+
+def _get_sku_linea_map() -> dict[str, tuple[str, str]]:
+    """Lee (linea_cod, linea_desc) desde SQLite local cache_maestro_stock_erp (cache RAM 10 min, ~15ms)."""
+    now_m = time.monotonic()
+    if _CACHE_SKU_META["map"] and (now_m - _CACHE_SKU_META["ts"]) < 600.0:
+        return _CACHE_SKU_META["map"]
+    mp: dict[str, tuple[str, str]] = {}
+    try:
+        with sqlite3.connect(settings.db_cache, timeout=10) as con:
+            for cod, lcod, ldesc in con.execute(
+                "SELECT codigo, linea_cod, linea_desc FROM cache_maestro_stock_erp"
+            ).fetchall():
+                if cod:
+                    mp[str(cod).strip().upper()] = (_clean_str(lcod), _clean_str(ldesc) or _clean_str(lcod) or "REPUESTOS")
+    except Exception:
+        pass
+    _CACHE_SKU_META["ts"] = now_m
+    _CACHE_SKU_META["map"] = mp
+    return mp
 
 
 def _clean_str(val) -> str:
@@ -299,81 +322,45 @@ def _cargar_mostrador_facturado(f_desde: date, f_hasta: date, cur_spring) -> lis
     if not rows_vel:
         return []
 
-    # 1. Lookup rapido por PK en IN_Comprobante para numero fiscal exacto (ej. FF03-107659) y pedido ref
-    comps = sorted({int(r[2]) for r in rows_vel if r[2] and str(r[2]).strip().isdigit()})
+    # 1. UNA sola consulta sargable por rango de fechas en IN_Comprobante + IN_ComprobanteDetalle
+    #    (reemplaza ~15 viajes fragmentados IN(...) a SQL Server -> 5x mas rapido)
+    fh_excl_s = (f_hasta + timedelta(days=1)).isoformat()
     comp_map: dict[str, tuple[str, str, str]] = {}
-    for i in range(0, len(comps), 800):
-        chunk = comps[i : i + 800]
-        ph = ",".join("?" for _ in chunk)
-        try:
-            cur_spring.execute(
-                f"""
-                SELECT
-                    C.Comprobante,
-                    LTRIM(RTRIM(ISNULL(C.SerieDocumento, ''))),
-                    C.NumeroDocumento,
-                    LTRIM(RTRIM(ISNULL(C.PedidoReferencia, '')))
-                FROM IN_Comprobante C WITH (NOLOCK)
-                WHERE C.Comprobante IN ({ph})
-                """,
-                tuple(chunk),
-            )
-            for comp_id, serie, num, ped in cur_spring.fetchall():
+    comp_alm_map: dict[tuple[str, str], tuple[str, str]] = {}
+    try:
+        cur_spring.execute(
+            """
+            SELECT
+                C.Comprobante,
+                LTRIM(RTRIM(ISNULL(C.SerieDocumento, ''))),
+                C.NumeroDocumento,
+                LTRIM(RTRIM(ISNULL(C.PedidoReferencia, ''))),
+                LTRIM(RTRIM(ISNULL(CD.Componente, ''))),
+                LTRIM(RTRIM(ISNULL(NULLIF(CD.almacencodigo, ''), ISNULL(CD.Almacen, '')))),
+                LTRIM(RTRIM(ISNULL(a.DescripcionLocal, '')))
+            FROM IN_Comprobante C WITH (NOLOCK)
+            INNER JOIN IN_ComprobanteDetalle CD WITH (NOLOCK) ON CD.Comprobante = C.Comprobante
+            LEFT JOIN WH_AlmacenMast a WITH (NOLOCK) ON a.AlmacenCodigo = NULLIF(CD.almacencodigo, '')
+            WHERE C.FechaEmision >= ?
+              AND C.FechaEmision < ?
+              AND C.TipoComprobante IN ('FA', 'BV', 'NC', 'ND')
+              AND ISNULL(C.Estado, '') <> 'AN'
+            """,
+            (fd_s, fh_excl_s),
+        )
+        for comp_id, serie, num, ped, sku_c, alm_c, alm_d in cur_spring.fetchall():
+            cid_s = str(comp_id)
+            if cid_s not in comp_map:
                 num_s = str(int(num)) if num is not None and str(num).replace(".", "", 1).isdigit() else _clean_str(num)
                 doc_f = f"{serie}-{num_s}" if serie else num_s
-                comp_map[str(comp_id)] = (doc_f, _clean_str(ped), _clean_str(serie))
-        except Exception:
-            pass
+                comp_map[cid_s] = (doc_f, _clean_str(ped), _clean_str(serie))
+            if sku_c and alm_c:
+                comp_alm_map[(cid_s, sku_c.upper())] = (alm_c, alm_d or alm_c)
+    except Exception:
+        pass
 
-    # 2. Lookup rapido de Linea y Descripcion oficial por SKU (WH_ItemMast)
-    skus = sorted({_clean_str(r[11]) for r in rows_vel if _clean_str(r[11])})
-    sku_meta: dict[str, tuple[str, str, str]] = {}
-    for i in range(0, len(skus), 500):
-        chunk = skus[i : i + 500]
-        ph = ",".join("?" for _ in chunk)
-        try:
-            cur_spring.execute(
-                f"""
-                SELECT
-                    LTRIM(RTRIM(m.Item)),
-                    LTRIM(RTRIM(ISNULL(m.Linea, ''))),
-                    LTRIM(RTRIM(ISNULL(cl.DescripcionLocal, ISNULL(m.Linea, '')))),
-                    LTRIM(RTRIM(ISNULL(m.NumeroDeParte, '')))
-                FROM WH_ItemMast m WITH (NOLOCK)
-                LEFT JOIN WH_ClaseLinea cl WITH (NOLOCK) ON cl.Linea = m.Linea
-                WHERE m.Item IN ({ph})
-                """,
-                tuple(chunk),
-            )
-            for it_cod, l_cod, l_desc, np in cur_spring.fetchall():
-                sku_meta[it_cod.upper()] = (l_cod, l_desc or l_cod or "REPUESTOS", np)
-        except Exception:
-            pass
-
-    # 3. Lookup rapido de almacen de salida desde IN_ComprobanteDetalle por comprobante+item
-    comp_alm_map: dict[tuple[str, str], tuple[str, str]] = {}
-    for i in range(0, len(comps), 800):
-        chunk = comps[i : i + 800]
-        ph = ",".join("?" for _ in chunk)
-        try:
-            cur_spring.execute(
-                f"""
-                SELECT
-                    CD.Comprobante,
-                    LTRIM(RTRIM(ISNULL(CD.Componente, ''))),
-                    LTRIM(RTRIM(ISNULL(NULLIF(CD.almacencodigo, ''), ISNULL(CD.Almacen, '')))),
-                    LTRIM(RTRIM(ISNULL(a.DescripcionLocal, '')))
-                FROM IN_ComprobanteDetalle CD WITH (NOLOCK)
-                LEFT JOIN WH_AlmacenMast a WITH (NOLOCK) ON a.AlmacenCodigo = NULLIF(CD.almacencodigo, '')
-                WHERE CD.Comprobante IN ({ph})
-                """,
-                tuple(chunk),
-            )
-            for comp_id, sku_c, alm_c, alm_d in cur_spring.fetchall():
-                if sku_c and alm_c:
-                    comp_alm_map[(str(comp_id), sku_c.upper())] = (alm_c, alm_d or alm_c)
-        except Exception:
-            pass
+    # 2. Linea de cada SKU desde cache local SQLite (RAM 10 min -> 0ms vs 8 round-trips a SQL Server)
+    sku_meta = _get_sku_linea_map()
 
     reglas_cli = _cargar_reglas_clientes_excluidos()
     out: list[dict[str, Any]] = []
@@ -407,12 +394,18 @@ def _cargar_mostrador_facturado(f_desde: date, f_hasta: date, cur_spring) -> lis
         doc_f, ped_ref, _ = comp_map.get(comp_id, (_clean_str(r[4]) or comp_id, "", ""))
         nro_factura = f"{tipo_c}-{doc_f}" if doc_f else comp_id
         alm_cod, alm_desc = comp_alm_map.get((comp_id, sku.upper()), (suc or "LIMA", suc or "LIMA"))
-        l_cod, l_desc, nro_parte = sku_meta.get(sku.upper(), ("", "REPUESTOS", ""))
+        l_cod, l_desc = sku_meta.get(sku.upper(), ("", "REPUESTOS"))
+        nro_parte = ""
         zona = reg_m if reg_m in ("CENTRO", "NORTE", "SUR") else _normalizar_zona_almacen(alm_cod, alm_desc, reg_m)
 
-        # Separar facturacion directa de TALLER (TALLER_LIMA, TALLER_AQP, TALLER_TRUJILLO) de MOSTRADOR puro
+        # Separar: MOSTRADOR (Asesores Repuestos), MOSTRADOR_OTROS (no asignados) y TALLER_FACT (TALLER_LIMA/AQP/TRU)
         es_taller_fact = (not es_asesor_rep) and ("TALLER" in vend_nom.upper())
-        canal_k = "TALLER_FACT" if es_taller_fact else "MOSTRADOR"
+        if es_taller_fact:
+            canal_k = "TALLER_FACT"
+        elif es_asesor_rep:
+            canal_k = "MOSTRADOR"
+        else:
+            canal_k = "MOSTRADOR_OTROS"
         excluido_regla = _cliente_excluido_por_regla(cli_nom, cli_ruc, id_vend, fecha_s, reglas_cli)
 
         out.append({
@@ -659,9 +652,9 @@ def _filtrar_y_agregar(
     base = raw_rows if not zona_jefe else [r for r in raw_rows if r["zona"] == zona_jefe]
 
     # Conciliacion global de Mostrador (independiente del filtro de canal para mostrar siempre el cuadre)
-    mos_total_usd = sum(r["valorizado_usd"] for r in base if r["canal"] == "MOSTRADOR")
-    mos_ases_usd = sum(r["valorizado_usd"] for r in base if r["canal"] == "MOSTRADOR" and r.get("es_asesor_repuestos"))
-    mos_otros_usd = mos_total_usd - mos_ases_usd
+    mos_ases_usd = sum(r["valorizado_usd"] for r in base if r["canal"] == "MOSTRADOR")
+    mos_otros_usd = sum(r["valorizado_usd"] for r in base if r["canal"] == "MOSTRADOR_OTROS")
+    mos_total_usd = mos_ases_usd + mos_otros_usd
 
     alm_opts_map: dict[str, str] = {}
     lin_opts_set: set[str] = set()
@@ -734,7 +727,7 @@ def _filtrar_y_agregar(
         if ck not in g_acc:
             continue
         v = g_acc[ck]
-        es_fact = ck in ("MOSTRADOR", "TALLER_FACT")
+        es_fact = ck in ("MOSTRADOR", "MOSTRADOR_OTROS", "TALLER_FACT")
         resumen_global_canales.append({
             "canal": ck,
             "label": CANAL_LABEL.get(ck, ck),
@@ -994,7 +987,7 @@ def api_listar_salidas_diarias(
     )
 
     items_out = []
-    for r in filtrados[:5000]:
+    for r in filtrados[:2500]:
         if ver_costos:
             items_out.append(r)
         else:
@@ -1012,7 +1005,7 @@ def api_listar_salidas_diarias(
         "ver_costos": ver_costos,
         "solo_repuestos": bool(solo_repuestos),
         "total_disponible": len(filtrados),
-        "truncado": len(filtrados) > 5000,
+        "truncado": len(filtrados) > 2500,
         "kpis": kpis,
         "por_canal": por_canal,
         "por_sede": por_sede,

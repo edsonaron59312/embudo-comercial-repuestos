@@ -17,6 +17,7 @@
   let _sortDir = 'desc';
   let _debounceTimer = null;
   let _abortCtrl = null;
+  let _segExpandido = false;
 
   function _esc(s) {
     return String(s == null ? '' : s)
@@ -85,6 +86,7 @@
 
   const CANAL_STYLE = {
     MOSTRADOR: { bg: '#e0f2fe', fg: '#0369a1', bd: '#bae6fd', bar: '#0284c7' },
+    MOSTRADOR_OTROS: { bg: '#e2e8f0', fg: '#334155', bd: '#cbd5e1', bar: '#64748b' },
     TALLER_FACT: { bg: '#cffafe', fg: '#0e7490', bd: '#a5f3fc', bar: '#0891b2' },
     TALLER: { bg: '#e0e7ff', fg: '#3730a3', bd: '#c7d2fe', bar: '#4f46e5' },
     PDI: { bg: '#f3e8ff', fg: '#6b21a8', bd: '#e9d5ff', bar: '#9333ea' },
@@ -149,17 +151,20 @@
         <!-- KPIs Pasteles -->
         <div id="sd-kpis" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 mt-3"></div>
 
-        <!-- TABLA 1: RESUMEN GLOBAL Y SEGMENTACIÓN POR CANAL -->
-        <div id="sd-seg-card" class="mt-3.5 rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden bg-white">
-          <div class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80" style="background:linear-gradient(90deg,#f8fafc 0%,#f0fdfa 100%);">
-            <div class="flex items-center gap-2">
+        <!-- TABLA 1: RESUMEN GLOBAL Y SEGMENTACIÓN POR CANAL (CONTRAIDA POR DEFECTO) -->
+        <div id="sd-seg-card" class="mt-3 rounded-xl border border-slate-200/90 shadow-sm overflow-hidden bg-white">
+          <div id="sd-seg-hdr" class="px-4 py-2 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none" style="background:linear-gradient(90deg,#f8fafc 0%,#f0fdfa 100%);">
+            <div class="flex flex-wrap items-center gap-2">
               <span style="width:8px;height:8px;border-radius:999px;background:#0f766e;display:inline-block;"></span>
-              <h3 class="text-xs sm:text-[13px] font-extrabold text-slate-900 tracking-tight">Resumen Global de Repuestos y Segmentación por Canal</h3>
-              <span class="text-[10.5px] text-slate-500 hidden sm:inline">· Clic en cualquier fila para filtrar el detalle abajo</span>
+              <h3 class="text-xs font-extrabold text-slate-900 tracking-tight">Resumen Global por Canal</h3>
+              <span id="sd-seg-mini" class="text-[11px] font-semibold text-slate-600"></span>
             </div>
-            <div id="sd-seg-badge" class="text-[11px] font-semibold text-slate-600"></div>
+            <div class="flex items-center gap-2">
+              <div id="sd-seg-badge" class="text-[11px] font-semibold text-slate-600"></div>
+              <button type="button" id="sd-seg-toggle" style="background:#0f172a;color:#ffffff;" class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold hover:opacity-90 transition whitespace-nowrap">Ver desglose ▾</button>
+            </div>
           </div>
-          <div class="overflow-x-auto">
+          <div id="sd-seg-body" class="hidden overflow-x-auto border-t border-slate-200/80">
             <table class="w-full text-[11.5px]">
               <thead id="sd-seg-thead" style="background:#0f172a;color:#e2e8f0;" class="uppercase text-[10px] tracking-wider"></thead>
               <tbody id="sd-seg-tbody" class="divide-y divide-slate-100"></tbody>
@@ -236,6 +241,16 @@
     document.getElementById('sd-btn-refresh')?.addEventListener('click', () => cargarSalidasDiarias(true));
     document.getElementById('sd-btn-excel')?.addEventListener('click', exportarSalidasDiariasExcel);
 
+    const _toggleSeg = (ev) => {
+      if (ev && ev.target && ev.target.closest && ev.target.closest('#sd-seg-clear')) return;
+      _segExpandido = !_segExpandido;
+      const body = document.getElementById('sd-seg-body');
+      const btn = document.getElementById('sd-seg-toggle');
+      if (body) body.classList.toggle('hidden', !_segExpandido);
+      if (btn) btn.textContent = _segExpandido ? 'Ocultar ▴' : 'Ver desglose ▾';
+    };
+    document.getElementById('sd-seg-hdr')?.addEventListener('click', _toggleSeg);
+
     document.querySelectorAll('.sd-rango-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const rk = btn.getAttribute('data-sd-rango');
@@ -306,10 +321,16 @@
     document.getElementById('sd-buscar')?.addEventListener('input', (e) => {
       _busqueda = e.target.value || '';
       clearTimeout(_debounceTimer);
+      // Si el rango actual no esta truncado, filtrar al instante en cliente (0ms)
+      if (_lastData && !_lastData.truncado && _vistaModo === 'detalle') {
+        _paginaActual = 1;
+        _renderTabla();
+        return;
+      }
       _debounceTimer = setTimeout(() => {
         _paginaActual = 1;
         cargarSalidasDiarias(false);
-      }, 280);
+      }, 220);
     });
     document.getElementById('sd-btn-limpiar')?.addEventListener('click', () => {
       _canalSel = '';
@@ -499,11 +520,19 @@
     const tbody = document.getElementById('sd-seg-tbody');
     const tfoot = document.getElementById('sd-seg-tfoot');
     const badge = document.getElementById('sd-seg-badge');
+    const mini = document.getElementById('sd-seg-mini');
     if (!thead || !tbody || !tfoot) return;
 
     const vc = Boolean(data.ver_costos);
     const rows = (data.kpis && data.kpis.resumen_global_canales) || [];
     const tot = (data.kpis && data.kpis.total_global_canales) || {};
+
+    if (mini) {
+      const mRow = rows.find(x => x.canal === 'MOSTRADOR');
+      const mTxt = (vc && mRow) ? ` · Mostrador: <strong class="text-sky-800">${_fmtUsdInt(mRow.val_usd)}</strong>` : '';
+      const cTxt = vc ? ` · Costo Total: <strong class="text-teal-800">${_fmtUsdInt(tot.costo_usd || 0)}</strong>` : '';
+      mini.innerHTML = `· <strong>${_fmtCant(tot.und || 0)}</strong> und (${rows.length} canales)${mTxt}${cTxt}`;
+    }
 
     if (badge) {
       badge.innerHTML = _canalSel
@@ -670,7 +699,12 @@
       ];
       if (vc) cols.push({ k: 'usd', lbl: 'Valorizado USD', cls: 'text-right' });
     } else {
-      rows = _sortRows(_lastData.items || []);
+      let baseIt = _lastData.items || [];
+      if (!_lastData.truncado && _busqueda.trim()) {
+        const qL = _busqueda.trim().toLowerCase();
+        baseIt = baseIt.filter(r => `${r.codigo_repuesto || ''} ${r.descripcion_repuesto || ''} ${r.linea || ''} ${r.nro_factura || ''} ${r.doc_label || ''} ${r.doc_ref || ''} ${r.almacen_cod || ''} ${r.cliente || ''} ${r.cc_desc || ''} ${r.solicitante || ''}`.toLowerCase().includes(qL));
+      }
+      rows = _sortRows(baseIt);
       cols = [
         { k: 'fecha', lbl: 'Fecha', cls: 'text-left' },
         { k: 'canal_lbl', lbl: 'Canal', cls: 'text-center' },
@@ -712,7 +746,7 @@
 
     if (info) {
       const truncTxt = (_vistaModo === 'detalle' && _lastData.truncado)
-        ? ` <span class="text-amber-700 font-bold">(mostrando primeros 5,000 de ${_lastData.total_disponible.toLocaleString('en-US')} — descarga Excel para ver todo)</span>`
+        ? ` <span class="text-amber-700 font-bold">(mostrando primeros 2,500 de ${_lastData.total_disponible.toLocaleString('en-US')} — descarga Excel para ver todo)</span>`
         : '';
       const cNote = _cuadreText(_lastData);
       info.innerHTML = `<span>Mostrando <strong>${pageRows.length ? (start + 1) : 0}–${start + pageRows.length}</strong> de <strong>${total.toLocaleString('en-US')}</strong> registros.${truncTxt}</span>${cNote ? `<span class="text-[10.5px] text-slate-500">${cNote}</span>` : ''}`;
