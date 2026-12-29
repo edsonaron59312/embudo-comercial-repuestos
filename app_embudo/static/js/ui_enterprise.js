@@ -1015,8 +1015,9 @@
     if (!listEl) return;
     const validTabs = erpOpenTabs.filter(_isTabPermitted);
     if (!validTabs.length) {
-      if (_isTabPermitted('almacen')) validTabs.push('almacen');
-      else validTabs.push('general');
+      const cands = ['ext:salidas_diarias', 'ext:ordenes_compra', 'ext:transito_almacenes', 'ext:consulta_stock', 'almacen', 'general'];
+      const firstOk = cands.find(_isTabPermitted) || 'general';
+      validTabs.push(firstOk);
     }
     erpOpenTabs = validTabs;
 

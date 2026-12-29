@@ -576,6 +576,36 @@
             if (pEl) pEl.classList.add('hidden');
           }
         });
+        // Si el usuario NO tiene permiso para Tablero General, ocultarlo y redirigir a su primer modulo permitido
+        if (!vAct.has('general')) {
+          const vg = document.getElementById('vista-general');
+          const algunPanelExtAbierto = Object.values(panelMap).some(pid => {
+            const pEl = document.getElementById(pid);
+            return pEl && !pEl.classList.contains('hidden');
+          }) || (document.getElementById('vista-almacen') && !document.getElementById('vista-almacen').classList.contains('hidden'));
+          if (vg && !vg.classList.contains('hidden')) {
+            vg.classList.add('hidden');
+          }
+          if (!algunPanelExtAbierto && !aplicarGuardSidebarDinamico._redirected) {
+            const ordenLanding = [
+              { k: 'salidas_diarias', fn: () => typeof window.abrirModuloSalidasDiarias === 'function' && window.abrirModuloSalidasDiarias() },
+              { k: 'ordenes_compra', fn: () => typeof window.abrirModuloOrdenesCompra === 'function' && window.abrirModuloOrdenesCompra() },
+              { k: 'transito_almacenes', fn: () => typeof window.abrirModuloTransitoAlmacenes === 'function' && window.abrirModuloTransitoAlmacenes() },
+              { k: 'consulta_stock', fn: () => { const b = document.getElementById('nav-consulta-stock'); if (b) b.click(); return Boolean(b); } },
+              { k: 'almacen', fn: () => typeof window.cambiarVista === 'function' && (window.cambiarVista('almacen'), true) },
+            ];
+            for (const cand of ordenLanding) {
+              if (vAct.has(cand.k)) {
+                try {
+                  if (cand.fn() !== false) {
+                    aplicarGuardSidebarDinamico._redirected = true;
+                    break;
+                  }
+                } catch (_) {}
+              }
+            }
+          }
+        }
         ajustarSeccionGestion();
       } finally {
         aplicarGuardSidebarDinamico._running = false;
@@ -632,6 +662,19 @@
         if (rLive === 'ADMIN_MAESTRO') vLive.add('roles_cuentas');
         const fallbackV = vLive.has('general') ? 'general' : (Array.from(vLive)[0] || 'general');
 
+        if (v === 'general' && !vLive.has('general')) {
+          if (vLive.has('salidas_diarias') && typeof window.abrirModuloSalidasDiarias === 'function') {
+            return window.abrirModuloSalidasDiarias();
+          }
+          if (vLive.has('ordenes_compra') && typeof window.abrirModuloOrdenesCompra === 'function') {
+            return window.abrirModuloOrdenesCompra();
+          }
+          if (vLive.has('transito_almacenes') && typeof window.abrirModuloTransitoAlmacenes === 'function') {
+            return window.abrirModuloTransitoAlmacenes();
+          }
+          if (fallbackV !== 'general') return _prevCambiarVista.call(this, fallbackV);
+          return;
+        }
         if (v === 'almacen' && !vLive.has('almacen')) {
           return _prevCambiarVista.call(this, fallbackV);
         }
