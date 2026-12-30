@@ -320,46 +320,15 @@ function renderRentabilidad() {
       copia.Oficial_Cuota_USD = 0;
     }
     if (!esHist && cod === '999') {
-      const _hayDiaR = Boolean((document.getElementById('f-dia') || {}).value);
-      const _fTotR = (lastData && lastData.meta_factor_tot !== undefined) ? Number(lastData.meta_factor_tot) : 1;
-      const _cuotaN = Number((25000 * (_hayDiaR ? _fTotR : 1)).toFixed(2));
-      copia.Asesor = 'Asesor Nuevo';
-      copia.Ubi = 'NORTE';
+      // Respeta estrictamente la meta configurada en Metas Anuales (config_negocio.db), sin hardcodear 25k
+      copia.Asesor = copia.Asesor && copia.Asesor !== 'Nuevo' ? copia.Asesor : 'Asesor Nuevo';
+      copia.Ubi = copia.Ubi || 'NORTE';
       copia.Zona = copia.Zona || 'Trujillo';
-      if (!Number(copia.Meta_Mes_USD || 0)) {
-        copia.Meta_Mes_USD = _cuotaN;
-        if (_hayDiaR && _cuotaN === 0) copia.Oficial_Cuota_USD = 0;
-      }
     }
     lista.push(copia);
   });
 
-  // 2. Garantizar cuota de Asesor Nuevo en Zona Norte (Trujillo) si no vino en resumen_asesores
-  const perSelN = String((lastData && lastData.periodo) || (document.getElementById('f-periodo') || {}).value || '2026-11').replace('_', '-');
-  const aplicaNorte = (perSelN >= '2026-11') && (rentUbiActiva === 'TODAS' || rentUbiActiva === 'NORTE') && !filtroAsesor && (!filtroZona || filtroZona.toUpperCase() === 'TRUJILLO');
-  const yaTieneNuevo = lista.some(r => {
-    const c = String(r.Cod_Asesor_Norm || '').trim();
-    return c === '999';
-  });
-  if (aplicaNorte && !yaTieneNuevo) {
-    const _hayDiaN = Boolean((document.getElementById('f-dia') || {}).value);
-    const _fTotN = (lastData && lastData.meta_factor_tot !== undefined) ? Number(lastData.meta_factor_tot) : 1;
-    const _cuotaNuevoN = Number((25000 * (_hayDiaN ? _fTotN : 1)).toFixed(2));
-    lista.push({
-      Cod_Asesor_Norm: '999',
-      Asesor: 'Asesor Nuevo',
-      Zona: 'Trujillo',
-      Ubi: 'NORTE',
-      Estado_Asesor: 'ACTIVO',
-      Meta_Mes_USD: _cuotaNuevoN,
-      Neto_Post_NC_USD: 0,
-      Costo_Total_USD: 0,
-      Margen_USD: 0,
-      Margen_Pct: 0,
-      _esOficina: false,
-      _esCuotaPendiente: true
-    });
-  }
+  // 2. Ya no se inyecta cuota fija de 25,000 para #999; la fuente unica es Metas Anuales (config_negocio.db).
 
   // 3. Incluir Oficina Lima al final de Zona Centro si existe en la data
   if (oficinaLimaRow) {

@@ -423,6 +423,13 @@
       if (typeof window.cargarMatrizAnual2026 === 'function') {
         try { window.cargarMatrizAnual2026(true); } catch (_) {}
       }
+      // Refrescar inmediatamente Tablero General, Velocimetros y Rentabilidad con las nuevas metas
+      if (typeof window.cargarDashboard === 'function') {
+        try { window.cargarDashboard(true); } catch (_) {}
+      }
+      if (typeof window.cargarVelocimetros === 'function') {
+        try { window.cargarVelocimetros(); } catch (_) {}
+      }
     } catch (err) {
       console.error('Error guardando matriz metas:', err);
       _mostrarAviso('Error de red al guardar metas.', true);

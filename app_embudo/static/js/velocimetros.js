@@ -14,25 +14,16 @@ const VEL_CODS_EXCLUIDOS = new Set(['001', '030', '947']);
 const VEL_ORDEN_UBI = { CENTRO: 1, NORTE: 2, SUR: 3 };
 
 function _aplicarCuotaNuevoVel(lista, all) {
-  const base = (all || []).filter(x => Number(x.Meta_Mes_USD || 0) > 0 && Number(x.Meta_Esperada_USD || 0) > 0);
-  const sumM = base.reduce((s, x) => s + Number(x.Meta_Mes_USD || 0), 0);
-  const sumE = base.reduce((s, x) => s + Number(x.Meta_Esperada_USD || 0), 0);
-  const factor = sumM > 0 ? (sumE / sumM) : 0;
-
   return lista.map(r => {
     const cod = String(r.Cod_Asesor_Norm || '').trim();
     const perCuota = String((lastData && lastData.periodo) || (document.getElementById('f-periodo') || {}).value || '2026-11').replace('_', '-');
     if (cod === '999' && perCuota >= '2026-11') {
-      const hayDia = Boolean((document.getElementById('f-dia') || {}).value);
-      const fTot = (lastData && lastData.meta_factor_tot !== undefined) ? Number(lastData.meta_factor_tot) : 1;
-      const fEsp = (lastData && lastData.meta_factor_esp !== undefined) ? Number(lastData.meta_factor_esp) : factor;
-      const baseMes = Number((25000 * (hayDia ? fTot : 1)).toFixed(2));
-      const baseEsp = Number((25000 * fEsp).toFixed(2));
-      const mMes = Number(r.Meta_Mes_USD || 0) > 0 ? Number(r.Meta_Mes_USD) : baseMes;
-      const mEsp = Number(r.Meta_Esperada_USD || 0) > 0 ? Number(r.Meta_Esperada_USD) : (hayDia ? baseMes : baseEsp);
+      // Respeta estrictamente la meta configurada en Metas Anuales (config_negocio.db), sin hardcodear 25k
+      const mMes = Number(r.Meta_Mes_USD || 0);
+      const mEsp = Number(r.Meta_Esperada_USD || 0);
       return Object.assign({}, r, {
-        Asesor: 'Asesor Nuevo',
-        Ubi: 'NORTE',
+        Asesor: r.Asesor && r.Asesor !== 'Nuevo' ? r.Asesor : 'Asesor Nuevo',
+        Ubi: r.Ubi || 'NORTE',
         Zona: r.Zona || 'Trujillo',
         Meta_Mes_USD: mMes,
         Meta_Esperada_USD: mEsp

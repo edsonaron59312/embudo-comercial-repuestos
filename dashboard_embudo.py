@@ -59,7 +59,7 @@ ASESORES_REPUESTOS = {
     "942": {"nombre": "Rene Ticona Coila", "c_vendedor": "C_942", "zona": "Arequipa", "ubi": "SUR", "estado": "ACTIVO", "ingreso": "15/07/2026", "salida": ""},
     "999": {"nombre": "Nuevo", "c_vendedor": "C_999", "zona": "Trujillo", "ubi": "NORTE", "estado": "ACTIVO", "ingreso": "", "salida": ""},
     "946": {"nombre": "Astrid Garrido Arizola", "c_vendedor": "C_946", "zona": "Piura", "ubi": "NORTE", "estado": "ACTIVO", "ingreso": "12/08/2026", "salida": ""},
-    "947": {"nombre": "Jose Maco Sanchez", "c_vendedor": "C_947", "zona": "Trujillo", "ubi": "NORTE", "estado": "ACTIVO", "ingreso": "1/09/2026", "salida": ""},
+    "947": {"nombre": "Jose Maco Sanchez", "c_vendedor": "C_947", "zona": "Trujillo", "ubi": "NORTE", "estado": "INACTIVO", "ingreso": "1/09/2026", "salida": ""},
     "030": {"nombre": "OFICINA AREQUIPA", "c_vendedor": "C_030", "zona": "Arequipa", "ubi": "SUR", "estado": "ACTIVO", "ingreso": "", "salida": ""},
 }
 

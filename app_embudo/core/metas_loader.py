@@ -137,6 +137,9 @@ def calcular_metas_scope(periodo, dia_f, cods_permitidos, fecha_corte_datos="", 
         por_tiempo = sub_tiempo.groupby("Dia")["MetaDia"].sum().round(2).to_dict()
 
     # Subfiltro de fecha (rango, mes puntual o dia puntual)
+    if "Dia" in sub.columns:
+        sub = sub.copy()
+        sub["Dia"] = sub["Dia"].astype(str).str.slice(0, 10)
     if dia_f:
         if ".." in dia_f:
             p_ini, p_fin = [x.strip() for x in dia_f.split("..", 1)]
@@ -174,6 +177,9 @@ def calcular_metas_scope(periodo, dia_f, cods_permitidos, fecha_corte_datos="", 
     sum_mes_base = float(g_mm_base["MetaMes"].sum())
     sum_tot_calc = float(sum(meta_tot.values()))
     sum_esp_calc = float(sum(meta_esp.values()))
+    if "Dia" in sub.columns:
+        sub = sub.copy()
+        sub["Dia"] = sub["Dia"].astype(str).str.slice(0, 10)
     if dia_f:
         factor_tot = (sum_tot_calc / sum_mes_base) if sum_mes_base > 0 else 0.0
         factor_esp = (sum_esp_calc / sum_mes_base) if sum_mes_base > 0 else 0.0

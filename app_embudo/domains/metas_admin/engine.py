@@ -330,7 +330,7 @@ def enriquecer_df_metas_diarias_con_db(df_base: Optional[pd.DataFrame]) -> pd.Da
                         if c_name == "Fecha":
                             row_new[c_name] = ts_val
                         elif c_name == "Dia":
-                            row_new[c_name] = d_str if (df.empty or df["Dia"].dtype == object) else ts_val
+                            row_new[c_name] = d_str
                         elif c_name == "Periodo":
                             row_new[c_name] = per_int
                         elif c_name == "Anio":
